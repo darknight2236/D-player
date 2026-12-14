@@ -12,10 +12,10 @@
         <PackageReference Include="NAudio.Core" Version="3.3.0" />
         <PackageReference Include="NAudio.Wasapi" Version="3.3.0" />
         <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-        <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
-        <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="11.0.0" />
-        <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="11.0.0" />
-        <PackageReference Include="z440.atl.core" Version="7.19.0" />
+        <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
+        <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="11.0.1" />
+        <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="11.0.1" />
+        <PackageReference Include="z440.atl.core" Version="7.23.0" />
     </ItemGroup>
 
     <ItemGroup>

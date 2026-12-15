@@ -434,13 +434,13 @@ VM/Service 这一整棵树**两壳共用同一份代码**，谁都不许往 Core
 
 19. **Debounce save 集中在 MainViewModel（Phase 6）**：子 VM 不感知存盘；`PlaylistsViewModel.StateChanged` → MainVM 500ms debounce → `SaveAsync`。`CleanupAsync` 同步 flush 一次。
 
-20. **Phase 11 SettingsDialog 不加 SettingsViewModel（YAGNI）**：仅 DefaultVolume 可编辑，OutputMode/PreferredDeviceId 无消费者。对话框直接读写 `ISettingsPersistence`。Phase 12 音频设置有复杂交互（如切换输出模式需重载设备列表）时再引入 SettingsViewModel。
+20. **Phase 11 SettingsDialog 不加 SettingsViewModel（YAGNI）**：Phase 11 时仅 DefaultVolume 可编辑，OutputMode/PreferredDeviceId 无消费者，对话框直接读写 `ISettingsPersistence`；此后 Phase 13 接入频谱设置、Phase 31 落地输出设备选择（消费 `PreferredDeviceId`/`PreferredDeviceName`，复用可选 `PlayerViewModel` 同步并在关窗后切流，仅 `OutputMode` 仍为只读预留）后仍维持直接读写 + 同步 VM 的轻量模式，未引入独立的 `SettingsViewModel`。
 
 21. **debt #1 偿还（Phase 6/7）**：Phase 6 交付 `BytesToBitmapImageConverter`；Phase 7 完成数据流切换 —— `PlayerViewModel.AlbumArtBytes` 改为 `byte[]`，XAML 通过 Converter 转为 Frozen BitmapImage。VM 层不再依赖任何 WPF 类型。
 
 22. **全局 Shuffle/Repeat（Phase 12 continued）**：Shuffle/Repeat 从 Playlist 级别提升到 PlaylistsViewModel 全局共享。原因：用户切换歌单时 Shuffle/Repeat 状态被重置（每歌单独立）的体验反直觉，且与主流播放器（Spotify / foobar2000）行为不一致。实现：PlaylistsViewModel 持有 `[ObservableProperty] ShuffleEnabled/RepeatMode`，PlaylistViewModel 通过 `Container` 属性代理读取；Playlist record 的同名字段保留但写入时固定 `false/Off`（向后兼容旧 queue.json）；QueueState 根级别新增 `ShuffleEnabled/RepeatMode` 持久化字段。
 
-23. **图标矢量化（Phase 16）**：全部 emoji/字形图标替换为 `Themes/Icons.xaml` 描边矢量 `Geometry`（Phase 16 时 22 个，Phase 18 增至 24 个 `Icon.*`；24×24 viewbox，Feather/Lucide 几何署名）。转换器（`PlayStateToIconConverter` / `RepeatModeToIconConverter` / 新增 `BoolToVolumeIconConverter`）返回 `Geometry` 而非字符串（经 `Application.Current.FindResource` 查资源）；▶ 标记由 TextBlock 改 `Path`（`Icon.PlayMarker` 实心三角 `Fill=AccentPrimary`，小尺寸下描边不清晰的例外）；活跃态经 `BoolToAccentBrushConverter` 着 `Path.Stroke`。动机：emoji 由系统字体渲染、彩色不可主题化、跨 Windows 版本不一致。VM 层移除 `VolumeIcon`（守住"VM 无 WPF 类型/无 emoji"纪律）。
+23. **图标矢量化（Phase 16）**：全部 emoji/字形图标替换为 `Themes/Icons.xaml` 描边矢量 `Geometry`（Phase 16 时 22 个，Phase 18 增至 24 个 `Icon.*`，Phase 31 新增 `Icon.OutputDevice` 增至 25 个；24×24 viewbox，Feather/Lucide 几何署名）。转换器（`PlayStateToIconConverter` / `RepeatModeToIconConverter` / 新增 `BoolToVolumeIconConverter`）返回 `Geometry` 而非字符串（经 `Application.Current.FindResource` 查资源）；▶ 标记由 TextBlock 改 `Path`（`Icon.PlayMarker` 实心三角 `Fill=AccentPrimary`，小尺寸下描边不清晰的例外）；活跃态经 `BoolToAccentBrushConverter` 着 `Path.Stroke`。动机：emoji 由系统字体渲染、彩色不可主题化、跨 Windows 版本不一致。VM 层移除 `VolumeIcon`（守住"VM 无 WPF 类型/无 emoji"纪律）。
 
 24. **无边框 chrome + 自绘标题栏（Phase 17）**：`WindowStyle=None` + `WindowChrome(CaptionHeight=32, UseAeroCaptionButtons=False, GlassFrameThickness=0)` + 复用 `Views/Controls/TitleBar` UserControl；OS 仍负责拖动/双击最大化/Aero Snap（不做手写 DragMove）。自绘按钮必须 `shell:WindowChrome.IsHitTestVisibleInChrome=True`（否则点击被 caption 拖动吞掉）。最大化时给 `Window.Content` 根元素加**常量式工作区边距**（`WorkArea` 偏移 + `WindowResizeBorderThickness`，不读窗口实际边界 —— 布局时序会让 right/bottom 边距偏大留空）。应用：MainWindow `ShowMaximize=True`（三键）；3 个对话框 `ShowMaximize=False`（仅关闭键）。
 
@@ -748,7 +748,7 @@ public IReadOnlyDictionary<string, LibraryCacheEntry> CachedEntriesByPath;
   - **Phase 5 拖拽（code-behind）：** 拖拽启动用 `PreviewMouseLeftButtonDown` 记起点 + `PreviewMouseMove` 4px 阈值（`SystemParameters.MinimumHorizontal/VerticalDragDistance`）。**多选拖拽保护：** 用户 Ctrl+多选后再不带修饰键点击其中一项时，ListBox 默认会把选中塌成单项 —— `PreviewMouseLeftButtonDown` 在"已选 ≥ 2 项 + 无 Ctrl/Shift + 点中已选项"时 `e.Handled = true` 拦下默认塌选；若未过阈值就松手，`PreviewMouseLeftButtonUp` 手动塌成单选模拟原行为；过阈值真启动拖拽则保留多选。`DataObject` 自定义格式 `"DPlayer.QueueItems"` 区分内部重排，`DataFormats.FileDrop` 是外部文件。命中测试 `ComputeInsertIndex` 对每个 ListBoxItem 容器用 `TransformToAncestor(QueueList)` 算 bounds + 半高判定。`HideAdorner` 在 `Drop` / `DragLeave` 都清理插入线，避免残留
   - **Phase 5 高亮纪律：** `Root_DragEnter` 必须先 `FilterAudioPaths` 再决定是否高亮 —— 仅看 `FileDrop` 存在就亮会让文件夹/全非音频也亮（光标已显示禁止但边框还紫，视觉冲突）。`Root_Drop` 与 `QueueList_Drop` **都要清高亮** —— `QueueList_Drop` 设 `e.Handled=true` 后 Drop 事件不再冒泡到 `Root_Drop`，否则文件落到列表区高亮卡死
 - **`PlaylistsSidebarView`** *(UserControl, Phase 6/9/10/12 continued/18)*：左侧歌单栏。`+` 按钮直接创建新歌单（Phase 12 continued 移除 ContextMenu 子菜单）；`-` 按钮删除选中歌单；**Phase 18 第三个 28×28 图标按钮**（`Icon.Import`，ToolTip「导入播放列表（M3U / M3U8 / PLS）→ 新建歌单」）→ `PlaylistImportUi.RunDialogAsync(_vm.ImportPlaylistFileAsync, ...)`（容器级 = 新建歌单）；ListBox 支持双击重命名、拖拽重排（Phase 9）。`▶` 标记由 `IsActivePlaylist` DataTrigger 驱动。文件夹绑定歌单显示 📂 图标 + 🔄 扫描指示。**Phase 18 拖拽**：`PlaylistList_DragOver/Drop` 接受外部 `.m3u/.m3u8/.pls`（`Effects = Copy`，**不显示重排插入线**——这不是重排；音频文件落在侧边栏无意义，不认），内部重排格式（`PlaylistItemsFormat`）优先；多个列表文件逐个导入（每个文件一个歌单）聚合成一份报告。导出**不放侧边栏**：侧边栏按钮作用于"选中项"，导出语义是"当前查看的歌单"，两个指针在键盘导航下可能不同步。Phase 24 起顶部固定「音乐库 / 艺术家 / 专辑」节点；2026-11-08 起监听 `MainViewModel.IsLibraryViewActive` 与 `Library.Page` 同步节点高亮（搜索态保留来源节点）。
-- **`LibraryView`** *(UserControl, Phase 24/25/26)*：中间库视图。五页：艺术家列表 / 专辑网格 / 艺术家详情 / 专辑详情 / 搜索；搜索框常驻（Ctrl+F、200ms 去抖、清空/返回快照）；详情页按上下文播放全部、双击/Enter 播放、行首 ▶ 仅在库队列为当前上下文且路径匹配时显示；封面按 tile/详情 `Loaded` 惰性读取；600px 窄窗下详情按钮移至封面行下方、播放栏音量条 100→48px；搜索提示与输入框对齐，清空按钮使用次级按钮样式。Phase 26：五处右键菜单（专辑卡片 / 艺术家详情专辑 / 搜索结果专辑 / 曲目行 / 专辑详情头部）→ `AddToPlaylistDialog`；菜单显式使用本地 `LibraryContextMenuStyle`（全局 `MenuItem` 模板不会进入 `ContextMenu` 的 Popup，直接依赖会出现系统白色图标栏遮住文字）。
+- **`LibraryView`** *(UserControl, Phase 24/25/26)*：中间库视图。五页：艺术家列表 / 专辑网格 / 艺术家详情 / 专辑详情 / 搜索；搜索框常驻（Ctrl+F、200ms 去抖、清空/返回快照）；详情页按上下文播放全部、双击/Enter 播放、行首 ▶ 仅在库队列为当前上下文且路径匹配时显示；封面按 tile/详情 `Loaded` 惰性读取；600px 窄窗下详情按钮移至封面行下方（底栏响应式由 `PlayerBar` 按 810/685 px 三档控制：685–809px 音量条缩至 56px、600px 下隐藏音量条仅留静音钮）；搜索提示与输入框对齐，清空按钮使用次级按钮样式。Phase 26：五处右键菜单（专辑卡片 / 艺术家详情专辑 / 搜索结果专辑 / 曲目行 / 专辑详情头部）→ `AddToPlaylistDialog`；菜单显式使用本地 `LibraryContextMenuStyle`（全局 `MenuItem` 模板不会进入 `ContextMenu` 的 Popup，直接依赖会出现系统白色图标栏遮住文字）。
 - **`TrackInfoView`** *(UserControl, Phase 12 continued/13)*：右侧曲目信息面板。`DataContext = PlayerViewModel`。`BackgroundSecondary` 背景 + 圆角 Border。两行 Grid：Row0（`*`）曲目信息 —— 封面用 `Viewbox MaxWidth/MaxHeight=250` 包裹自动缩放（内含 `Border` 180×180 + `Image Stretch="UniformToFill"`），文本元数据（标题/艺术家/专辑/采样率）居中，无曲目时 DataTrigger 显示"播放曲目以查看信息"占位；Row1（`Auto`）**Phase 13 `SpectrumView`**（高 120px，绑 `SpectrumData`/`SpectrumColorTheme`，`Visibility` 绑 `SpectrumEnabled`）。封面 Border 加 `ClipToBounds=True` 圆角裁切（ViewBox 缩放后内容溢出问题）。
 - **`SettingsDialog`** *(Window, Phase 11/13/24/31)*：设置对话框。模态 ToolWindow（**420×660**）；三行 Grid（标题栏 / 可滚动内容 / 固定按钮），内容含通用音量、**音频输出设备下拉框 `OutputDeviceComboBox`**（`OnLoaded` 填入 `"系统默认输出"` + 在线设备 + 离线保底项 `"{Name}（未连接）"`，避免修改其他设置时冲掉离线偏好；底部说明 `"WASAPI 共享模式 · 指定设备未连接时不会自动外放到其他设备"`）、音乐库根目录（列表 + 添加/移除）、频谱启用/灵敏度/主题/平滑度；EQ 在独立 `EqualizerDialog`。静态 `Show(Window?, ISettingsPersistence, IPlaybackService, PlayerViewModel?, IFileDialogService)` 工厂。构造注入 `IPlaybackService`（音量滑块实时调 `_playbackService.Volume`）+ 可选 `PlayerViewModel`（保存后即时同步频谱属性，免重启）+ `IFileDialogService`。`Save_Click` 通过 `UpdateAsync` 原子写盘后同步 VM —— **故意不 `ConfigureAwait(false)`，留在 UI 线程**才能直接写 `PlayerViewModel` 属性；关窗（`ShowDialog() == true`）后再异步调用 `ApplyDialogOutputDeviceAsync`，保证离线错误弹窗以 `MainWindow` 为 `Owner`。Phase 17：`WindowStyle=None` + `WindowChrome` + `TitleBar(ShowMaximize=False)`（仅关闭键）。
 - **`EqualizerDialog`** *(Window, Phase 14)*：均衡器对话框。复用 SettingsDialog 模式（静态 `Show(Window?, ISettingsPersistence, IPlaybackService, PlayerViewModel?)` 工厂 + 模态 `ShowDialog()`，返回 true = 用户保存）。模态 ToolWindow（**480×400**），三行 Grid：Row0 启用 CheckBox + 预设 ComboBox；Row1（`*`）频段滑块区 `BandsPanel`（UniformGrid）；Row2 恢复 Flat + 取消/保存。
@@ -846,7 +846,6 @@ WinUI 3 / Windows App SDK **2.7.2**（钉具体版本以保证可复现构建）
     "OutputMode": "WasapiShared",
     "PreferredDeviceId": null,
     "LastPlayedPath": null,
-    "LastPlayedPositionSeconds": 0,
     "WindowLeft": 100,
     "WindowTop": 100,
     "WindowWidth": 800,
@@ -855,7 +854,7 @@ WinUI 3 / Windows App SDK **2.7.2**（钉具体版本以保证可复现构建）
 }
 ```
 
-复制到输出目录（`<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>`），通过 `services.Configure<AppSettings>(configuration.GetSection("Player"))` 绑定为 `IOptions<AppSettings>`。
+复制到输出目录（`<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>`），通过 `services.Configure<AppSettings>(configuration.GetSection("Player"))` 绑定为 `IOptions<AppSettings>`；`PreferredDeviceName`、`LastPlayedPositionSeconds`、频谱/EQ 与库导航等未在模板中显式列出的字段沿用 `AppSettings` record 默认值，并在运行期持久化至 §6.2 的 `settings.json`。
 
 ### 6.2 运行时持久化：`%LocalAppData%\D-player\settings.json`（WPF 壳）
 
@@ -1282,9 +1281,10 @@ dotnet publish D-player.csproj -c Release -r win-x64 \
 - PROJECT.md（本文）— 架构、模块、数据流
 - [COUPLING.md](./COUPLING.md) — 耦合分析与隐式契约
 - [README.md](./README.md) — 文档地图
-- [PHASE30-ACCEPTANCE.md](./PHASE30-ACCEPTANCE.md) — Phase 30 音频实时路径性能重写验收（当前；core + GUI 验收完成 2026-11-13）
+- [PHASE31-ACCEPTANCE.md](./PHASE31-ACCEPTANCE.md) — Phase 31 音频输出设备切换验收（当前；core + 实机 GUI 验收完成 2026-12-15）
+- [PHASE30-ACCEPTANCE.md](./PHASE30-ACCEPTANCE.md) — Phase 30 音频实时路径性能重写验收（上一阶段；core + GUI 验收完成 2026-11-13）
 - [PHASE30-AUDIO-BASELINE.md](./PHASE30-AUDIO-BASELINE.md) / [PHASE30-AUDIO-AFTER.md](./PHASE30-AUDIO-AFTER.md) — Phase 30 改写前/后 AudioBench 读数（含 `-RUN2` 复跑）
-- [PHASE29-ACCEPTANCE.md](./PHASE29-ACCEPTANCE.md) — Phase 29 非音频路径现代化验收（上一阶段）
+- [PHASE29-ACCEPTANCE.md](./PHASE29-ACCEPTANCE.md) — Phase 29 非音频路径现代化验收（历史）
 - [PHASE28-ACCEPTANCE.md](./PHASE28-ACCEPTANCE.md) — Phase 28 升级到 .NET 11 验收（历史）
 - [PHASE27-ACCEPTANCE.md](./PHASE27-ACCEPTANCE.md) — Phase 27 多碟专辑归并验收（历史）
 - [PHASE26-ACCEPTANCE.md](./PHASE26-ACCEPTANCE.md) — Phase 26 库→歌单验收（历史）
@@ -1297,8 +1297,9 @@ dotnet publish D-player.csproj -c Release -r win-x64 \
 - [PHASE21-ACCEPTANCE.md](./PHASE21-ACCEPTANCE.md)
 - [PHASE20-COMPARISON.md](./PHASE20-COMPARISON.md)
 
-**当前设计稿（Phase 14–30，按需查阅）**
-- `docs/superpowers/specs/` — Phase 14–30 的 D-player 设计稿；Phase 24/25 库视图与搜索/监听、Phase 26 库→歌单、Phase 28 net11 升级、Phase 29 非音频现代化、Phase 30 音频实时路径设计稿是当前实现的直接依据。
+**当前设计稿（Phase 14–31，按需查阅）**
+- `docs/superpowers/specs/` — Phase 14–31 的 D-player 设计稿；Phase 24/25 库视图与搜索/监听、Phase 26 库→歌单、Phase 28 net11 升级、Phase 29 非音频现代化、Phase 30 音频实时路径、Phase 31 音频输出设备切换设计稿是当前实现的直接依据。
+- [Phase 31 设计：音频输出设备切换](./superpowers/specs/2026-12-14-d-player-phase31-audio-device-switching-design.md) — `WasapiAudioDeviceManager` 与 `WasapiAudioOutputFactory`、无输出待命与 `SwitchOutputAsync` 热切、指定设备离线严防回退外放、WPF 底栏菜单与设置下拉交互、三档窄窗排版与验收计划。
 - [Phase 30 设计：音频实时路径性能重写](./superpowers/specs/2026-11-13-d-player-phase30-audio-realtime-design.md) — AudioBench 基线与目标、确定性安全网、频谱离线程/EQ 无锁/播放链重构、验收与已知边界（§2.1/§4.2/§7.3/§10.4/§11 含 2026-11-13 对 NAudio `SetPeakingEq` 状态保持误记的校正）。
 - [Phase 29 设计：非音频路径现代化](./superpowers/specs/2026-11-12-d-player-phase29-modernization-design.md) — RootGates/树查找修复、JsonFileStore/源生成、union/closed 模型、生命周期与验收边界（含 Phase 28 附录 C 的复核修正）。
 - [Phase 28 设计：升级到 .NET 11](./superpowers/specs/2026-11-12-d-player-phase28-net11-upgrade-design.md) — 四工程抬 net11.0 的直接依据（含三个失败域与回退、Rider 红线定性、C# 15 / .NET 11 BCL 核实附录、Phase 29/30 移交盘点）。
@@ -1307,6 +1308,6 @@ dotnet publish D-player.csproj -c Release -r win-x64 \
 **归档（历史执行材料）**
 - `docs/archive/specs/` — UmaPlayer 时代（Phase 1–13）设计稿。
 - `docs/archive/plans/` — Phase 1–23 实现计划（执行清单，已被代码、验收记录与 git 历史覆盖）。
-- 六份 Phase 24–30 计划刻意未跟踪，保留在 `docs/superpowers/plans/` 本地工作区，不属于仓库发布面。
+- 七份 Phase 24–31 计划刻意未跟踪，保留在 `docs/superpowers/plans/` 本地工作区，不属于仓库发布面。
 
 **查历史提交**：`git log --oneline --all`；按阶段查用 `git log --grep "phase24"` / `git log --grep "phase25"` / `git log --grep "phase26"`。细节不再复制到文档里。

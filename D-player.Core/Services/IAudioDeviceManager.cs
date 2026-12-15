@@ -3,12 +3,22 @@ using DPlayer.Models;
 namespace DPlayer.Services;
 
 /// <summary>
-/// 音频输出设备管理抽象（预留）—— 未来支持 UI 中切换扬声器/耳机/虚拟声卡。
-/// 当前由 StubAudioDeviceManager 占位，未实现真正的 MMDevice 枚举。
+/// 音频输出设备管理抽象 —— 基于 WASAPI 枚举在线渲染设备并维护当前选中的输出设备偏好。
 /// </summary>
 public interface IAudioDeviceManager
 {
+    /// <summary>按需枚举当前在线的音频渲染设备（DataFlow.Render + DeviceState.Active）。</summary>
     IReadOnlyList<AudioDeviceInfo> EnumerateDevices();
-    AudioDeviceInfo? CurrentDevice { get; }
-    void SelectDevice(string deviceId);
+
+    /// <summary>当前选中的设备 ID；null 表示「系统默认输出」。</summary>
+    string? SelectedDeviceId { get; }
+
+    /// <summary>当前选中设备的名称快照；<see cref="SelectedDeviceId"/> 为 null 时恒为 null。</summary>
+    string? SelectedDeviceName { get; }
+
+    /// <summary>更新内存中的当前选中设备（不直接触发切流或写盘）。</summary>
+    void SelectDevice(string? deviceId, string? deviceName = null);
+
+    /// <summary><see cref="SelectedDeviceId"/> 或 <see cref="SelectedDeviceName"/> 发生变化时触发。</summary>
+    event Action? SelectedDeviceChanged;
 }

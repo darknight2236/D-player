@@ -60,6 +60,8 @@ public sealed class JsonContractParityTests
         {
             DefaultVolume = 0.35f,
             LibraryFolders = new[] { @"C:\Music" },
+            PreferredDeviceId = "dev-1",
+            PreferredDeviceName = "USB DAC",
             EqualizerBands = new double[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 },
         };
 

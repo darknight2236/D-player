@@ -1,8 +1,7 @@
 namespace DPlayer.Models;
 
 /// <summary>
-/// 音频输出设备的元信息 —— 当前为预留模型，配合未来的多设备切换 UI。
-/// 目前 StubAudioDeviceManager 返回空集合，未真正枚举系统设备。
+/// 音频输出设备的元信息 —— 由 <see cref="DPlayer.Services.WasapiAudioDeviceManager"/> 按需枚举并提供给设备切换 UI。
 /// </summary>
 /// <param name="Id">设备 ID（一般为 MMDevice.ID）。</param>
 /// <param name="Name">用户可读的设备名称。</param>

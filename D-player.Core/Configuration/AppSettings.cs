@@ -18,8 +18,11 @@ public sealed record AppSettings
     /// <summary>音乐库根目录（多根、递归扫描）；空数组 = 尚未配置。</summary>
     public string[] LibraryFolders { get; init; } = Array.Empty<string>();
 
-    /// <summary>用户首选输出设备 ID (预留)。</summary>
+    /// <summary>用户首选输出设备 ID；null 表示「系统默认输出」。</summary>
     public string? PreferredDeviceId { get; init; }
+
+    /// <summary>用户首选输出设备的友好名称快照（供设备离线时显示）；<see cref="PreferredDeviceId"/> 为 null 时应为 null。</summary>
+    public string? PreferredDeviceName { get; init; }
 
     /// <summary>上次播放的文件路径（断点续播：暂停/停止/切歌/关闭时写入，启动时据此就位）。</summary>
     public string? LastPlayedPath { get; init; }

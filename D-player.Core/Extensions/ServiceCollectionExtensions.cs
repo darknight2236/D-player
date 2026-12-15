@@ -33,8 +33,8 @@ public static class ServiceCollectionExtensions
         // Phase 6: 多歌单持久化 (替换 IQueuePersistence)
         services.AddSingleton<IPlaylistService, JsonPlaylistService>();
 
-        // 预留服务 —— 注册 Stub 以便未来替换不需要改 DI
-        services.AddSingleton<IAudioDeviceManager, StubAudioDeviceManager>();
+        // 音频输出设备管理（Singleton —— 构造期零硬件调用，按需枚举 WASAPI 设备）
+        services.AddSingleton<IAudioDeviceManager, WasapiAudioDeviceManager>();
 
         // 输出工厂（Transient —— 每次调用都新建一个 IWavePlayer，
         // 由 IPlaybackService 负责释放生命周期）

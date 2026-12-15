@@ -1,22 +1,30 @@
 using System.Collections.ObjectModel;
 using System.Windows;
+using DPlayer.Models;
 using DPlayer.Services;
 using DPlayer.ViewModels;
 
 namespace DPlayer.Views.Dialogs;
 
 /// <summary>
-/// Phase 11 设置对话框。模态显示，默认音量滑块可编辑，音频输出灰色占位。
+/// 设置对话框。模态显示，支持默认音量、音频输出设备、音乐库根目录与频谱可视化配置。
 /// 与 PromptDialog 模式一致：静态 Show() 工厂 + modal ShowDialog()。
 /// </summary>
 public partial class SettingsDialog : Window
 {
+    private sealed record OutputDeviceOption(string? Id, string? Name, string DisplayName)
+    {
+        public override string ToString() => DisplayName;
+    }
+
     private readonly ISettingsPersistence _persistence;
     private readonly IPlaybackService _playbackService;
     private readonly PlayerViewModel? _playerViewModel;
     private readonly IFileDialogService _fileDialog;
     private readonly ObservableCollection<string> _libraryFoldersDraft = new();
     private bool _libraryFoldersLoaded;
+    private bool _outputDeviceLoaded;
+    private OutputDeviceOption? _savedOutputSelection;
 
     public SettingsDialog(
         ISettingsPersistence persistence,
@@ -52,7 +60,30 @@ public partial class SettingsDialog : Window
         {
             Owner = owner,
         };
-        return dlg.ShowDialog() == true;
+        var saved = dlg.ShowDialog() == true;
+        if (saved && dlg._savedOutputSelection is { } selection && playerViewModel is not null)
+            _ = ApplySavedOutputDeviceAsync(owner, playerViewModel, selection);
+        return saved;
+    }
+
+    private static async Task ApplySavedOutputDeviceAsync(
+        Window? owner,
+        PlayerViewModel playerViewModel,
+        OutputDeviceOption selection)
+    {
+        try
+        {
+            await playerViewModel.ApplyDialogOutputDeviceAsync(selection.Id, selection.Name);
+        }
+        catch (Exception ex)
+        {
+            if (owner is { IsLoaded: true })
+                ConfirmDialog.ShowError(owner, "错误", $"切换输出设备失败：{ex.Message}");
+            else if (owner is null)
+                ConfirmDialog.ShowError(null, "错误", $"切换输出设备失败：{ex.Message}");
+            else
+                System.Diagnostics.Trace.TraceError(ex.ToString());
+        }
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -76,6 +107,46 @@ public partial class SettingsDialog : Window
             foreach (var root in settings.LibraryFolders)
                 _libraryFoldersDraft.Add(root);
             _libraryFoldersLoaded = true;
+
+            // Phase 31: 音频输出设备下拉列表（保留断电/未连接设备的持久化偏好）
+            var defaultOption = new OutputDeviceOption(null, null, "系统默认输出");
+            var options = new List<OutputDeviceOption> { defaultOption };
+            var devices = _playerViewModel?.GetAvailableOutputDevices() ?? Array.Empty<AudioDeviceInfo>();
+            foreach (var device in devices)
+            {
+                var displayName = device.IsDefault ? $"{device.Name}（系统默认）" : device.Name;
+                options.Add(new OutputDeviceOption(device.Id, device.Name, displayName));
+            }
+
+            var preferredId = string.IsNullOrWhiteSpace(settings.PreferredDeviceId)
+                ? null
+                : settings.PreferredDeviceId.Trim();
+            var preferredName = string.IsNullOrWhiteSpace(settings.PreferredDeviceName)
+                ? null
+                : settings.PreferredDeviceName.Trim();
+
+            var selectedOption = defaultOption;
+            if (preferredId is not null)
+            {
+                var matched = options.FirstOrDefault(
+                    o => o.Id is not null && string.Equals(o.Id, preferredId, StringComparison.OrdinalIgnoreCase));
+                if (matched is not null)
+                {
+                    selectedOption = matched;
+                }
+                else
+                {
+                    selectedOption = new OutputDeviceOption(
+                        preferredId,
+                        preferredName,
+                        $"{preferredName ?? "已选设备"}（未连接）");
+                    options.Add(selectedOption);
+                }
+            }
+
+            OutputDeviceComboBox.ItemsSource = options;
+            OutputDeviceComboBox.SelectedItem = selectedOption;
+            _outputDeviceLoaded = true;
         }
         catch
         {
@@ -107,6 +178,8 @@ public partial class SettingsDialog : Window
             var spectrumSensitivity = SensitivitySlider.Value;
             var spectrumColorTheme = ColorThemeComboBox.SelectedIndex;
             var spectrumSmoothing = SmoothingSlider.Value;
+            var selectedOutput = OutputDeviceComboBox.SelectedItem as OutputDeviceOption
+                ?? new OutputDeviceOption(null, null, "系统默认输出");
 
             await _persistence.UpdateAsync(s => s with
             {
@@ -123,12 +196,21 @@ public partial class SettingsDialog : Window
                 LibraryFolders = _libraryFoldersLoaded
                     ? _libraryFoldersDraft.ToArray()
                     : s.LibraryFolders,
+
+                // Phase 31: 保存音频输出设备偏好（加载失败时不覆盖磁盘既有选择）
+                PreferredDeviceId = _outputDeviceLoaded ? selectedOutput.Id : s.PreferredDeviceId,
+                PreferredDeviceName = _outputDeviceLoaded
+                    ? (selectedOutput.Id is null ? null : selectedOutput.Name)
+                    : s.PreferredDeviceName,
             });
 
             // 同步更新 PlayerViewModel 属性，使 UI 立即反映新设置；
             // 持久化已由上面的 UpdateAsync 完成，批量同步不再逐字段写盘。
             _playerViewModel?.ApplyDialogSettings(
                 volume, spectrumEnabled, spectrumSensitivity, spectrumColorTheme, spectrumSmoothing);
+
+            if (_outputDeviceLoaded)
+                _savedOutputSelection = selectedOutput;
 
             DialogResult = true;
         }

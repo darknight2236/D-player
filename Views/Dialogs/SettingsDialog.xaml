@@ -63,20 +63,27 @@
 
                 <Border Background="{StaticResource BackgroundSecondary}"
                         CornerRadius="8" Padding="16">
-                    <Grid>
-                        <TextBlock Text="输出"
+                    <DockPanel LastChildFill="True">
+                        <TextBlock Text="输出设备"
                                    Style="{StaticResource BodyText}"
-                                   VerticalAlignment="Center"/>
-                        <TextBlock Text="系统默认 — WASAPI 共享"
-                                   Foreground="{StaticResource ForegroundDisabled}"
-                                   HorizontalAlignment="Right"
-                                   VerticalAlignment="Center"/>
-                    </Grid>
+                                   Width="80" VerticalAlignment="Center"
+                                   DockPanel.Dock="Left"/>
+                        <ComboBox x:Name="OutputDeviceComboBox"
+                                  VerticalAlignment="Center">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding DisplayName}"
+                                               TextTrimming="CharacterEllipsis"/>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </DockPanel>
                 </Border>
 
-                <TextBlock Text="音频输出设置将在后续版本中开放"
+                <TextBlock Text="WASAPI 共享模式 · 指定设备未连接时不会自动外放到其他设备"
                            Style="{StaticResource CaptionText}"
                            FontStyle="Italic"
+                           TextWrapping="Wrap"
                            Margin="0,4,0,16"/>
 
                 <TextBlock Text="音乐库"

@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using DPlayer.Services;
 using DPlayer.ViewModels;
 using DPlayer.Views.Dialogs;
@@ -17,15 +18,17 @@ namespace DPlayer.Views.Controls;
 /// </summary>
 public partial class PlayerBar : UserControl
 {
-    // 窄于该宽度时，居中的传输按钮组会与右对齐的音量组相撞（600 宽时实测重叠）。
-    private const double NarrowLayoutThreshold = 740;
+    // 窄于该宽度时，居中的传输按钮组（272px）会与右对齐的音量/功能按钮组相撞。
+    private const double WideLayoutThreshold = 810;
+    private const double CollapseVolumeThreshold = 685;
     private const double WideVolumeWidth = 100;
-    private const double NarrowVolumeWidth = 48;
+    private const double MidVolumeWidth = 56;
 
     public PlayerBar()
     {
         InitializeComponent();
         SizeChanged += PlayerBar_SizeChanged;
+        Loaded += PlayerBar_Loaded;
 
         // 单击跳转必须用 handledEventsToo:true 挂接 —— 隐式 Slider 样式开启了
         // IsMoveToPointEnabled（Phase 13），Slider 的类处理器 OnPreviewMouseLeftButtonDown
@@ -37,14 +40,43 @@ public partial class PlayerBar : UserControl
             handledEventsToo: true);
     }
 
-    /// <summary>窄窗收缩音量区：传输组居中固定 272px，600 宽时右侧音量组必须让出空间。</summary>
-    private void PlayerBar_SizeChanged(object sender, SizeChangedEventArgs e)
+    private void PlayerBar_Loaded(object sender, RoutedEventArgs e)
     {
-        var narrow = e.NewSize.Width < NarrowLayoutThreshold;
-        VolumeSlider.Width = narrow ? NarrowVolumeWidth : WideVolumeWidth;
-        var gap = narrow ? new Thickness(0) : new Thickness(8, 0, 0, 0);
-        EqualizerButton.Margin = gap;
-        SettingsButton.Margin = gap;
+        if (ActualWidth > 0)
+            ApplyResponsiveLayout(ActualWidth);
+    }
+
+    /// <summary>三档窄窗自适应：传输组居中固定 272px，最低 600px 宽时隐藏音量条保证零重叠。</summary>
+    private void PlayerBar_SizeChanged(object sender, SizeChangedEventArgs e)
+        => ApplyResponsiveLayout(e.NewSize.Width);
+
+    private void ApplyResponsiveLayout(double width)
+    {
+        if (width >= WideLayoutThreshold)
+        {
+            VolumeSlider.Visibility = Visibility.Visible;
+            VolumeSlider.Width = WideVolumeWidth;
+            var wideGap = new Thickness(8, 0, 0, 0);
+            OutputDeviceButton.Margin = wideGap;
+            EqualizerButton.Margin = wideGap;
+            SettingsButton.Margin = wideGap;
+            return;
+        }
+
+        var compactGap = new Thickness(2, 0, 0, 0);
+        OutputDeviceButton.Margin = compactGap;
+        EqualizerButton.Margin = compactGap;
+        SettingsButton.Margin = compactGap;
+
+        if (width >= CollapseVolumeThreshold)
+        {
+            VolumeSlider.Visibility = Visibility.Visible;
+            VolumeSlider.Width = MidVolumeWidth;
+        }
+        else
+        {
+            VolumeSlider.Visibility = Visibility.Collapsed;
+        }
     }
 
     /// <summary>
@@ -76,6 +108,112 @@ public partial class PlayerBar : UserControl
 
     private void SeekBar_DragCompleted(object sender, DragCompletedEventArgs e)
         => (DataContext as PlayerViewModel)?.SeekCompletedCommand.Execute(SeekBar.Value);
+
+    /// <summary>点击输出设备按钮，向上展开深色一键切换菜单。</summary>
+    private void OutputDeviceBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not PlayerViewModel vm) return;
+
+        var menu = new ContextMenu
+        {
+            Style = (Style)FindResource("OutputDeviceContextMenuStyle"),
+            PlacementTarget = OutputDeviceButton,
+            Placement = PlacementMode.Top
+        };
+
+        var defaultItem = new MenuItem
+        {
+            Header = "系统默认输出",
+            IsChecked = vm.SelectedDeviceId is null
+        };
+        defaultItem.Click += (_, _) => SelectOutputDeviceFromMenuAsync(vm, null, null);
+        menu.Items.Add(defaultItem);
+
+        menu.Items.Add(new Separator
+        {
+            Style = (Style)FindResource("OutputDeviceMenuSeparatorStyle")
+        });
+
+        var devices = vm.GetAvailableOutputDevices();
+        var hasSelectedOnline = false;
+        foreach (var device in devices)
+        {
+            var isSelected = vm.SelectedDeviceId is not null &&
+                string.Equals(vm.SelectedDeviceId, device.Id, StringComparison.OrdinalIgnoreCase);
+            if (isSelected)
+                hasSelectedOnline = true;
+
+            var deviceId = device.Id;
+            var deviceName = device.Name;
+            var item = new MenuItem
+            {
+                Header = device.IsDefault
+                    ? CreateTaggedMenuHeader(deviceName, "（系统默认）")
+                    : deviceName,
+                IsChecked = isSelected
+            };
+            item.Click += (_, _) => SelectOutputDeviceFromMenuAsync(vm, deviceId, deviceName);
+            menu.Items.Add(item);
+        }
+
+        if (vm.SelectedDeviceId is not null && !hasSelectedOnline)
+        {
+            var selectedId = vm.SelectedDeviceId;
+            var selectedName = vm.SelectedDeviceName;
+            var offlineItem = new MenuItem
+            {
+                Header = CreateTaggedMenuHeader(selectedName ?? "已选设备", "（未连接）"),
+                IsChecked = true
+            };
+            offlineItem.Click += (_, _) => SelectOutputDeviceFromMenuAsync(vm, selectedId, selectedName);
+            menu.Items.Add(offlineItem);
+        }
+
+        if (devices.Count == 0 && vm.SelectedDeviceId is null)
+        {
+            menu.Items.Add(new MenuItem
+            {
+                IsEnabled = false,
+                Header = "未检测到可用音频输出设备"
+            });
+        }
+
+        menu.IsOpen = true;
+    }
+
+    private StackPanel CreateTaggedMenuHeader(string name, string suffix)
+    {
+        var panel = new StackPanel { Orientation = Orientation.Horizontal };
+        panel.Children.Add(new TextBlock
+        {
+            Text = name,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        panel.Children.Add(new TextBlock
+        {
+            Text = suffix,
+            Foreground = (Brush)FindResource("ForegroundSecondary"),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        return panel;
+    }
+
+    private async void SelectOutputDeviceFromMenuAsync(
+        PlayerViewModel vm, string? deviceId, string? deviceName)
+    {
+        try
+        {
+            await vm.SelectOutputDeviceAsync(deviceId, deviceName);
+        }
+        catch (Exception ex)
+        {
+            var owner = Window.GetWindow(this);
+            if (owner is { IsLoaded: true } || owner is null)
+                ConfirmDialog.ShowError(owner, "错误", $"切换输出设备失败：{ex.Message}");
+            else
+                System.Diagnostics.Trace.TraceError(ex.ToString());
+        }
+    }
 
     /// <summary>点击 ⚙ 按钮打开设置对话框。</summary>
     private void SettingsBtn_Click(object sender, RoutedEventArgs e)

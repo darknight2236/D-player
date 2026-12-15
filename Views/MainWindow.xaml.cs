@@ -52,6 +52,12 @@ public partial class MainWindow : Window
 
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
+        if (!_outputErrorSubscribed)
+        {
+            _vm.Player.OutputDeviceError += HandleOutputDeviceError;
+            _outputErrorSubscribed = true;
+        }
+
         // 异步水化多歌单容器(读 queue.json + 可能的 v1→v2 迁移)。
         // 失败 → JsonPlaylistService 内部已回 seed; UI 仍能用。
         try
@@ -71,6 +77,8 @@ public partial class MainWindow : Window
 
     private bool _isClosing;
     private bool _cleanupCompleted;
+    private bool _isShowingOutputError;
+    private bool _outputErrorSubscribed;
 
     /// <summary>
     /// 关闭时：合并最新窗口几何到设置文件，再让 VM 清理播放器资源，最后写队列快照。
@@ -92,6 +100,12 @@ public partial class MainWindow : Window
         e.Cancel = true;
         if (_isClosing) return;
         _isClosing = true;
+
+        if (_outputErrorSubscribed)
+        {
+            _vm.Player.OutputDeviceError -= HandleOutputDeviceError;
+            _outputErrorSubscribed = false;
+        }
 
         // 提前在 UI 线程读出 WPF DependencyProperty —— UpdateAsync 内部
         // ConfigureAwait(false) 后 mutator 会在 thread-pool 上执行，
@@ -128,6 +142,29 @@ public partial class MainWindow : Window
             if (cleanupError is not null)
                 System.Diagnostics.Trace.TraceError(cleanupError.ToString());
             Close();
+        }
+    }
+
+    /// <summary>单实例展示输出设备不可用或断开提示；关闭中或已有弹窗在显示时不堆叠。</summary>
+    private void HandleOutputDeviceError(string message)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => HandleOutputDeviceError(message));
+            return;
+        }
+
+        if (_isClosing || _isShowingOutputError || !IsLoaded)
+            return;
+
+        _isShowingOutputError = true;
+        try
+        {
+            ConfirmDialog.ShowInfo(this, "音频输出", message);
+        }
+        finally
+        {
+            _isShowingOutputError = false;
         }
     }
 

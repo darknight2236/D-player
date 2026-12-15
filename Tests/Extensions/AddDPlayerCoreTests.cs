@@ -62,6 +62,14 @@ public sealed class AddDPlayerCoreTests
             Assert.NotNull(provider.GetRequiredService<LibraryViewModel>());
             Assert.NotNull(provider.GetRequiredService<PlaylistsViewModel>());
 
+            var deviceManager = provider.GetRequiredService<IAudioDeviceManager>();
+            Assert.IsType<WasapiAudioDeviceManager>(deviceManager);
+            Assert.Same(deviceManager, provider.GetRequiredService<IAudioDeviceManager>());
+
+            var outputFactory = provider.GetRequiredService<IAudioOutputFactory>();
+            Assert.IsType<WasapiAudioOutputFactory>(outputFactory);
+            Assert.NotSame(outputFactory, provider.GetRequiredService<IAudioOutputFactory>());
+
             var rootScanner = provider.GetRequiredService<ILibraryRootScanner>();
             Assert.IsType<LibraryRootScanner>(rootScanner);
             Assert.Same(rootScanner, provider.GetRequiredService<ILibraryRootScanner>());

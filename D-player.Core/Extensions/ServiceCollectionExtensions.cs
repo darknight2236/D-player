@@ -38,7 +38,7 @@ public static class ServiceCollectionExtensions
 
         // 输出工厂（Transient —— 每次调用都新建一个 IWavePlayer，
         // 由 IPlaybackService 负责释放生命周期）
-        services.AddTransient<IAudioOutputFactory, StubAudioOutputFactory>();
+        services.AddTransient<IAudioOutputFactory, WasapiAudioOutputFactory>();
 
         // 元数据读取（Singleton —— 无状态、纯函数式接口）
         services.AddSingleton<ITrackMetadataReader, AtlMetadataReader>();

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 using DPlayer.Models;
@@ -143,9 +144,18 @@ public sealed class NAudioPlaybackService : IPlaybackService
     public NAudioPlaybackService()
         : this(
             new MediaFoundationAudioSourceFactory(),
-            new StubAudioOutputFactory(),
+            new WasapiAudioOutputFactory(new WasapiAudioDeviceManager()),
             // App.OnStartup 在 UI 线程解析本服务，因此 Current 一定非空；
             // 容错给一个新 SyncContext，避免单元测试场景 NRE。
+            SynchronizationContext.Current ?? new SynchronizationContext())
+    {
+    }
+
+    [ActivatorUtilitiesConstructor]
+    public NAudioPlaybackService(IAudioOutputFactory outputFactory)
+        : this(
+            new MediaFoundationAudioSourceFactory(),
+            outputFactory,
             SynchronizationContext.Current ?? new SynchronizationContext())
     {
     }
@@ -487,7 +497,7 @@ public sealed class NAudioPlaybackService : IPlaybackService
             var equalizer = new EqualizerSampleProvider(source.ToSampleProvider(), eqConfig);
             aggregator = new SampleAggregator(equalizer, spectrumConfig);
             var volumeProvider = new VolumeSampleProvider(aggregator) { Volume = volume };
-            // NAudio 3 的输出入口由工厂决定（默认 StubAudioOutputFactory →
+            // NAudio 3 的输出入口由工厂决定（默认 WasapiAudioOutputFactory →
             // WasapiPlayerBuilder → WasapiPlayer）；测试可注入假输出。
             output = _outputFactory.CreateOutput();
             output.Init(volumeProvider);

@@ -20,7 +20,7 @@ namespace DPlayer.Services;
 /// 装载期间传输命令看到 _current == null，按"无链"语义立即 no-op，不再阻塞 UI 线程。
 /// 构造时捕获 UI 线程 SynchronizationContext，所有事件通过 _syncContext.Post 派发，VM 可直接绑定属性。
 /// </summary>
-public sealed class NAudioPlaybackService : IPlaybackService
+public sealed partial class NAudioPlaybackService : IPlaybackService
 {
     private readonly SynchronizationContext _syncContext;
     private readonly IAudioSourceFactory _sourceFactory;
@@ -55,6 +55,12 @@ public sealed class NAudioPlaybackService : IPlaybackService
     /// <summary>播放会话代际：每次 Play 递增，轮询循环发现代际变化即退出，避免旧循环叠加。</summary>
     private long _playSession;
 
+    /// <summary>播放意图代际：Play/Pause/Stop/LoadAsync/SwitchOutputAsync/Unload/Dispose 变更，用于取消在途补挂。</summary>
+    private long _playIntentVersion;
+
+    /// <summary>最近一次后台补挂任务，供确定性单测无延时等待完成。</summary>
+    private Task _pendingAttachTask = Task.CompletedTask;
+
     private volatile bool _disposed;
     private volatile PlayState _state = PlayState.Stopped;
     private float _volume = 0.8f;
@@ -68,19 +74,30 @@ public sealed class NAudioPlaybackService : IPlaybackService
     /// <summary>「自然播完」判定容差：播放头距 TotalTime 在此范围内视为正常播完，区别于用户 Stop。</summary>
     private static readonly TimeSpan NaturalEndTolerance = TimeSpan.FromMilliseconds(200);
 
+    private const string DeviceDisconnectedMessage =
+        "当前音频输出设备已断开连接，播放已暂停。\n请检查设备电源或在底部播放栏切换其他输出设备。";
+
+    internal Task PendingAttachTask => Volatile.Read(ref _pendingAttachTask);
+
     public PlayState State => _state;
     public Track? CurrentTrack => Volatile.Read(ref _current)?.Track;
     public TimeSpan Duration => Volatile.Read(ref _current)?.Track.Duration ?? TimeSpan.Zero;
+
+    public bool IsOutputUnavailable
+    {
+        get
+        {
+            var chain = Volatile.Read(ref _current);
+            return chain != null && (chain.Output == null || chain.OutputFaulted);
+        }
+    }
 
     public TimeSpan Position
     {
         get
         {
             var chain = Volatile.Read(ref _current);
-            if (chain == null) return TimeSpan.Zero;
-            // 源可能正被并发拆除（Unload 在锁外 Dispose 旧链）→ 已释放按零处理
-            try { return ClampToDuration(chain.Source.CurrentTime, chain.Track.Duration); }
-            catch (ObjectDisposedException) { return TimeSpan.Zero; }
+            return chain == null ? TimeSpan.Zero : TryGetPosition(chain);
         }
     }
 
@@ -105,6 +122,7 @@ public sealed class NAudioPlaybackService : IPlaybackService
     public event Action<TimeSpan>? DurationChanged;
     public event Action<Track?>? TrackChanged;
     public event Action<string>? PlaybackError;
+    public event Action<string>? OutputDeviceError;
     public event Action? TrackEnded;
 
     // Phase 13: 频谱事件和配置
@@ -187,19 +205,16 @@ public sealed class NAudioPlaybackService : IPlaybackService
 
             PlaybackChain? old;
             long cancelVersion;
-            float volume;
-            EqualizerConfig eqConfig;
-            SpectrumConfig spectrumConfig;
+            ChainBuildConfig config;
 
             lock (_chainGate)
             {
                 old = _current;
                 _current = null;
+                _playIntentVersion++;
                 if (old != null) old.StopRequested = true; // 拆除同样是我们发起的停止，别让它冒充"自然播完"
                 cancelVersion = _loadCancelVersion;
-                volume = _volume;
-                eqConfig = _equalizerConfig;
-                spectrumConfig = _spectrumConfig;
+                config = SnapshotBuildConfigLocked();
                 SetState(PlayState.Stopped);
             }
 
@@ -210,7 +225,7 @@ public sealed class NAudioPlaybackService : IPlaybackService
                 chain = await Task.Run(() =>
                 {
                     old?.Dispose();
-                    return BuildChain(track, volume, eqConfig, spectrumConfig);
+                    return BuildChain(track, null, allowHeadlessOnOutputUnavailable: true, config, out _);
                 }).ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -237,14 +252,7 @@ public sealed class NAudioPlaybackService : IPlaybackService
                 if (install)
                 {
                     _current = chain;
-
-                    // 装载期间 _current 为 null，配置 setter 的实时下发无处可去（只写了字段），
-                    // 而 BuildChain 用的是装载开始时的快照。安装瞬间按当前字段重放一次，
-                    // 否则装载窗口内改动的音量/频谱开关/EQ 会被旧快照覆盖（M1）。
-                    // 三个下发都是无锁/非阻塞写，满足"持 _chainGate 期间不得 await/阻塞"。
-                    chain.Volume.Volume = _volume;
-                    chain.Aggregator.Enabled = _spectrumConfig.Enabled;
-                    chain.Equalizer.Update(_equalizerConfig);
+                    ApplyLiveConfigsLocked(chain);
                 }
             }
 
@@ -277,16 +285,37 @@ public sealed class NAudioPlaybackService : IPlaybackService
 
     public void Play()
     {
-        long session;
+        long session = 0;
+        long attachIntent = 0;
+        PlaybackChain? chainToAttach = null;
+
         lock (_chainGate)
         {
             var chain = _current;
-            if (chain == null) return; // 无链（含装载中）：按设计立即 no-op
-            chain.StopRequested = false; // 新的播放会话开始：此后的曲尾停止才是"自然播完"
-            chain.Output.Play();
-            session = ++_playSession;
-            SetState(PlayState.Playing);
+            if (_disposed || chain == null) return; // 无链（含装载中/已释放）：按设计立即 no-op
+
+            if (chain.Output != null && !chain.OutputFaulted)
+            {
+                _playIntentVersion++;
+                if (!TryStartOutputLocked(chain, out session, out _))
+                {
+                    attachIntent = ++_playIntentVersion;
+                    chainToAttach = chain;
+                }
+            }
+            else
+            {
+                attachIntent = ++_playIntentVersion;
+                chainToAttach = chain;
+            }
         }
+
+        if (chainToAttach != null)
+        {
+            Volatile.Write(ref _pendingAttachTask, AttachOutputAndPlayAsync(chainToAttach, attachIntent));
+            return;
+        }
+
         _ = PollPositionAsync(session); // fire-and-forget：会话代际/无链/非 Playing 时自然退出
     }
 
@@ -294,25 +323,33 @@ public sealed class NAudioPlaybackService : IPlaybackService
     {
         lock (_chainGate)
         {
+            _playIntentVersion++;
             var chain = _current;
             if (chain == null) return;
-            chain.Output.Pause();
+            if (chain.Output != null && !chain.OutputFaulted)
+                TryControlOutput(chain, static output => output.Pause());
             SetState(PlayState.Paused);
         }
     }
 
     public void Stop()
     {
+        bool stoppedChain = false;
         lock (_chainGate)
         {
+            _playIntentVersion++;
             var chain = _current;
             if (chain == null) return;
             chain.StopRequested = true; // 必须在调用输出类的停止之前置位：回调可能在其内部同步发生
-            chain.Output.Stop();
+            TryControlOutput(chain, static output => output.Stop());
             // 同时将播放头归零，下次 Play 从头开始
             try { chain.Source.CurrentTime = TimeSpan.Zero; } catch (ObjectDisposedException) { }
             SetState(PlayState.Stopped);
+            stoppedChain = true;
         }
+
+        if (stoppedChain)
+            RaiseOnUIThread(PositionChanged, TimeSpan.Zero);
     }
 
     public void Seek(TimeSpan position)
@@ -346,6 +383,7 @@ public sealed class NAudioPlaybackService : IPlaybackService
             old = _current;
             _current = null;
             _loadCancelVersion++;
+            _playIntentVersion++;
             if (old != null) old.StopRequested = true;
             SetState(PlayState.Stopped);
         }
@@ -360,16 +398,16 @@ public sealed class NAudioPlaybackService : IPlaybackService
     {
         if (_state == newState) return; // 去重，避免连续触发同状态事件
         _state = newState;
-        RaiseOnUIThread(StateChanged, _state);
+        RaiseOnUIThread(StateChanged, newState);
     }
 
     /// <summary>
     /// NAudio 在以下情况触发 PlaybackStopped：
-    /// (1) 播放到曲尾  (2) 用户调用 Stop()  (3) 设备出错
+    /// (1) 播放到曲尾  (2) 用户调用 Stop()  (3) 设备出错/断开
     /// 区分逻辑：
     ///   - 回调捕获链，若链已不是当前链（已切歌/卸载/释放）→ 直接忽略；
-    ///   - 有异常 → 上报 PlaybackError + Stopped 状态；
     ///   - 链标记了 StopRequested（Stop/Unload/Dispose/切歌发起）→ 仅置 Stopped；
+    ///   - 有异常 → 标记 OutputFaulted、保留进度并置 Paused、向 OutputDeviceError 派发中文提示；
     ///   - 无异常 + 播放位置接近 TotalTime (200ms 容差) → 自然播完 → 触发 TrackEnded。
     ///     注：归零发生在输出类 Stop() 之后，回调时播放头可能仍停在曲尾，故须由 StopRequested 区分意图。
     ///
@@ -381,19 +419,19 @@ public sealed class NAudioPlaybackService : IPlaybackService
     {
         if (!ReferenceEquals(Volatile.Read(ref _current), chain)) return;
 
-        if (e.Exception != null)
+        // 我们主动发起的停止（Stop/Unload/Dispose/切歌）也会走到这里，且可能在播放头接近曲尾
+        // 或设备已不可用时伴随异常；停止意图由发起方显式标记，避免误报断线或误判自然播完。
+        if (chain.StopRequested)
         {
-            RaiseOnUIThread(PlaybackError, e.Exception.Message);
             SetState(PlayState.Stopped);
             return;
         }
 
-        // 我们主动发起的停止（Stop/Unload/Dispose/切歌）也会走到这里，且可能在播放头接近曲尾时发生；
-        // 停止意图由发起方显式标记（见 PlaybackChain.StopRequested）——少了这一步，用户在曲尾
-        // 200ms 内按停止会被误判为"自然播完"，停止之后又自动推进下一首。
-        if (chain.StopRequested)
+        if (e.Exception != null)
         {
-            SetState(PlayState.Stopped);
+            chain.OutputFaulted = true;
+            SetState(PlayState.Paused);
+            RaiseOnUIThread(OutputDeviceError, DeviceDisconnectedMessage);
             return;
         }
 
@@ -476,112 +514,6 @@ public sealed class NAudioPlaybackService : IPlaybackService
         _syncContext.Post(_ => handler(), null);
     }
 
-    /// <summary>
-    /// 在线程池上构建一条完整播放链（Source → Equalizer → Aggregator → Volume → Output）。
-    /// 任何一步失败都必须释放已创建的资源后重抛：调用方依赖"失败不泄漏"。
-    /// </summary>
-    private PlaybackChain BuildChain(
-        Track track, float volume, EqualizerConfig eqConfig, SpectrumConfig spectrumConfig)
-    {
-        IAudioSource? source = null;
-        SampleAggregator? aggregator = null;
-        IWavePlayer? output = null;
-        PlaybackChain? chain = null;
-
-        try
-        {
-            source = _sourceFactory.Create(track.FilePath);
-
-            // Phase 13/14: ToSample → EqualizerSampleProvider → SampleAggregator
-            // EQ 置于 SampleAggregator 之前 → 频谱可视化反映 EQ 处理后的信号
-            var equalizer = new EqualizerSampleProvider(source.ToSampleProvider(), eqConfig);
-            aggregator = new SampleAggregator(equalizer, spectrumConfig);
-            var volumeProvider = new VolumeSampleProvider(aggregator) { Volume = volume };
-            // NAudio 3 的输出入口由工厂决定（默认 WasapiAudioOutputFactory →
-            // WasapiPlayerBuilder → WasapiPlayer）；测试可注入假输出。
-            output = _outputFactory.CreateOutput();
-            output.Init(volumeProvider);
-
-            // 用解码器实测值回填 Track；调用方传入的 Duration 通常为 Zero
-            var actualTrack = track with
-            {
-                Duration = source.TotalTime,
-                SampleRate = source.WaveFormat.SampleRate
-            };
-
-            chain = new PlaybackChain
-            {
-                Source = source,
-                Equalizer = equalizer,
-                Aggregator = aggregator,
-                Volume = volumeProvider,
-                Output = output,
-                Track = actualTrack
-            };
-
-            // 频谱回调在音频线程触发：只有当前链才向 UI 派发（旧链的残余帧直接丢弃）
-            chain.SpectrumHandler = data =>
-            {
-                if (ReferenceEquals(Volatile.Read(ref _current), chain))
-                    RaiseOnUIThread(SpectrumDataAvailable, data);
-            };
-            chain.StoppedHandler = (_, e) => OnPlaybackStopped(chain, e);
-
-            aggregator.SpectrumDataReady += chain.SpectrumHandler;
-            output.PlaybackStopped += chain.StoppedHandler;
-            return chain;
-        }
-        catch
-        {
-            if (chain != null)
-            {
-                chain.Dispose();
-            }
-            else
-            {
-                try { output?.Dispose(); } catch { }
-                try { aggregator?.Dispose(); } catch { }
-                try { source?.Dispose(); } catch { }
-            }
-            throw;
-        }
-    }
-
-    /// <summary>
-    /// 一条播放链的完整快照。对象一旦安装即为只读（配置通过各自的 provider 实时下发），
-    /// 拆除时按"解订阅 → 停止输出 → 释放聚合器（join FFT 线程）→ 释放解码器"的顺序执行。
-    /// 输出类的 Stop/Dispose 可能阻塞等待播放线程退出，因此绝不能在 _chainGate 内调用 Dispose。
-    /// </summary>
-    private sealed class PlaybackChain : IDisposable
-    {
-        private int _disposed;
-
-        public required IAudioSource Source { get; init; }
-        public required EqualizerSampleProvider Equalizer { get; init; }
-        public required SampleAggregator Aggregator { get; init; }
-        public required VolumeSampleProvider Volume { get; init; }
-        public required IWavePlayer Output { get; init; }
-        public required Track Track { get; init; }
-        public volatile bool StopRequested;
-        public Action<float[]>? SpectrumHandler;
-        public EventHandler<StoppedEventArgs>? StoppedHandler;
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-
-            // 先解订阅：输出类 Stop() 会让仍订阅的回调看到"流结束"，
-            // 拆链意图必须已由持有者置位（StopRequested）且回调侧按当前链判定。
-            if (SpectrumHandler != null) Aggregator.SpectrumDataReady -= SpectrumHandler;
-            if (StoppedHandler != null) Output.PlaybackStopped -= StoppedHandler;
-
-            try { Output.Stop(); } catch { }
-            try { Output.Dispose(); } catch { }
-            try { Aggregator.Dispose(); } catch { }
-            try { Source.Dispose(); } catch { }
-        }
-    }
-
     public void Dispose()
     {
         PlaybackChain? old;
@@ -590,6 +522,7 @@ public sealed class NAudioPlaybackService : IPlaybackService
             if (_disposed) return;
             _disposed = true;
             _loadCancelVersion++;
+            _playIntentVersion++;
             old = _current;
             _current = null;
             if (old != null) old.StopRequested = true;

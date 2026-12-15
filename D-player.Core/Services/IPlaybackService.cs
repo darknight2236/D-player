@@ -19,10 +19,17 @@ public interface IPlaybackService : IDisposable
     /// <summary>音量 0.0~1.0，超出会被 Clamp。</summary>
     float Volume { get; set; }
 
+    /// <summary>当前链是否存在且输出缺失或已故障（用于判断是否需要重新挂载输出）。</summary>
+    bool IsOutputUnavailable { get; }
+
     // —— 控制指令 ——
 
     /// <summary>异步加载并准备一首曲目（解码器、输出设备初始化都在此完成）。</summary>
     Task LoadAsync(Track track);
+
+    /// <summary>用当前输出工厂重建当前曲目的音频输出链，保留播放位置、播放/暂停态、音量、EQ 与频谱设置。</summary>
+    Task SwitchOutputAsync();
+
     void Play();
     void Pause();
     void Stop();
@@ -48,6 +55,9 @@ public interface IPlaybackService : IDisposable
     /// </summary>
     event Action<Track?> TrackChanged;
     event Action<string>? PlaybackError;
+
+    /// <summary>输出设备不可用或播放中途断开时的用户可读错误提示（与 PlaybackError 分离）。</summary>
+    event Action<string>? OutputDeviceError;
 
     /// <summary>
     /// 曲目「自然播完」时触发（区别于用户 Stop 或异常）。

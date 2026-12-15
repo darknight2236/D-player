@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using DPlayer.Models;
@@ -403,5 +404,362 @@ public sealed class NAudioPlaybackServiceDeterministicTests
         await Task.Delay(150, ct.Token);
         DrainQueued(sync);
         Assert.Equal(afterPause, Volatile.Read(ref positions));
+    }
+
+    [Fact]
+    public async Task LoadAsync_WhenOutputUnavailable_InstallsHeadlessChainAndAllowsSeek()
+    {
+        using var ct = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var source = new FakeAudioSource(TimeSpan.FromSeconds(10));
+        using var sync = new QueuedSynchronizationContext();
+        using var service = new NAudioPlaybackService(
+            new FakeAudioSourceFactory(_ => source),
+            new FakeAudioOutputFactory(() => throw new AudioOutputUnavailableException("dev-1", "输出设备「USB DAC」当前未连接或未开启电源。")),
+            sync);
+
+        var deviceErrors = new List<string>();
+        var playbackErrors = new List<string>();
+        service.OutputDeviceError += message => deviceErrors.Add(message);
+        service.PlaybackError += message => playbackErrors.Add(message);
+
+        await service.LoadAsync(TrackFor("a.wav")).WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        DrainQueued(sync);
+
+        Assert.Empty(deviceErrors);
+        Assert.Empty(playbackErrors);
+        Assert.Equal(TimeSpan.FromSeconds(10), service.Duration);
+        Assert.True(service.IsOutputUnavailable);
+
+        service.Seek(TimeSpan.FromSeconds(4));
+        DrainQueued(sync);
+        Assert.Equal(TimeSpan.FromSeconds(4), service.Position);
+    }
+
+    [Fact]
+    public async Task LoadAsync_WhenSourceCreationThrows_PropagatesAndRaisesPlaybackError()
+    {
+        using var ct = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var sync = new QueuedSynchronizationContext();
+        using var service = new NAudioPlaybackService(
+            new FakeAudioSourceFactory(_ => throw new FileNotFoundException("missing.wav")),
+            new FakeAudioOutputFactory(() => new FakeWavePlayer()),
+            sync);
+
+        var deviceErrors = new List<string>();
+        var playbackErrors = new List<string>();
+        service.OutputDeviceError += message => deviceErrors.Add(message);
+        service.PlaybackError += message => playbackErrors.Add(message);
+
+        await Assert.ThrowsAsync<FileNotFoundException>(
+            () => service.LoadAsync(TrackFor("missing.wav")).WaitAsync(TimeSpan.FromSeconds(2), ct.Token));
+        DrainQueued(sync);
+
+        Assert.Single(playbackErrors);
+        Assert.Empty(deviceErrors);
+    }
+
+    [Fact]
+    public async Task Play_WhenHeadlessAndDeviceRecovers_AttachesOutputAndResumesFromPosition()
+    {
+        using var ct = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var sources = new Queue<FakeAudioSource>(new[]
+        {
+            new FakeAudioSource(TimeSpan.FromSeconds(10)),
+            new FakeAudioSource(TimeSpan.FromSeconds(10))
+        });
+        var secondSource = sources.ToArray()[1];
+        var recoveredOutput = new FakeWavePlayer();
+        bool deviceOnline = false;
+        using var sync = new QueuedSynchronizationContext();
+        using var service = new NAudioPlaybackService(
+            new FakeAudioSourceFactory(_ => sources.Dequeue()),
+            new FakeAudioOutputFactory(() => deviceOnline
+                ? recoveredOutput
+                : throw new AudioOutputUnavailableException("dev-1", "输出设备「USB DAC」当前未连接或未开启电源。")),
+            sync);
+
+        int trackChangedCount = 0;
+        service.TrackChanged += _ => Interlocked.Increment(ref trackChangedCount);
+
+        await service.LoadAsync(TrackFor("a.wav")).WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        DrainQueued(sync);
+
+        service.Seek(TimeSpan.FromSeconds(4));
+        DrainQueued(sync);
+
+        deviceOnline = true;
+        service.Play();
+        await service.PendingAttachTask.WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        DrainQueued(sync);
+
+        Assert.Equal(TimeSpan.FromSeconds(4), secondSource.CurrentTime);
+        Assert.Contains("Init", recoveredOutput.Log);
+        Assert.Contains("Play", recoveredOutput.Log);
+        Assert.Equal(PlayState.Playing, service.State);
+        Assert.False(service.IsOutputUnavailable);
+        Assert.Equal(1, Volatile.Read(ref trackChangedCount));
+    }
+
+    [Fact]
+    public async Task Play_WhenHeadlessAndDeviceStillOffline_RaisesOutputDeviceErrorAndKeepsPosition()
+    {
+        using var ct = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var source = new FakeAudioSource(TimeSpan.FromSeconds(10));
+        using var sync = new QueuedSynchronizationContext();
+        using var service = new NAudioPlaybackService(
+            new FakeAudioSourceFactory(_ => source),
+            new FakeAudioOutputFactory(() => throw new AudioOutputUnavailableException("dev-1", "输出设备「USB DAC」当前未连接或未开启电源。")),
+            sync);
+
+        var deviceErrors = new List<string>();
+        int ended = 0;
+        service.OutputDeviceError += message => deviceErrors.Add(message);
+        service.TrackEnded += () => Interlocked.Increment(ref ended);
+
+        await service.LoadAsync(TrackFor("a.wav")).WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        DrainQueued(sync);
+
+        service.Seek(TimeSpan.FromSeconds(4));
+        DrainQueued(sync);
+
+        service.Play();
+        await service.PendingAttachTask.WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        DrainQueued(sync);
+
+        Assert.NotEqual(PlayState.Playing, service.State);
+        Assert.Equal(TimeSpan.FromSeconds(4), service.Position);
+        Assert.True(service.IsOutputUnavailable);
+        Assert.Single(deviceErrors);
+        Assert.Equal(0, ended);
+    }
+
+    [Fact]
+    public async Task Play_HeadlessAttachInFlight_PauseCancelsAutoPlay()
+    {
+        using var ct = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var initEntered = new ManualResetEventSlim();
+        using var initGate = new ManualResetEventSlim();
+        var sources = new Queue<FakeAudioSource>(new[]
+        {
+            new FakeAudioSource(TimeSpan.FromSeconds(10)),
+            new FakeAudioSource(TimeSpan.FromSeconds(10))
+        });
+        var recoveredOutput = new FakeWavePlayer(initGate, initEntered);
+        bool deviceOnline = false;
+        using var sync = new QueuedSynchronizationContext();
+        using var service = new NAudioPlaybackService(
+            new FakeAudioSourceFactory(_ => sources.Dequeue()),
+            new FakeAudioOutputFactory(() => deviceOnline
+                ? recoveredOutput
+                : throw new AudioOutputUnavailableException("dev-1", "输出设备「USB DAC」当前未连接或未开启电源。")),
+            sync);
+
+        await service.LoadAsync(TrackFor("a.wav")).WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        DrainQueued(sync);
+
+        service.Seek(TimeSpan.FromSeconds(4));
+        DrainQueued(sync);
+
+        deviceOnline = true;
+        service.Play();
+        Assert.True(initEntered.Wait(TimeSpan.FromSeconds(2), ct.Token));
+
+        try
+        {
+            service.Pause();
+        }
+        finally
+        {
+            initGate.Set();
+        }
+
+        await service.PendingAttachTask.WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        DrainQueued(sync);
+
+        Assert.Contains("Dispose", recoveredOutput.Log);
+        Assert.DoesNotContain("Play", recoveredOutput.Log);
+        Assert.Equal(PlayState.Paused, service.State);
+    }
+
+    [Fact]
+    public async Task SwitchOutputAsync_WhilePlaying_DisposesOldAndPlaysNewFromSamePosition()
+    {
+        using var ct = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var firstSource = new FakeAudioSource(TimeSpan.FromSeconds(10));
+        var secondSource = new FakeAudioSource(TimeSpan.FromSeconds(10));
+        var sources = new Queue<FakeAudioSource>(new[] { firstSource, secondSource });
+        var oldOutput = new FakeWavePlayer();
+        var newOutput = new FakeWavePlayer();
+        var outputs = new Queue<FakeWavePlayer>(new[] { oldOutput, newOutput });
+        using var sync = new QueuedSynchronizationContext();
+        using var service = new NAudioPlaybackService(
+            new FakeAudioSourceFactory(_ => sources.Dequeue()),
+            new FakeAudioOutputFactory(() => outputs.Dequeue()),
+            sync);
+
+        int ended = 0;
+        int trackChangedCount = 0;
+        service.TrackEnded += () => Interlocked.Increment(ref ended);
+        service.TrackChanged += _ => Interlocked.Increment(ref trackChangedCount);
+
+        await service.LoadAsync(TrackFor("a.wav")).WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        DrainQueued(sync);
+        service.Play();
+        firstSource.CurrentTime = TimeSpan.FromSeconds(5);
+
+        await service.SwitchOutputAsync().WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        DrainQueued(sync);
+
+        Assert.Contains("Stop", oldOutput.Log);
+        Assert.Contains("Dispose", oldOutput.Log);
+        Assert.Equal(0, ended);
+        Assert.Equal(TimeSpan.FromSeconds(5), secondSource.CurrentTime);
+        Assert.Contains("Play", newOutput.Log);
+        Assert.Equal(PlayState.Playing, service.State);
+        Assert.Equal(1, Volatile.Read(ref trackChangedCount));
+    }
+
+    [Fact]
+    public async Task SwitchOutputAsync_WhilePaused_KeepsPausedAtSamePosition()
+    {
+        using var ct = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var firstSource = new FakeAudioSource(TimeSpan.FromSeconds(10));
+        var secondSource = new FakeAudioSource(TimeSpan.FromSeconds(10));
+        var sources = new Queue<FakeAudioSource>(new[] { firstSource, secondSource });
+        var oldOutput = new FakeWavePlayer();
+        var newOutput = new FakeWavePlayer();
+        var outputs = new Queue<FakeWavePlayer>(new[] { oldOutput, newOutput });
+        using var sync = new QueuedSynchronizationContext();
+        using var service = new NAudioPlaybackService(
+            new FakeAudioSourceFactory(_ => sources.Dequeue()),
+            new FakeAudioOutputFactory(() => outputs.Dequeue()),
+            sync);
+
+        await service.LoadAsync(TrackFor("a.wav")).WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        service.Play();
+        firstSource.CurrentTime = TimeSpan.FromSeconds(6);
+        service.Pause();
+
+        await service.SwitchOutputAsync().WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        DrainQueued(sync);
+
+        Assert.Contains("Init", newOutput.Log);
+        Assert.DoesNotContain("Play", newOutput.Log);
+        Assert.Equal(TimeSpan.FromSeconds(6), secondSource.CurrentTime);
+        Assert.Equal(PlayState.Paused, service.State);
+    }
+
+    [Fact]
+    public async Task SwitchOutputAsync_WhenNewDeviceUnavailable_InstallsHeadlessPausedAndRaisesError()
+    {
+        using var ct = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var firstSource = new FakeAudioSource(TimeSpan.FromSeconds(10));
+        var secondSource = new FakeAudioSource(TimeSpan.FromSeconds(10));
+        var sources = new Queue<FakeAudioSource>(new[] { firstSource, secondSource });
+        var oldOutput = new FakeWavePlayer();
+        bool nextOffline = false;
+        using var sync = new QueuedSynchronizationContext();
+        using var service = new NAudioPlaybackService(
+            new FakeAudioSourceFactory(_ => sources.Dequeue()),
+            new FakeAudioOutputFactory(() => nextOffline
+                ? throw new AudioOutputUnavailableException("dev-2", "输出设备「HDMI」当前未连接或未开启电源。")
+                : oldOutput),
+            sync);
+
+        var deviceErrors = new List<string>();
+        int ended = 0;
+        service.OutputDeviceError += message => deviceErrors.Add(message);
+        service.TrackEnded += () => Interlocked.Increment(ref ended);
+
+        await service.LoadAsync(TrackFor("a.wav")).WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        service.Play();
+        firstSource.CurrentTime = TimeSpan.FromSeconds(5);
+        nextOffline = true;
+
+        await service.SwitchOutputAsync().WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        DrainQueued(sync);
+
+        Assert.Equal(PlayState.Paused, service.State);
+        Assert.Equal(TimeSpan.FromSeconds(5), service.Position);
+        Assert.True(service.IsOutputUnavailable);
+        Assert.Single(deviceErrors);
+        Assert.Equal(0, ended);
+        Assert.Contains("Dispose", oldOutput.Log);
+    }
+
+    [Fact]
+    public async Task SwitchOutputAsync_WhenPlayheadNearTrackEnd_DoesNotRaiseTrackEnded()
+    {
+        using var ct = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var firstSource = new FakeAudioSource(TimeSpan.FromSeconds(10));
+        var secondSource = new FakeAudioSource(TimeSpan.FromSeconds(10));
+        var sources = new Queue<FakeAudioSource>(new[] { firstSource, secondSource });
+        var oldOutput = new FakeWavePlayer { RaiseStoppedSynchronouslyOnStop = true };
+        var newOutput = new FakeWavePlayer();
+        var outputs = new Queue<FakeWavePlayer>(new[] { oldOutput, newOutput });
+        using var sync = new QueuedSynchronizationContext();
+        using var service = new NAudioPlaybackService(
+            new FakeAudioSourceFactory(_ => sources.Dequeue()),
+            new FakeAudioOutputFactory(() => outputs.Dequeue()),
+            sync);
+
+        int ended = 0;
+        service.TrackEnded += () => Interlocked.Increment(ref ended);
+
+        await service.LoadAsync(TrackFor("a.wav")).WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        service.Play();
+        firstSource.CurrentTime = firstSource.TotalTime - TimeSpan.FromMilliseconds(50);
+
+        await service.SwitchOutputAsync().WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        DrainQueued(sync);
+
+        Assert.Equal(0, ended);
+    }
+
+    [Fact]
+    public async Task PlaybackStoppedWithException_MidPlayback_PausesAtCurrentPositionAndCanResume()
+    {
+        using var ct = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var firstSource = new FakeAudioSource(TimeSpan.FromSeconds(10));
+        var secondSource = new FakeAudioSource(TimeSpan.FromSeconds(10));
+        var sources = new Queue<FakeAudioSource>(new[] { firstSource, secondSource });
+        var firstOutput = new FakeWavePlayer();
+        var secondOutput = new FakeWavePlayer();
+        var outputs = new Queue<FakeWavePlayer>(new[] { firstOutput, secondOutput });
+        using var sync = new QueuedSynchronizationContext();
+        using var service = new NAudioPlaybackService(
+            new FakeAudioSourceFactory(_ => sources.Dequeue()),
+            new FakeAudioOutputFactory(() => outputs.Dequeue()),
+            sync);
+
+        var deviceErrors = new List<string>();
+        var playbackErrors = new List<string>();
+        service.OutputDeviceError += message => deviceErrors.Add(message);
+        service.PlaybackError += message => playbackErrors.Add(message);
+
+        await service.LoadAsync(TrackFor("a.wav")).WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        service.Play();
+        firstSource.CurrentTime = TimeSpan.FromSeconds(7);
+
+        firstOutput.RaiseStopped(new COMException("device unplugged"));
+        DrainQueued(sync);
+
+        Assert.Equal(PlayState.Paused, service.State);
+        Assert.Equal(TimeSpan.FromSeconds(7), service.Position);
+        Assert.True(service.IsOutputUnavailable);
+        Assert.Single(deviceErrors);
+        Assert.Contains("断开", deviceErrors[0]);
+        Assert.DoesNotContain("device unplugged", deviceErrors[0], StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("0x", deviceErrors[0], StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(playbackErrors);
+
+        service.Play();
+        await service.PendingAttachTask.WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        DrainQueued(sync);
+
+        Assert.Equal(TimeSpan.FromSeconds(7), secondSource.CurrentTime);
+        Assert.Contains("Play", secondOutput.Log);
+        Assert.Equal(PlayState.Playing, service.State);
+        Assert.False(service.IsOutputUnavailable);
     }
 }

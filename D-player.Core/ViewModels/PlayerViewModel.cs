@@ -22,6 +22,8 @@ public partial class PlayerViewModel : ObservableObject
     private readonly IPlaybackService _player;
     private readonly ISettingsPersistence _persistence;
     private readonly IOptions<AppSettings> _options;
+    private readonly IAudioDeviceManager? _deviceManager;
+    private long _deviceSelectVersion;
 
     // 标记构造期间：避免 OnVolumeChanged 在初始化时写磁盘
     private bool _isInitializing = true;
@@ -89,6 +91,26 @@ public partial class PlayerViewModel : ObservableObject
     /// <summary>颜色主题列表（供 UI 绑定）</summary>
     public string[] SpectrumColorThemes { get; } = ["紫色", "蓝色", "绿色", "彩虹"];
 
+    // ====== Phase 31: 音频输出设备 ======
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCustomOutputDevice), nameof(OutputDeviceToolTip))]
+    private string? _selectedDeviceId;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OutputDeviceToolTip))]
+    private string? _selectedDeviceName;
+
+    public bool HasCustomOutputDevice => SelectedDeviceId is not null;
+
+    public string OutputDeviceToolTip =>
+        HasCustomOutputDevice
+            ? $"音频输出：{SelectedDeviceName ?? "指定设备"}"
+            : "音频输出：系统默认输出";
+
+    /// <summary>输出设备不可用或断开错误事件，转发自播放服务。</summary>
+    public event Action<string>? OutputDeviceError;
+
     // —— 派生只读属性，供 XAML 绑定 ——
 
     public string SampleRateText =>
@@ -101,11 +123,13 @@ public partial class PlayerViewModel : ObservableObject
     public PlayerViewModel(
         IPlaybackService player,
         ISettingsPersistence persistence,
-        IOptions<AppSettings> options)
+        IOptions<AppSettings> options,
+        IAudioDeviceManager? deviceManager = null)
     {
         _player = player;
         _persistence = persistence;
         _options = options;
+        _deviceManager = deviceManager;
 
         // 订阅播放服务事件 —— 所有事件已由服务封送到 UI 线程，handler 可直接更新属性
         _player.PositionChanged += HandlePositionChanged;
@@ -113,6 +137,9 @@ public partial class PlayerViewModel : ObservableObject
         _player.DurationChanged += HandleDurationChanged;
         _player.TrackChanged += HandleTrackChanged;
         _player.PlaybackError += HandlePlaybackError;
+        _player.OutputDeviceError += HandleOutputDeviceError;
+        if (_deviceManager is not null)
+            _deviceManager.SelectedDeviceChanged += HandleSelectedDeviceChanged;
 
         // Phase 13: 订阅频谱事件
         InitializeSpectrum();
@@ -140,6 +167,10 @@ public partial class PlayerViewModel : ObservableObject
 
         // Phase 14: 加载均衡器设置并应用到播放链
         LoadEqualizerSettings(settings);
+
+        // Phase 31: 同步输出设备偏好到内存与管理器（构造期零硬件调用）
+        var (deviceId, deviceName) = NormalizeSelection(settings.PreferredDeviceId, settings.PreferredDeviceName);
+        ApplyDeviceSelection(deviceId, deviceName);
 
         _isInitializing = false;
     }
@@ -242,6 +273,114 @@ public partial class PlayerViewModel : ObservableObject
     {
         // TODO: 首期暂不处理；后续可弹 toast 或写日志
     }
+
+    private void HandleOutputDeviceError(string message)
+        => OutputDeviceError?.Invoke(message);
+
+    private void HandleSelectedDeviceChanged()
+    {
+        if (_deviceManager is null) return;
+        var nextId = NormalizeDeviceId(_deviceManager.SelectedDeviceId);
+        SelectedDeviceId = nextId;
+        SelectedDeviceName = nextId is null ? null : NormalizeDeviceName(_deviceManager.SelectedDeviceName);
+    }
+
+    // —— 输出设备枚举与切换 ——
+
+    /// <summary>按需枚举当前在线的音频输出设备。</summary>
+    public IReadOnlyList<AudioDeviceInfo> GetAvailableOutputDevices()
+        => _deviceManager?.EnumerateDevices() ?? Array.Empty<AudioDeviceInfo>();
+
+    /// <summary>
+    /// 底部快捷菜单点击输出设备入口：更新选中设备、持久化偏好，
+    /// 并仅在切换设备或当前输出不可用时触发重建输出链。
+    /// </summary>
+    public async Task SelectOutputDeviceAsync(string? deviceId, string? deviceName = null)
+    {
+        var previousId = SelectedDeviceId;
+        var previousName = SelectedDeviceName;
+        var (nextId, nextName) = NormalizeSelection(deviceId, deviceName);
+
+        bool sameDevice = string.Equals(previousId, nextId, StringComparison.OrdinalIgnoreCase);
+        bool sameName = string.Equals(previousName, nextName, StringComparison.Ordinal);
+
+        if (sameDevice && !_player.IsOutputUnavailable)
+        {
+            ApplyDeviceSelection(nextId, nextName);
+            if (!string.Equals(previousId, nextId, StringComparison.Ordinal) || !sameName)
+            {
+                await _persistence.UpdateAsync(s => s with
+                {
+                    PreferredDeviceId = nextId,
+                    PreferredDeviceName = nextName
+                });
+            }
+
+            return;
+        }
+
+        var version = Interlocked.Increment(ref _deviceSelectVersion);
+        ApplyDeviceSelection(nextId, nextName);
+
+        await _persistence.UpdateAsync(s => s with
+        {
+            PreferredDeviceId = nextId,
+            PreferredDeviceName = nextName
+        });
+
+        if (version != Volatile.Read(ref _deviceSelectVersion))
+            return;
+
+        await _player.SwitchOutputAsync();
+    }
+
+    /// <summary>
+    /// 设置弹窗统一落盘后的输出设备同步入口：不重复写盘，仅在设备 ID 变化时触发切流。
+    /// </summary>
+    public async Task ApplyDialogOutputDeviceAsync(string? deviceId, string? deviceName = null)
+    {
+        var previousId = SelectedDeviceId;
+        var (nextId, nextName) = NormalizeSelection(deviceId, deviceName);
+        bool deviceChanged = !string.Equals(previousId, nextId, StringComparison.OrdinalIgnoreCase);
+
+        var version = Interlocked.Increment(ref _deviceSelectVersion);
+        ApplyDeviceSelection(nextId, nextName);
+
+        if (deviceChanged && version == Volatile.Read(ref _deviceSelectVersion))
+            await _player.SwitchOutputAsync();
+    }
+
+    private void ApplyDeviceSelection(string? deviceId, string? deviceName)
+    {
+        SelectedDeviceId = deviceId;
+        SelectedDeviceName = deviceName;
+        _deviceManager?.SelectDevice(deviceId, deviceName);
+    }
+
+    private (string? Id, string? Name) NormalizeSelection(string? deviceId, string? deviceName)
+    {
+        var nextId = NormalizeDeviceId(deviceId);
+        if (nextId is null)
+            return (null, null);
+
+        var nextName = NormalizeDeviceName(deviceName);
+        if (nextName is not null)
+            return (nextId, nextName);
+
+        if (SelectedDeviceId is not null &&
+            string.Equals(SelectedDeviceId, nextId, StringComparison.OrdinalIgnoreCase))
+        {
+            return (nextId, SelectedDeviceName);
+        }
+
+        return (nextId, null);
+    }
+
+    private static string? NormalizeDeviceId(string? deviceId)
+        => string.IsNullOrWhiteSpace(deviceId) ? null : deviceId.Trim();
+
+    private static string? NormalizeDeviceName(string? deviceName)
+        => string.IsNullOrWhiteSpace(deviceName) ? null : deviceName.Trim();
 
     // —— UI 命令 ——
 
@@ -405,6 +544,9 @@ public partial class PlayerViewModel : ObservableObject
         _player.DurationChanged -= HandleDurationChanged;
         _player.TrackChanged -= HandleTrackChanged;
         _player.PlaybackError -= HandlePlaybackError;
+        _player.OutputDeviceError -= HandleOutputDeviceError;
+        if (_deviceManager is not null)
+            _deviceManager.SelectedDeviceChanged -= HandleSelectedDeviceChanged;
 
         // Phase 13: 解绑频谱事件
         _player.SpectrumDataAvailable -= HandleSpectrumData;

@@ -246,4 +246,238 @@ public class PlayerViewModelTests
         await _persistence.Received(1).UpdateAsync(Arg.Is<Func<AppSettings, AppSettings>>(fn =>
             fn(new AppSettings()).DefaultVolume == 0.123f));
     }
+
+    // —— 输出设备状态同步与切换（Phase 31） ——
+
+    [Fact]
+    public void Constructor_SyncsPreferredDeviceToDeviceManagerAndProperties()
+    {
+        var deviceManager = Substitute.For<IAudioDeviceManager>();
+        _persistence.LoadAsync().Returns(Task.FromResult(new AppSettings
+        {
+            PreferredDeviceId = "dac-1",
+            PreferredDeviceName = "USB DAC"
+        }));
+
+        var vm = new PlayerViewModel(_player, _persistence, _options, deviceManager);
+
+        deviceManager.Received(1).SelectDevice("dac-1", "USB DAC");
+        Assert.Equal("dac-1", vm.SelectedDeviceId);
+        Assert.Equal("USB DAC", vm.SelectedDeviceName);
+        Assert.True(vm.HasCustomOutputDevice);
+        Assert.Equal("音频输出：USB DAC", vm.OutputDeviceToolTip);
+        _player.DidNotReceive().SwitchOutputAsync();
+        _persistence.DidNotReceive().UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>());
+    }
+
+    [Fact]
+    public void HasCustomOutputDeviceAndToolTip_WhenDefault_ReturnsExpectedText()
+    {
+        var deviceManager = Substitute.For<IAudioDeviceManager>();
+        _persistence.LoadAsync().Returns(Task.FromResult(new AppSettings()));
+
+        var defaultVm = new PlayerViewModel(_player, _persistence, _options, deviceManager);
+
+        Assert.Null(defaultVm.SelectedDeviceId);
+        Assert.Null(defaultVm.SelectedDeviceName);
+        Assert.False(defaultVm.HasCustomOutputDevice);
+        Assert.Equal("音频输出：系统默认输出", defaultVm.OutputDeviceToolTip);
+
+        _persistence.LoadAsync().Returns(Task.FromResult(new AppSettings
+        {
+            PreferredDeviceId = "dac-1",
+            PreferredDeviceName = "   "
+        }));
+
+        var unknownNameVm = new PlayerViewModel(_player, _persistence, _options, deviceManager);
+
+        Assert.Equal("dac-1", unknownNameVm.SelectedDeviceId);
+        Assert.Null(unknownNameVm.SelectedDeviceName);
+        Assert.True(unknownNameVm.HasCustomOutputDevice);
+        Assert.Equal("音频输出：指定设备", unknownNameVm.OutputDeviceToolTip);
+    }
+
+    [Fact]
+    public void GetAvailableOutputDevices_DelegatesToDeviceManager()
+    {
+        var deviceManager = Substitute.For<IAudioDeviceManager>();
+        var devices = new[]
+        {
+            new AudioDeviceInfo("spk-1", "音响", true),
+            new AudioDeviceInfo("dac-1", "USB DAC", false)
+        };
+        deviceManager.EnumerateDevices().Returns(devices);
+        _persistence.LoadAsync().Returns(Task.FromResult(new AppSettings()));
+        var vm = new PlayerViewModel(_player, _persistence, _options, deviceManager);
+
+        var result = vm.GetAvailableOutputDevices();
+
+        Assert.Same(devices, result);
+        deviceManager.Received(1).EnumerateDevices();
+
+        var vmWithoutManager = CreateVm();
+        Assert.Empty(vmWithoutManager.GetAvailableOutputDevices());
+    }
+
+    [Fact]
+    public async Task SelectOutputDeviceAsync_UpdatesManagerPersistsAndSwitchesOutput()
+    {
+        var deviceManager = Substitute.For<IAudioDeviceManager>();
+        _persistence.LoadAsync().Returns(Task.FromResult(new AppSettings()));
+        _player.IsOutputUnavailable.Returns(false);
+        var vm = new PlayerViewModel(_player, _persistence, _options, deviceManager);
+        deviceManager.ClearReceivedCalls();
+        _persistence.ClearReceivedCalls();
+        _player.ClearReceivedCalls();
+
+        await vm.SelectOutputDeviceAsync("spk-1", "音响");
+
+        Assert.Equal("spk-1", vm.SelectedDeviceId);
+        Assert.Equal("音响", vm.SelectedDeviceName);
+        Assert.True(vm.HasCustomOutputDevice);
+        Assert.Equal("音频输出：音响", vm.OutputDeviceToolTip);
+        deviceManager.Received(1).SelectDevice("spk-1", "音响");
+        await _persistence.Received(1).UpdateAsync(Arg.Is<Func<AppSettings, AppSettings>>(fn =>
+            fn(new AppSettings()).PreferredDeviceId == "spk-1" &&
+            fn(new AppSettings()).PreferredDeviceName == "音响"));
+        await _player.Received(1).SwitchOutputAsync();
+
+        deviceManager.ClearReceivedCalls();
+        _persistence.ClearReceivedCalls();
+        _player.ClearReceivedCalls();
+
+        await vm.SelectOutputDeviceAsync(null, "ignored");
+
+        Assert.Null(vm.SelectedDeviceId);
+        Assert.Null(vm.SelectedDeviceName);
+        Assert.False(vm.HasCustomOutputDevice);
+        Assert.Equal("音频输出：系统默认输出", vm.OutputDeviceToolTip);
+        deviceManager.Received(1).SelectDevice(null, null);
+        await _persistence.Received(1).UpdateAsync(Arg.Is<Func<AppSettings, AppSettings>>(fn =>
+            fn(new AppSettings { PreferredDeviceId = "spk-1", PreferredDeviceName = "音响" }).PreferredDeviceId == null &&
+            fn(new AppSettings { PreferredDeviceId = "spk-1", PreferredDeviceName = "音响" }).PreferredDeviceName == null));
+        await _player.Received(1).SwitchOutputAsync();
+    }
+
+    [Fact]
+    public async Task SelectOutputDeviceAsync_SameHealthyDevice_SkipsSwitchOutput()
+    {
+        var deviceManager = Substitute.For<IAudioDeviceManager>();
+        _persistence.LoadAsync().Returns(Task.FromResult(new AppSettings
+        {
+            PreferredDeviceId = "dac-1",
+            PreferredDeviceName = "USB DAC"
+        }));
+        _player.IsOutputUnavailable.Returns(false);
+        var vm = new PlayerViewModel(_player, _persistence, _options, deviceManager);
+        deviceManager.ClearReceivedCalls();
+        _persistence.ClearReceivedCalls();
+        _player.ClearReceivedCalls();
+
+        await vm.SelectOutputDeviceAsync("dac-1");
+
+        Assert.Equal("dac-1", vm.SelectedDeviceId);
+        Assert.Equal("USB DAC", vm.SelectedDeviceName);
+        await _player.DidNotReceive().SwitchOutputAsync();
+        await _persistence.DidNotReceive().UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>());
+    }
+
+    [Fact]
+    public async Task SelectOutputDeviceAsync_SameDeviceWhenOutputUnavailable_RetriesSwitchOutput()
+    {
+        var deviceManager = Substitute.For<IAudioDeviceManager>();
+        _persistence.LoadAsync().Returns(Task.FromResult(new AppSettings
+        {
+            PreferredDeviceId = "dac-1",
+            PreferredDeviceName = "USB DAC"
+        }));
+        _player.IsOutputUnavailable.Returns(true);
+        var vm = new PlayerViewModel(_player, _persistence, _options, deviceManager);
+        deviceManager.ClearReceivedCalls();
+        _persistence.ClearReceivedCalls();
+        _player.ClearReceivedCalls();
+
+        await vm.SelectOutputDeviceAsync("dac-1");
+
+        Assert.Equal("dac-1", vm.SelectedDeviceId);
+        Assert.Equal("USB DAC", vm.SelectedDeviceName);
+        deviceManager.Received(1).SelectDevice("dac-1", "USB DAC");
+        await _persistence.Received(1).UpdateAsync(Arg.Is<Func<AppSettings, AppSettings>>(fn =>
+            fn(new AppSettings()).PreferredDeviceId == "dac-1" &&
+            fn(new AppSettings()).PreferredDeviceName == "USB DAC"));
+        await _player.Received(1).SwitchOutputAsync();
+    }
+
+    [Fact]
+    public async Task ApplyDialogOutputDeviceAsync_OnlySwitchesWhenDeviceIdChanged()
+    {
+        var deviceManager = Substitute.For<IAudioDeviceManager>();
+        _persistence.LoadAsync().Returns(Task.FromResult(new AppSettings
+        {
+            PreferredDeviceId = "dac-1",
+            PreferredDeviceName = "USB DAC"
+        }));
+        var vm = new PlayerViewModel(_player, _persistence, _options, deviceManager);
+        deviceManager.ClearReceivedCalls();
+        _persistence.ClearReceivedCalls();
+        _player.ClearReceivedCalls();
+
+        await vm.ApplyDialogOutputDeviceAsync("dac-1", "USB DAC Pro");
+
+        Assert.Equal("dac-1", vm.SelectedDeviceId);
+        Assert.Equal("USB DAC Pro", vm.SelectedDeviceName);
+        deviceManager.Received(1).SelectDevice("dac-1", "USB DAC Pro");
+        await _player.DidNotReceive().SwitchOutputAsync();
+        await _persistence.DidNotReceive().UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>());
+
+        deviceManager.ClearReceivedCalls();
+        _persistence.ClearReceivedCalls();
+        _player.ClearReceivedCalls();
+
+        await vm.ApplyDialogOutputDeviceAsync("spk-1", "音响");
+
+        Assert.Equal("spk-1", vm.SelectedDeviceId);
+        Assert.Equal("音响", vm.SelectedDeviceName);
+        deviceManager.Received(1).SelectDevice("spk-1", "音响");
+        await _player.Received(1).SwitchOutputAsync();
+        await _persistence.DidNotReceive().UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>());
+    }
+
+    [Fact]
+    public async Task OutputDeviceError_AndCleanupAsync_ForwardsAndUnsubscribes()
+    {
+        var deviceManager = Substitute.For<IAudioDeviceManager>();
+        _persistence.LoadAsync().Returns(Task.FromResult(new AppSettings
+        {
+            PreferredDeviceId = "dac-1",
+            PreferredDeviceName = "USB DAC"
+        }));
+        var vm = new PlayerViewModel(_player, _persistence, _options, deviceManager);
+
+        var receivedErrors = new List<string>();
+        vm.OutputDeviceError += receivedErrors.Add;
+
+        _player.OutputDeviceError += Raise.Event<Action<string>>("输出设备不可用");
+        Assert.Single(receivedErrors, "输出设备不可用");
+
+        deviceManager.SelectedDeviceId.Returns("dac-1");
+        deviceManager.SelectedDeviceName.Returns("USB DAC (New)");
+        deviceManager.SelectedDeviceChanged += Raise.Event<Action>();
+
+        Assert.Equal("dac-1", vm.SelectedDeviceId);
+        Assert.Equal("USB DAC (New)", vm.SelectedDeviceName);
+        Assert.Equal("音频输出：USB DAC (New)", vm.OutputDeviceToolTip);
+
+        await vm.CleanupAsync();
+
+        _player.OutputDeviceError += Raise.Event<Action<string>>("退订后不应收到");
+        Assert.Single(receivedErrors);
+
+        deviceManager.SelectedDeviceId.Returns("spk-2");
+        deviceManager.SelectedDeviceName.Returns("退订后不应更新");
+        deviceManager.SelectedDeviceChanged += Raise.Event<Action>();
+
+        Assert.Equal("dac-1", vm.SelectedDeviceId);
+        Assert.Equal("USB DAC (New)", vm.SelectedDeviceName);
+    }
 }

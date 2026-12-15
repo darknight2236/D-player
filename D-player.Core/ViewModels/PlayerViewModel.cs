@@ -56,6 +56,7 @@ public partial class PlayerViewModel : ObservableObject
     private byte[]? _albumArtBytes;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VolumePercentText))]
     private float _volume;
 
     [ObservableProperty]
@@ -117,6 +118,10 @@ public partial class PlayerViewModel : ObservableObject
 
     public string SampleRateText =>
         CurrentTrack?.SampleRate is { } sr ? $"{sr:N0} Hz" : "";
+
+    /// <summary>音量百分比展示文本（0%–100% 整数，供窄窗悬浮音量胶囊绑定）。</summary>
+    public string VolumePercentText =>
+        $"{(int)Math.Round(Math.Clamp(Volume, 0f, 1f) * 100f, MidpointRounding.AwayFromZero)}%";
 
     /// <summary>进度条用归一化 [0,1] 值；Duration 为 0 时返回 0 防止除零。</summary>
     public double PositionNormalized =>
@@ -451,6 +456,13 @@ public partial class PlayerViewModel : ObservableObject
             IsMuted = false;
 
         _ = _persistence.UpdateAsync(s => s with { DefaultVolume = value });
+    }
+
+    /// <summary>按步进调整音量并钳制在 [0,1]；非有限或未发生变化时跳过冗余写盘，静音态上调时由 OnVolumeChanged 自动解静音。</summary>
+    public void AdjustVolumeByStep(float delta)
+    {
+        if (!float.IsFinite(delta) || delta == 0f) return;
+        Volume = Math.Clamp(Volume + delta, 0f, 1f);
     }
 
     /// <summary>切换频谱启用状态（属性变更触发 OnSpectrumEnabledChanged → SaveSpectrumSettings，无需重复调用）</summary>

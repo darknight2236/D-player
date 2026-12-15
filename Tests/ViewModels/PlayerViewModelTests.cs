@@ -573,4 +573,111 @@ public class PlayerViewModelTests
         Assert.Equal("spk-1", vm.SelectedDeviceId);
         Assert.Equal("音响", vm.SelectedDeviceName);
     }
+
+    [Fact]
+    public void VolumePercentText_FormatsClampedRoundedPercentageAndNotifiesOnVolumeChange()
+    {
+        _persistence.LoadAsync().Returns(Task.FromResult(new AppSettings { DefaultVolume = 0f }));
+        var vm = new PlayerViewModel(_player, _persistence, _options);
+        var notified = new List<string?>();
+        vm.PropertyChanged += (_, e) => notified.Add(e.PropertyName);
+
+        Assert.Equal("0%", vm.VolumePercentText);
+
+        vm.Volume = 0.5f;
+        Assert.Equal("50%", vm.VolumePercentText);
+        Assert.Contains(nameof(PlayerViewModel.VolumePercentText), notified);
+
+        vm.Volume = 0.556f;
+        Assert.Equal("56%", vm.VolumePercentText);
+
+        vm.Volume = 1.2f;
+        Assert.Equal("100%", vm.VolumePercentText);
+    }
+
+    [Fact]
+    public void AdjustVolumeByStep_ClampsWithinZeroAndOne_AndSkipsRedundantSaveAtBounds()
+    {
+        _persistence.LoadAsync().Returns(Task.FromResult(new AppSettings { DefaultVolume = 0.98f }));
+        var vm = new PlayerViewModel(_player, _persistence, _options);
+        _persistence.ClearReceivedCalls();
+
+        vm.AdjustVolumeByStep(0.05f);
+        Assert.Equal(1.0f, vm.Volume);
+        Assert.Equal("100%", vm.VolumePercentText);
+        _ = _persistence.Received(1).UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>());
+
+        // 已达 1.0f 上限继续上滚不得触发冗余持久化
+        _persistence.ClearReceivedCalls();
+        vm.AdjustVolumeByStep(0.05f);
+        Assert.Equal(1.0f, vm.Volume);
+        _ = _persistence.DidNotReceive().UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>());
+
+        vm.AdjustVolumeByStep(-0.025f);
+        Assert.Equal(0.975f, vm.Volume, precision: 3);
+
+        vm.AdjustVolumeByStep(-2.0f);
+        Assert.Equal(0f, vm.Volume);
+
+        // 已达 0f 下限继续下滚不得触发冗余持久化
+        _persistence.ClearReceivedCalls();
+        vm.AdjustVolumeByStep(-0.05f);
+        Assert.Equal(0f, vm.Volume);
+        _ = _persistence.DidNotReceive().UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>());
+    }
+
+    [Fact]
+    public void AdjustVolumeByStep_WhenMutedAndPositiveDelta_UnmutesAndPersistsNewVolume()
+    {
+        _persistence.LoadAsync().Returns(Task.FromResult(new AppSettings { DefaultVolume = 0.6f }));
+        var vm = new PlayerViewModel(_player, _persistence, _options);
+        vm.ToggleMuteCommand.Execute(null);
+        Assert.True(vm.IsMuted);
+        _persistence.ClearReceivedCalls();
+
+        vm.AdjustVolumeByStep(0.05f);
+
+        Assert.False(vm.IsMuted);
+        Assert.Equal(0.05f, vm.Volume, precision: 4);
+        Assert.Equal("5%", vm.VolumePercentText);
+        _ = _persistence.Received(1).UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>());
+    }
+
+    [Fact]
+    public void AdjustVolumeByStep_WhenMutedAndNegativeDelta_KeepsMutedAndPreservesRestoreVolume()
+    {
+        _persistence.LoadAsync().Returns(Task.FromResult(new AppSettings { DefaultVolume = 0.6f }));
+        var vm = new PlayerViewModel(_player, _persistence, _options);
+        vm.ToggleMuteCommand.Execute(null);
+        Assert.True(vm.IsMuted);
+        Assert.Equal(0f, vm.Volume);
+        _persistence.ClearReceivedCalls();
+
+        vm.AdjustVolumeByStep(-0.05f);
+
+        Assert.True(vm.IsMuted);
+        Assert.Equal(0f, vm.Volume);
+        _ = _persistence.DidNotReceive().UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>());
+
+        vm.ToggleMuteCommand.Execute(null);
+        Assert.False(vm.IsMuted);
+        Assert.Equal(0.6f, vm.Volume, precision: 4);
+    }
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity)]
+    public void AdjustVolumeByStep_NonFiniteOrZeroDelta_IsIgnored(float delta)
+    {
+        _persistence.LoadAsync().Returns(Task.FromResult(new AppSettings { DefaultVolume = 0.42f }));
+        var vm = new PlayerViewModel(_player, _persistence, _options);
+        _persistence.ClearReceivedCalls();
+
+        vm.AdjustVolumeByStep(delta);
+
+        Assert.Equal(0.42f, vm.Volume, precision: 4);
+        _ = _persistence.DidNotReceive().UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>());
+    }
 }

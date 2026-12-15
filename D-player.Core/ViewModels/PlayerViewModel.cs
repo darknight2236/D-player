@@ -23,7 +23,9 @@ public partial class PlayerViewModel : ObservableObject
     private readonly ISettingsPersistence _persistence;
     private readonly IOptions<AppSettings> _options;
     private readonly IAudioDeviceManager? _deviceManager;
+    private readonly SynchronizationContext? _syncContext = SynchronizationContext.Current;
     private long _deviceSelectVersion;
+    private volatile bool _disposed;
 
     // 标记构造期间：避免 OnVolumeChanged 在初始化时写磁盘
     private bool _isInitializing = true;
@@ -279,7 +281,19 @@ public partial class PlayerViewModel : ObservableObject
 
     private void HandleSelectedDeviceChanged()
     {
-        if (_deviceManager is null) return;
+        if (_disposed) return;
+        if (_syncContext is { } ctx && SynchronizationContext.Current != ctx)
+        {
+            ctx.Post(_ => SyncSelectedDeviceFromManager(), null);
+            return;
+        }
+
+        SyncSelectedDeviceFromManager();
+    }
+
+    private void SyncSelectedDeviceFromManager()
+    {
+        if (_disposed || _deviceManager is null) return;
         var nextId = NormalizeDeviceId(_deviceManager.SelectedDeviceId);
         SelectedDeviceId = nextId;
         SelectedDeviceName = nextId is null ? null : NormalizeDeviceName(_deviceManager.SelectedDeviceName);
@@ -306,9 +320,9 @@ public partial class PlayerViewModel : ObservableObject
 
         if (sameDevice && !_player.IsOutputUnavailable)
         {
-            ApplyDeviceSelection(nextId, nextName);
             if (!string.Equals(previousId, nextId, StringComparison.Ordinal) || !sameName)
             {
+                ApplyDeviceSelection(nextId, nextName);
                 await _persistence.UpdateAsync(s => s with
                 {
                     PreferredDeviceId = nextId,
@@ -539,6 +553,7 @@ public partial class PlayerViewModel : ObservableObject
     /// </summary>
     public async Task CleanupAsync()
     {
+        _disposed = true;
         _player.PositionChanged -= HandlePositionChanged;
         _player.StateChanged -= HandleStateChanged;
         _player.DurationChanged -= HandleDurationChanged;

@@ -1,11 +1,14 @@
 using System;
+using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Extensions.Options;
-using NSubstitute;
 using DPlayer.Configuration;
 using DPlayer.Models;
 using DPlayer.Services;
+using DPlayer.Tests.TestSupport;
 using DPlayer.ViewModels;
+using Microsoft.Extensions.Options;
+using NSubstitute;
 using Xunit;
 
 namespace DPlayer.Tests.ViewModels;
@@ -262,6 +265,7 @@ public class PlayerViewModelTests
         var vm = new PlayerViewModel(_player, _persistence, _options, deviceManager);
 
         deviceManager.Received(1).SelectDevice("dac-1", "USB DAC");
+        deviceManager.DidNotReceive().EnumerateDevices();
         Assert.Equal("dac-1", vm.SelectedDeviceId);
         Assert.Equal("USB DAC", vm.SelectedDeviceName);
         Assert.True(vm.HasCustomOutputDevice);
@@ -378,6 +382,7 @@ public class PlayerViewModelTests
 
         Assert.Equal("dac-1", vm.SelectedDeviceId);
         Assert.Equal("USB DAC", vm.SelectedDeviceName);
+        deviceManager.DidNotReceive().SelectDevice(Arg.Any<string?>(), Arg.Any<string?>());
         await _player.DidNotReceive().SwitchOutputAsync();
         await _persistence.DidNotReceive().UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>());
     }
@@ -479,5 +484,93 @@ public class PlayerViewModelTests
 
         Assert.Equal("dac-1", vm.SelectedDeviceId);
         Assert.Equal("USB DAC (New)", vm.SelectedDeviceName);
+    }
+
+    [Fact]
+    public async Task SelectedDeviceChanged_FromBackgroundThread_MarshalsOntoCapturedSynchronizationContext()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var syncCtx = new QueuedSynchronizationContext();
+        var deviceManager = Substitute.For<IAudioDeviceManager>();
+        _persistence.LoadAsync().Returns(Task.FromResult(new AppSettings
+        {
+            PreferredDeviceId = "dac-1",
+            PreferredDeviceName = "USB DAC"
+        }));
+
+        PlayerViewModel vm;
+        var previousCtx = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(syncCtx);
+        try
+        {
+            vm = new PlayerViewModel(_player, _persistence, _options, deviceManager);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousCtx);
+        }
+
+        deviceManager.SelectedDeviceId.Returns("dac-1");
+        deviceManager.SelectedDeviceName.Returns("USB DAC (Refreshed)");
+
+        await Task.Run(() => deviceManager.SelectedDeviceChanged += Raise.Event<Action>(), cts.Token);
+
+        // 后台线程不得直接改写属性，必须封送到捕获的 UI SynchronizationContext 后才更新
+        Assert.Equal("USB DAC", vm.SelectedDeviceName);
+        await syncCtx.WaitForPendingAsync(1, cts.Token);
+        Assert.True(syncCtx.TryRunNext());
+        Assert.Equal("USB DAC (Refreshed)", vm.SelectedDeviceName);
+        Assert.Equal("音频输出：USB DAC (Refreshed)", vm.OutputDeviceToolTip);
+
+        // 队列中尚有已投递回调时执行 CleanupAsync，后续排空该回调及新触发事件均不得再改写属性
+        deviceManager.SelectedDeviceName.Returns("Queued Before Cleanup");
+        await Task.Run(() => deviceManager.SelectedDeviceChanged += Raise.Event<Action>(), cts.Token);
+        await syncCtx.WaitForPendingAsync(1, cts.Token);
+
+        await vm.CleanupAsync();
+
+        Assert.True(syncCtx.TryRunNext());
+        Assert.Equal("USB DAC (Refreshed)", vm.SelectedDeviceName);
+
+        deviceManager.SelectedDeviceId.Returns("spk-2");
+        deviceManager.SelectedDeviceName.Returns("After Cleanup");
+        await Task.Run(() => deviceManager.SelectedDeviceChanged += Raise.Event<Action>(), cts.Token);
+        Assert.False(syncCtx.TryRunNext());
+        Assert.Equal("dac-1", vm.SelectedDeviceId);
+        Assert.Equal("USB DAC (Refreshed)", vm.SelectedDeviceName);
+    }
+
+    [Fact]
+    public async Task SelectOutputDeviceAsync_RapidOverlappingCalls_OnlyLatestSwitchesOutput()
+    {
+        var deviceManager = Substitute.For<IAudioDeviceManager>();
+        _persistence.LoadAsync().Returns(Task.FromResult(new AppSettings()));
+        _player.IsOutputUnavailable.Returns(false);
+
+        var firstGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _persistence.UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>())
+            .Returns(_ => firstGate.Task, _ => secondGate.Task);
+
+        var vm = new PlayerViewModel(_player, _persistence, _options, deviceManager);
+        _persistence.ClearReceivedCalls();
+        _player.ClearReceivedCalls();
+
+        var firstTask = vm.SelectOutputDeviceAsync("dac-1", "USB DAC");
+        var secondTask = vm.SelectOutputDeviceAsync("spk-1", "音响");
+
+        Assert.Equal("spk-1", vm.SelectedDeviceId);
+        Assert.Equal("音响", vm.SelectedDeviceName);
+
+        // 即便第一次写盘先完成，因代际已过期也不得调用 SwitchOutputAsync
+        firstGate.SetResult();
+        await firstTask;
+        await _player.DidNotReceive().SwitchOutputAsync();
+
+        secondGate.SetResult();
+        await secondTask;
+        await _player.Received(1).SwitchOutputAsync();
+        Assert.Equal("spk-1", vm.SelectedDeviceId);
+        Assert.Equal("音响", vm.SelectedDeviceName);
     }
 }

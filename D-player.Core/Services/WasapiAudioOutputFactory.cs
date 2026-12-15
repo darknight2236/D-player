@@ -111,7 +111,9 @@ public sealed class WasapiAudioOutputFactory : IAudioOutputFactory
             if (!string.IsNullOrWhiteSpace(lookup.FriendlyName))
             {
                 var latestName = lookup.FriendlyName.Trim();
-                if (!string.Equals(latestName, _deviceManager.SelectedDeviceName, StringComparison.Ordinal))
+                // 并发保护：TryGetDevice 期间若用户已切换至其他设备，绝不能用旧设备 ID 覆写新选择
+                if (string.Equals(_deviceManager.SelectedDeviceId?.Trim(), selectedDeviceId, StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(latestName, _deviceManager.SelectedDeviceName, StringComparison.Ordinal))
                 {
                     _deviceManager.SelectDevice(selectedDeviceId, latestName);
                 }
@@ -266,6 +268,13 @@ public sealed class WasapiAudioOutputFactory : IAudioOutputFactory
             {
                 using var enumerator = new MMDeviceEnumerator();
                 device = enumerator.GetDevice(deviceId);
+
+                if (device.DataFlow != DataFlow.Render)
+                {
+                    device.Dispose();
+                    device = null;
+                    return new DeviceLookupResult(Exists: false, IsActive: false, FriendlyName: null);
+                }
 
                 bool isActive = device.State == DeviceState.Active;
                 string? friendlyName = null;

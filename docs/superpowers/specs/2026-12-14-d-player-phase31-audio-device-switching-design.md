@@ -1,7 +1,7 @@
 # Phase 31 设计：音频输出设备切换（WASAPI Shared · Core + WPF）
 
 - 日期：2026-12-14
-- 状态：待用户审批（设计定稿）
+- 状态：已交付并验收（core + 实机 GUI，2026-12-15 · [验收记录](../../PHASE31-ACCEPTANCE.md)）
 - 代码基线：`master` / `60e5f95`（Phase 30 已验收；NuGet 依赖已升至 `Microsoft.Extensions.* 11.0.1`、`z440.atl.core 7.23.0`、`WindowsAppSDK 2.7.2`、`xunit.v3 4.0.4`；WinUI 3 壳继续冻结）。
 - 前置：[Phase 30 设计](2026-11-13-d-player-phase30-audio-realtime-design.md) · [Phase 30 验收](../../PHASE30-ACCEPTANCE.md) · [耦合分析](../../COUPLING.md)。
 

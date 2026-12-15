@@ -1,7 +1,7 @@
 # Phase 31.1 补充设计：窄窗底部播放栏悬浮音量条（WPF + Core）
 
 - 日期：2026-12-16
-- 状态：设计待确认
+- 状态：已交付并验收（core + 实机 GUI，2026-12-16 · [验收记录](../../PHASE31-ACCEPTANCE.md#8-phase-311-补充验收窄窗悬浮音量条2026-12-16)）
 - 代码基线：`master` / `0abec8f`（Phase 31 已合入；`D-player.WinUI` 壳继续冻结）
 - 规格尺度：小范围交互增强（Small Change）
 - 关联：[Phase 31 设计](2026-12-14-d-player-phase31-audio-device-switching-design.md) · [Phase 31 验收](../../PHASE31-ACCEPTANCE.md)

@@ -151,3 +151,24 @@ all requested steps passed.
 - `verify-gates.ps1 -Full -Audio` 全关通过（0/0、**401 默认 + 5 音频 = 406**、0/0），Release 单文件发布自检通过（`D-player.exe` **3,277,403 bytes**，4 文件）。
 - 本机实机 GUI 5 项全链路走查全部通过（覆盖 5 台在线音频终端中的两台真实物理设备互切、离线防误外放、设置持久化保留与 860/740/600px 三档布局测量），用户 `%LOCALAPPDATA%\D-player\` 三份 JSON 已按字节还原且 SHA-256 100% 一致，进程清理干净。
 - **未推送**：分支停留在本地 `phase31-audio-device-switching`，待后续统一合入/推送决策。
+
+---
+
+## 8. Phase 31.1 补充验收：窄窗悬浮音量条（2026-12-16）
+
+- 分支：`phase31.1-narrow-volume-popup`（基线 `master` / `e4f4dce`）
+- 设计：[2026-12-16-d-player-narrow-volume-popup-design.md](./superpowers/specs/2026-12-16-d-player-narrow-volume-popup-design.md)
+- 代码与单测提交：`a897982`（`PlayerViewModel` 新增 `VolumePercentText`、`AdjustVolumeByStep(float)` 与 `PlayerViewModelTests` +8 用例至 `34` 条）、`3a33d23`（`Themes/Controls.xaml` 竖向 `Slider` 触发器、`PlayerBar.xaml(.cs)` 窄窗悬停胶囊、透明桥接、`180ms` 防抖、拖拽锁与强制关闭 + 滚轮 `±5%`）
+- **新增用例（+8 条默认测试，全量落入 `Category!=AudioDevice`，26 → 34 条）：**
+  - `VolumePercentText_FormatsClampedRoundedPercentageAndNotifiesOnVolumeChange`
+  - `AdjustVolumeByStep_ClampsWithinZeroAndOne_AndSkipsRedundantSaveAtBounds`
+  - `AdjustVolumeByStep_WhenMutedAndPositiveDelta_UnmutesAndPersistsNewVolume`
+  - `AdjustVolumeByStep_WhenMutedAndNegativeDelta_KeepsMutedAndPreservesRestoreVolume`
+  - `AdjustVolumeByStep_NonFiniteOrZeroDelta_IsIgnored`（4 组 `[InlineData]`: `0f`、`NaN`、`PositiveInfinity`、`NegativeInfinity`）
+- **门禁与耦合审计实测（`3a33d23`）：**
+  - `verify-gates.ps1 -Full`：Gate 1 `0` 警告 `0` 错误（`5.99 s`）；Gate 2 `409/409` 通过、`0` 失败、`0` 跳过（`2.11 s`）；Gate 3 `D-player.WinUI` `0` 警告 `0` 错误（`14.45 s`）。
+  - `Invoke-CouplingAudit.ps1`：`M2 = 0 cycles`、`M3 = 0 violations`、`M6 = none`、`PlayerViewModel.cs = 585 LOC`、`PlayerBar.xaml.cs = 382 LOC`（均 `< 600`）。
+- **本机实机桌面 GUI 走查（`bin\Debug\net11.0-windows\D-player.exe`，`73,728 bytes`，截图存 `%TEMP%\phase31-1-gui-shots\`）：**
+  - **宽窗 `860×650`**：内嵌 `VolumeSlider` 保持可见（实测宽 `100`），悬停 `MuteButton` **不弹出** `VolumePopup`；滚轮 `+120` / `-240` 将 `settings.json` `DefaultVolume` 由 `0.50` 步进落盘为 `0.45000002`。
+  - **窄窗 `600×500`**：内嵌 `VolumeSlider` 隐藏；悬停 `MuteButton` 正上方浮出圆角竖向胶囊（`45%`，`01-narrow-volume-popup-open.png`）；在胶囊上滚轮 `+120` 变为 `50%`，拖动竖轨滑块越出 `44px` 胶囊边界并按住 `> 260ms` 保持展开不收起，`DefaultVolume` 落盘 `0.8255814`；左键点 `MuteButton` 切换至 `0%` 静音（`02-narrow-volume-popup-muted.png`）并再点恢复至 `83%`；移出光标 `> 180ms` 自动收起（`03-narrow-volume-popup-closed.png`）；分别实测 `Esc`、点击 `OutputDeviceButton`、窗口拉宽至 `860×650` 及临时夺焦窗口触发 `Deactivated` 均立即关闭浮层。
+  - **用户数据 SHA-256 备份还原（`%LOCALAPPDATA%\D-player\`）**：`settings.json`（`1,043 B`、`661297...CEEA2`）、`queue.json`（`11,245 B`、`460D6D...67CCC`）与 `library-cache.json`（`99,570 B`、`E6750D...807D4`）全部按字节还原且 `Match=True`，残留 `D-player` 进程数为 **`0`**。

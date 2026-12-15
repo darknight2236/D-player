@@ -4,7 +4,7 @@
 
 ## 特性
 
-- **播放**：播放 / 暂停 / 上一首 / 下一首 / 随机 / 循环；进度条拖拽与单击跳转（≈30 Hz 节流）；音量滑块与一键静音。
+- **播放**：播放 / 暂停 / 上一首 / 下一首 / 随机 / 循环；进度条拖拽与单击跳转（≈30 Hz 节流）；音量滑块、窄窗（`< 685px`）悬停喇叭弹出竖向音量胶囊、滚轮 `±5%` 微调与一键静音。
 - **输出设备切换 & 防误外放**（Phase 31）：底栏一键输出设备菜单与「设置」弹窗下拉同步；默认跟随系统流路由，指定具体设备时播放/暂停热切不断流、不回 `0:00`；指定设备离线时静音待命、绝不擅自回退外放，保存其他设置不冲掉设备偏好。
 - **格式**：MP3 / WMA / FLAC / AAC / WAV（Windows Media Foundation 原生解码）。
 - **元数据**：标题 / 艺术家 / 专辑 / 流派 / 年份 / 采样率 / 曲目号 / 内嵌封面（z440.atl.core）。
@@ -37,13 +37,13 @@
 ```bash
 dotnet restore D-player.slnf
 dotnet build   D-player.slnf -c Debug --nologo -v q      # 门禁 1：0 警告 0 错误
-dotnet test    D-player.slnf -c Debug -v q --filter "Category!=AudioDevice"   # 门禁 2：401 通过 0 失败
+dotnet test    D-player.slnf -c Debug -v q --filter "Category!=AudioDevice"   # 门禁 2：409 通过 0 失败
 dotnet test    D-player.slnf -c Debug -v q --filter "Category=AudioDevice"    # 5 条真实音频（需设备）
 dotnet run     --project D-player.csproj                 # 运行 WPF 壳
 ```
 
 - `D-player.slnf` 只含 Core + WPF + Tests；WinUI 刻意不进日常门禁。
-- 当前 **401 默认测试 + 5 真实音频 = 406**（Phase 31 验收实跑 401 默认 + 5 音频；Phase 30 基线为 363 + 5）；默认门禁不含音频，`-Audio` 才执行 5 条音频测试。
+- 当前 **409 默认测试 + 5 真实音频 = 414**（Phase 31 实跑 401 默认 + 5 音频，Phase 31.1 补充窄窗悬浮音量条 +8 条默认测试；Phase 30 基线为 363 + 5）；默认门禁不含音频，`-Audio` 才执行 5 条音频测试。
 - 两条测试命令**不要加 `--nologo`**：MTP 不识别该参数，会零测试运行却打印“成功: 0”（退出码 8）。`--nologo` 只用于 `dotnet build`。
 - `dotnet test` 依赖仓库根 `global.json` 的 `{"test":{"runner":"Microsoft.Testing.Platform"}}`，不要删除。
 
@@ -108,7 +108,7 @@ D-player/                    # 仓库根 = WPF 壳工程
 | 28 | **升级到 .NET 11**：四工程 TFM 全抬 net11.0（Core/WPF `net11.0-windows`、WinUI `net11.0-windows10.0.19041.0`），零行为变更意图；验收完成 2026-11-12 |
 | 29 | **非音频路径现代化（Core/WPF）**：RootGates 回收、树查找 helper 合并、JsonFileStore/源生成、union/closed 模型、清理/生命周期；验收完成 2026-11-12 |
 | 30 | **音频实时路径性能重写（Core）**：频谱 FFT 离音频线程 + 重叠帧用真实时域样本、EQ 无锁配置下发 + 单位增益频段跳过、`PlaybackChain` 装载/回调重构、`PeriodicTimer` 位置轮询、`tools/AudioBench` 可复现基线；验收完成 2026-11-13 |
-| 31 | **音频输出设备切换（Core + WPF）**：`WasapiAudioDeviceManager` 按需枚举、`WasapiAudioOutputFactory`（系统默认自动流路由 / 指定设备离线严防回退外放）、播放链无输出待命与 `SwitchOutputAsync` 热切、底栏一键菜单 + 设置下拉同步 + 三档窄窗防重叠；验收完成 2026-12-15 |
+| 31 | **音频输出设备切换（Core + WPF）**：`WasapiAudioDeviceManager` 按需枚举、`WasapiAudioOutputFactory`（系统默认自动流路由 / 指定设备离线严防回退外放）、播放链无输出待命与 `SwitchOutputAsync` 热切、底栏一键菜单 + 设置下拉同步 + 三档窄窗防重叠 + **31.1 窄窗悬停竖向音量胶囊与滚轮微调**；验收完成 2026-12-16 |
 
 WinUI 壳保留但不再新增功能；后续开发在 Core + WPF。Avalonia 全量重构仅为未来可能（未排期、未选型）。
 

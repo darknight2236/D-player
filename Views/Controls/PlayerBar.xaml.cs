@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using DPlayer.Services;
 using DPlayer.ViewModels;
 using DPlayer.Views.Dialogs;
@@ -23,12 +24,26 @@ public partial class PlayerBar : UserControl
     private const double CollapseVolumeThreshold = 685;
     private const double WideVolumeWidth = 100;
     private const double MidVolumeWidth = 56;
+    private const double WheelVolumeStep = 0.05;
+    private const int VolumePopupCloseDelayMs = 180;
+
+    private readonly DispatcherTimer _volumePopupCloseTimer;
+    private bool _isCompactVolumeMode;
+    private bool _isDraggingPopupVolume;
+    private Window? _subscribedHostWindow;
 
     public PlayerBar()
     {
         InitializeComponent();
+        _volumePopupCloseTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(VolumePopupCloseDelayMs)
+        };
+        _volumePopupCloseTimer.Tick += VolumePopupCloseTimer_Tick;
+
         SizeChanged += PlayerBar_SizeChanged;
         Loaded += PlayerBar_Loaded;
+        Unloaded += PlayerBar_Unloaded;
 
         // 单击跳转必须用 handledEventsToo:true 挂接 —— 隐式 Slider 样式开启了
         // IsMoveToPointEnabled（Phase 13），Slider 的类处理器 OnPreviewMouseLeftButtonDown
@@ -42,8 +57,15 @@ public partial class PlayerBar : UserControl
 
     private void PlayerBar_Loaded(object sender, RoutedEventArgs e)
     {
+        AttachHostWindowEvents();
         if (ActualWidth > 0)
             ApplyResponsiveLayout(ActualWidth);
+    }
+
+    private void PlayerBar_Unloaded(object sender, RoutedEventArgs e)
+    {
+        CloseVolumePopupImmediate();
+        DetachHostWindowEvents();
     }
 
     /// <summary>三档窄窗自适应：传输组居中固定 272px，最低 600px 宽时隐藏音量条保证零重叠。</summary>
@@ -52,6 +74,10 @@ public partial class PlayerBar : UserControl
 
     private void ApplyResponsiveLayout(double width)
     {
+        _isCompactVolumeMode = width < CollapseVolumeThreshold;
+        if (!_isCompactVolumeMode)
+            CloseVolumePopupImmediate();
+
         if (width >= WideLayoutThreshold)
         {
             VolumeSlider.Visibility = Visibility.Visible;
@@ -77,6 +103,116 @@ public partial class PlayerBar : UserControl
         {
             VolumeSlider.Visibility = Visibility.Collapsed;
         }
+    }
+
+    private void AttachHostWindowEvents()
+    {
+        var window = Window.GetWindow(this);
+        if (ReferenceEquals(_subscribedHostWindow, window)) return;
+
+        DetachHostWindowEvents();
+        if (window is null) return;
+
+        _subscribedHostWindow = window;
+        window.Deactivated += HostWindow_DismissVolumePopup;
+        window.LocationChanged += HostWindow_DismissVolumePopup;
+        window.StateChanged += HostWindow_DismissVolumePopup;
+        window.PreviewKeyDown += HostWindow_PreviewKeyDown;
+    }
+
+    private void DetachHostWindowEvents()
+    {
+        if (_subscribedHostWindow is null) return;
+
+        _subscribedHostWindow.Deactivated -= HostWindow_DismissVolumePopup;
+        _subscribedHostWindow.LocationChanged -= HostWindow_DismissVolumePopup;
+        _subscribedHostWindow.StateChanged -= HostWindow_DismissVolumePopup;
+        _subscribedHostWindow.PreviewKeyDown -= HostWindow_PreviewKeyDown;
+        _subscribedHostWindow = null;
+    }
+
+    private void HostWindow_DismissVolumePopup(object? sender, EventArgs e)
+        => CloseVolumePopupImmediate();
+
+    private void HostWindow_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || !VolumePopup.IsOpen) return;
+
+        CloseVolumePopupImmediate();
+        e.Handled = true;
+    }
+
+    private void MuteButton_MouseEnter(object sender, MouseEventArgs e)
+    {
+        if (!_isCompactVolumeMode || !IsLoaded) return;
+
+        _volumePopupCloseTimer.Stop();
+        VolumePopup.IsOpen = true;
+    }
+
+    private void MuteButton_MouseLeave(object sender, MouseEventArgs e)
+        => ScheduleVolumePopupClose();
+
+    private void VolumePopupRoot_MouseEnter(object sender, MouseEventArgs e)
+        => _volumePopupCloseTimer.Stop();
+
+    private void VolumePopupRoot_MouseLeave(object sender, MouseEventArgs e)
+        => ScheduleVolumePopupClose();
+
+    private void PopupVolumeSlider_DragStarted(object sender, DragStartedEventArgs e)
+    {
+        _isDraggingPopupVolume = true;
+        _volumePopupCloseTimer.Stop();
+    }
+
+    private void PopupVolumeSlider_DragCompleted(object sender, DragCompletedEventArgs e)
+        => EndPopupVolumeDrag();
+
+    private void PopupVolumeSlider_LostMouseCapture(object sender, MouseEventArgs e)
+    {
+        if (!PopupVolumeSlider.IsMouseCaptureWithin)
+            EndPopupVolumeDrag();
+    }
+
+    private void EndPopupVolumeDrag()
+    {
+        _isDraggingPopupVolume = false;
+        if (!MuteButton.IsMouseOver && !VolumePopupRoot.IsMouseOver)
+            ScheduleVolumePopupClose();
+    }
+
+    private void ScheduleVolumePopupClose()
+    {
+        if (!VolumePopup.IsOpen || _isDraggingPopupVolume || PopupVolumeSlider.IsMouseCaptureWithin)
+            return;
+
+        _volumePopupCloseTimer.Stop();
+        _volumePopupCloseTimer.Start();
+    }
+
+    private void VolumePopupCloseTimer_Tick(object? sender, EventArgs e)
+    {
+        _volumePopupCloseTimer.Stop();
+        if (_isDraggingPopupVolume || PopupVolumeSlider.IsMouseCaptureWithin)
+            return;
+
+        if (!MuteButton.IsMouseOver && !VolumePopupRoot.IsMouseOver)
+            VolumePopup.IsOpen = false;
+    }
+
+    private void CloseVolumePopupImmediate()
+    {
+        _volumePopupCloseTimer.Stop();
+        _isDraggingPopupVolume = false;
+        VolumePopup.IsOpen = false;
+    }
+
+    private void VolumeHover_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (e.Delta == 0) return;
+
+        (DataContext as PlayerViewModel)?.AdjustVolumeByStep((float)((e.Delta / 120.0) * WheelVolumeStep));
+        e.Handled = true;
     }
 
     /// <summary>
@@ -112,6 +248,7 @@ public partial class PlayerBar : UserControl
     /// <summary>点击输出设备按钮，向上展开深色一键切换菜单。</summary>
     private void OutputDeviceBtn_Click(object sender, RoutedEventArgs e)
     {
+        CloseVolumePopupImmediate();
         if (DataContext is not PlayerViewModel vm) return;
 
         var menu = new ContextMenu
@@ -218,6 +355,7 @@ public partial class PlayerBar : UserControl
     /// <summary>点击 ⚙ 按钮打开设置对话框。</summary>
     private void SettingsBtn_Click(object sender, RoutedEventArgs e)
     {
+        CloseVolumePopupImmediate();
         var persistence = App.GetService<ISettingsPersistence>();
         var playbackService = App.GetService<IPlaybackService>();
         var fileDialog = App.GetService<IFileDialogService>();
@@ -235,6 +373,7 @@ public partial class PlayerBar : UserControl
     /// <summary>点击 🎚 按钮打开均衡器对话框（Phase 14）。</summary>
     private void EqualizerBtn_Click(object sender, RoutedEventArgs e)
     {
+        CloseVolumePopupImmediate();
         var persistence = App.GetService<ISettingsPersistence>();
         var playbackService = App.GetService<IPlaybackService>();
         var playerViewModel = DataContext as PlayerViewModel;

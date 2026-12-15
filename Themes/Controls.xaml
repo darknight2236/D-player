@@ -222,6 +222,56 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <!-- 竖向轨道模板：仅供窄窗悬浮音量条使用，不影响全局横向滑块尺寸与默认外观 -->
+            <Trigger Property="Orientation" Value="Vertical">
+                <Setter Property="Width" Value="20"/>
+                <Setter Property="Height" Value="Auto"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Slider">
+                            <Grid>
+                                <Track x:Name="PART_Track">
+                                    <Track.DecreaseRepeatButton>
+                                        <RepeatButton Command="{x:Static Slider.DecreaseLarge}">
+                                            <RepeatButton.Template>
+                                                <ControlTemplate TargetType="RepeatButton">
+                                                    <Border Background="Transparent">
+                                                        <Border Background="{StaticResource AccentPrimary}" Width="4"
+                                                                HorizontalAlignment="Center" CornerRadius="2"/>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </RepeatButton.Template>
+                                        </RepeatButton>
+                                    </Track.DecreaseRepeatButton>
+                                    <Track.IncreaseRepeatButton>
+                                        <RepeatButton Command="{x:Static Slider.IncreaseLarge}">
+                                            <RepeatButton.Template>
+                                                <ControlTemplate TargetType="RepeatButton">
+                                                    <Border Background="Transparent">
+                                                        <Border Background="{StaticResource SliderTrack}" Width="4"
+                                                                HorizontalAlignment="Center" CornerRadius="2"/>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </RepeatButton.Template>
+                                        </RepeatButton>
+                                    </Track.IncreaseRepeatButton>
+                                    <Track.Thumb>
+                                        <Thumb Cursor="Hand" FocusVisualStyle="{x:Null}">
+                                            <Thumb.Template>
+                                                <ControlTemplate TargetType="Thumb">
+                                                    <Ellipse Width="14" Height="14" Fill="{StaticResource SliderThumb}"/>
+                                                </ControlTemplate>
+                                            </Thumb.Template>
+                                        </Thumb>
+                                    </Track.Thumb>
+                                </Track>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <!-- ComboBox 深色：ToggleButton 提供可点击表面 + 边框 + 箭头，ContentPresenter 叠加显示选中值 -->

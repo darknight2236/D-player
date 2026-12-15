@@ -228,8 +228,13 @@
 
             <!-- 右对齐：音量/静音切换 + 音量滑块（IsMoveToPointEnabled：单击即跳） -->
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <Button Command="{Binding ToggleMuteCommand}" Width="32" Height="32"
-                        Padding="0" Background="Transparent" BorderThickness="0">
+                <Button x:Name="MuteButton"
+                        Command="{Binding ToggleMuteCommand}" Width="32" Height="32"
+                        Padding="0" Background="Transparent" BorderThickness="0"
+                        AutomationProperties.Name="静音"
+                        MouseEnter="MuteButton_MouseEnter"
+                        MouseLeave="MuteButton_MouseLeave"
+                        PreviewMouseWheel="VolumeHover_PreviewMouseWheel">
                     <Path Style="{StaticResource IconPath}" Width="16" Height="16" Data="{Binding IsMuted, Converter={StaticResource BoolToVolumeIcon}}" Stroke="{StaticResource ForegroundPrimary}"/>
                 </Button>
                 <Slider x:Name="VolumeSlider" Width="100" VerticalAlignment="Center"
@@ -262,6 +267,49 @@
                     <Path Style="{StaticResource IconPath}" Width="16" Height="16" Data="{StaticResource Icon.Settings}" Stroke="{StaticResource ForegroundSecondary}"/>
                 </Button>
             </StackPanel>
+
+            <!-- 窄窗（&lt; 685px）悬停喇叭按钮弹出的竖向音量胶囊 -->
+            <Popup x:Name="VolumePopup"
+                   PlacementTarget="{Binding ElementName=MuteButton}"
+                   Placement="Top"
+                   HorizontalOffset="-6"
+                   AllowsTransparency="True"
+                   StaysOpen="True"
+                   Focusable="False">
+                <!-- 透明底边内边距 6px 桥接按钮与浮层间隙，防止光标跨缝移动触发误收起 -->
+                <Border x:Name="VolumePopupRoot"
+                        Background="Transparent"
+                        Padding="0,0,0,6"
+                        MouseEnter="VolumePopupRoot_MouseEnter"
+                        MouseLeave="VolumePopupRoot_MouseLeave"
+                        PreviewMouseWheel="VolumeHover_PreviewMouseWheel">
+                    <Border Width="44"
+                            Background="{StaticResource BackgroundSecondary}"
+                            BorderBrush="{StaticResource BackgroundTertiary}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="6,10,6,10">
+                        <StackPanel>
+                            <TextBlock x:Name="PopupVolumePercentText"
+                                       Text="{Binding VolumePercentText}"
+                                       Style="{StaticResource CaptionText}"
+                                       HorizontalAlignment="Center"
+                                       Margin="0,0,0,8"/>
+                            <Slider x:Name="PopupVolumeSlider"
+                                    AutomationProperties.Name="悬浮音量"
+                                    Orientation="Vertical"
+                                    Height="100"
+                                    HorizontalAlignment="Center"
+                                    Minimum="0" Maximum="1"
+                                    IsMoveToPointEnabled="True"
+                                    Value="{Binding Volume, Mode=TwoWay}"
+                                    Thumb.DragStarted="PopupVolumeSlider_DragStarted"
+                                    Thumb.DragCompleted="PopupVolumeSlider_DragCompleted"
+                                    LostMouseCapture="PopupVolumeSlider_LostMouseCapture"/>
+                        </StackPanel>
+                    </Border>
+                </Border>
+            </Popup>
         </Grid>
     </Grid>
 </UserControl>

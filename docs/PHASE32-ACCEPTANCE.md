@@ -5,7 +5,7 @@
 - 本阶段代码提交区间：`a5cc779..61ea4b6`（6 条，首个代码提交 `5d6eea8`、末提交 `61ea4b6`：`AudioOutputMode` 与设备管理器扩展 / 独占高位深协商与静音门控 / 输出工厂四象限与三档周期回退 / 启动断点无输出待命与异常防御 / `PlayerViewModel.Output.cs` 拆分与热切 / WPF 底栏模式菜单与设置弹窗同步；Task 7 验收与现状文档提交另计）
 - 本轮验收测量点：**`61ea4b6`（干净已提交工作树，无产品/测试代码改动）**；本文档自身的提交另计
 - 设计：[2026-12-17-d-player-phase32-wasapi-exclusive-design.md](./superpowers/specs/2026-12-17-d-player-phase32-wasapi-exclusive-design.md)
-- 范围：`D-player.Core`（`AudioOutputMode` 模型、`ExclusiveWaveFormatNegotiator` + `ExclusiveSilenceGateWaveProvider`、`WasapiAudioOutputFactory` + `WasapiManagedWavePlayer`、`IPlaybackService.LoadAsync(track, attachOutput = true)`、`PlayerViewModel.Output.cs` 拆分）+ WPF 主壳（`PlayerBar` 模式单选区与强调色高亮、`SettingsDialog` 双行同步与动态提示文案）+ 24 条新增默认单元测试；`D-player.WinUI` 壳冻结，零文件改动（仅门禁 3 零警告编译通过）
+- 范围：`D-player.Core`（`AudioOutputMode` 模型、`ExclusiveWaveFormatNegotiator` + `ExclusiveSilenceGateWaveProvider`、`WasapiAudioOutputFactory` + `WasapiManagedWavePlayer`、`IPlaybackService.LoadAsync(track, attachOutput = true)`、`PlayerViewModel.Output.cs` 拆分）+ WPF 主壳（`PlayerBar` 模式单选区与强调色高亮、`SettingsDialog` 双行同步与动态提示文案）+ 25 条新增默认单元测试；`D-player.WinUI` 壳冻结，零文件改动（仅门禁 3 零警告编译通过）
 - **本文档覆盖全量门禁、独立静态核对、Release 单文件发布自检与本机实机 GUI 走查（§5）。GUI 于 2026-12-17 在 `bin\Debug\net11.0-windows\D-player.exe` 上使用全静音测试 WAV（`44,100 Hz` 与 `192,000 Hz`）实测，三份用户数据已按字节还原并完成 SHA-256 核对。**
 
 ---
@@ -21,29 +21,29 @@ all requested steps passed.
 | 关 | 命令 | 实测（2026-12-17，`61ea4b6`） |
 |---|---|---|
 | 门禁 1 | `dotnet build D-player.slnf -c Debug --nologo -v q` | **0 个警告 / 0 个错误**（3.96 s） |
-| 门禁 2 | `dotnet test D-player.slnf -c Debug -v q --filter Category!=AudioDevice` | **433 通过 / 0 失败 / 0 跳过**（runner 2s 188ms，总 2s 444ms） |
+| 门禁 2 | `dotnet test D-player.slnf -c Debug -v q --filter Category!=AudioDevice` | **434 通过 / 0 失败 / 0 跳过**（含终审修复新增 1 条门控停流/释放回归单测） |
 | 音频 | `dotnet test D-player.slnf -c Debug -v q --filter Category=AudioDevice` | **5 通过 / 0 失败 / 0 跳过**（runner 4s 747ms，总 5s 001ms） |
 | 门禁 3 | `dotnet build D-player.WinUI/D-player.WinUI.csproj -c Debug --nologo -v q` | **0 个警告 / 0 个错误**（11.87 s） |
 
-- 全量测试口径：**438 = 433 默认 + 5 真实音频**。Phase 31.1/31.2 验收基线为 `414 = 409 + 5`，本阶段默认测试 **+24**（逐条见 §2），音频 5 条未增减。
+- 全量测试口径：**439 = 434 默认 + 5 真实音频**。Phase 31.1/31.2 验收基线为 `414 = 409 + 5`，本阶段默认测试 **+25**（逐条见 §2），音频 5 条未增减。
 - 测试命令未加 `--nologo`（MTP 不识别 `--nologo`，会导致零测试运行并返回退出码 8）。
 - 门禁 1/3 的 0 警告是在全仓零 `#pragma warning disable` / `NoWarn` 前提下取得的（§3 核对），且后端统一使用 `MMDevice.CreateAudioClient()` 避开 `NAudio.Wasapi 3.3.0` 已过时的 `MMDevice.AudioClient`（`CS0618`）。
 
 ---
 
-## 2. 新增与扩充测试清单（+24 条默认测试，全量落入默认门禁）
+## 2. 新增与扩充测试清单（+25 条默认测试，全量落入默认门禁）
 
 | 文件 | 新增 | 用例 / 变更 |
 |---|---|---|
 | `Tests/Services/WasapiAudioDeviceManagerTests.cs`（扩充，6 → 8） | +2 | `AudioOutputModes_ParseNormalizeAndFormat_HandleAllVariantsAndFallbacks`、`SelectOutputMode_NormalizesAndRaisesChangedOnlyOnActualChange` |
 | `Tests/Services/ExclusiveWaveFormatNegotiatorTests.cs`（新，5） | +5 | `Negotiate_SelectsHighestPrioritySupportedBitDepth_Including32IntAnd24In32`、`Negotiate_PcmConversions_ProduceExpectedLittleEndianBytes`、`Negotiate_PcmConversions_ClampOverrangeSamplesAndAlignFrameReads`、`Negotiate_AdaptsMonoAndStereo_ButRejectsUnsupportedMultichannelWithoutDownmix`、`SilenceGate_WhenPaused_OutputsZeroBytesWithoutPullingUpstream_AndResumesCleanly` |
-| `Tests/Services/WasapiAudioOutputFactoryTests.cs`（扩充，12 → 19） | +7 | `CreateOutput_DefaultSelectionExclusive_UsesDefaultDeviceWithoutPinningSelectedDeviceId`、`CreateOutput_DefaultSelectionExclusive_WhenNoDefaultDevice_ThrowsUnavailable`、`CreateOutput_SpecificDeviceExclusive_PassesExclusiveModeAndNeverFallsBackWhenOffline`、`ExclusiveMode_PauseAndResume_UsesSilenceGateWithoutPausingInnerPlayer`、`ExclusiveMode_PauseSilenceGate_ResetsOnStopAndFaultedPlaybackStopped`、`ExclusiveMode_SyncPeriodFallback_MigratesSubscriptionAndPreservesDeviceHandleUntilDispose`、`ExclusiveMode_InitFailureDiagnostics_MapsOccupiedDisallowedSampleRateMultichannelAndDisconnected` |
+| `Tests/Services/WasapiAudioOutputFactoryTests.cs`（扩充，12 → 20） | +8 | `CreateOutput_DefaultSelectionExclusive_UsesDefaultDeviceWithoutPinningSelectedDeviceId`、`CreateOutput_DefaultSelectionExclusive_WhenNoDefaultDevice_ThrowsUnavailable`、`CreateOutput_SpecificDeviceExclusive_PassesExclusiveModeAndNeverFallsBackWhenOffline`、`ExclusiveMode_PauseAndResume_UsesSilenceGateWithoutPausingInnerPlayer`、`ExclusiveMode_PauseSilenceGate_ResetsOnStopAndFaultedPlaybackStopped`、`ExclusiveMode_PauseSilenceGate_StaysMutedDuringInnerStopAndDispose_AndResetsAfterStop`、`ExclusiveMode_SyncPeriodFallback_MigratesSubscriptionAndPreservesDeviceHandleUntilDispose`、`ExclusiveMode_InitFailureDiagnostics_MapsOccupiedDisallowedSampleRateMultichannelAndDisconnected` |
 | `Tests/Services/NAudioPlaybackServiceDeterministicTests.cs`（扩充，24 → 28） | +4 | `LoadAsync_WithAttachOutputFalse_StagesHeadlessWithoutTouchingOutputFactory_AndAttachesOnPlay`、`Pause_ThenPlay_ReusesExistingOutputWithoutDisposing`、`LoadAsync_NextTrack_DisposesOldOutputBeforeCreatingNewOutput`、`LoadAsync_AndPlay_WhenOutputInitThrowsNotSupportedException_StagesHeadlessAndRaisesOutputDeviceError` |
 | `Tests/ViewModels/PlayerViewModelTests.cs`（扩充，34 → 40） | +6 | `Constructor_SyncsOutputModeToDeviceManagerAndProperties`、`DerivedOutputProperties_ReflectAllDeviceAndModeCombinations`、`SelectOutputModeAsync_UpdatesManagerPersistsAndSwitchesOutput_AndSkipsOrRetriesAppropriately`、`SelectOutputDeviceAndMode_RapidInterleavedCalls_OnlyLatestSwitchesOutput`、`ApplyDialogOutputDeviceAsync_SwitchesWhenModeChangesAndSkipsWhenUnchanged`、`SelectedDeviceChanged_FromBackgroundThread_AlsoSyncsOutputMode` |
 | `Tests/ViewModels/PlaybackResumeTests.cs`（更新 9 处既有断言，24 条不变） | 0 | 将 6 处 `Received(1).LoadAsync(...)` 显式钉住 `attachOutput: false`，3 处 `DidNotReceive().LoadAsync(...)` 同步为 `Arg.Any<bool>()` |
 | `Tests/Services/JsonContractParityTests.cs`（扩充，3 条不变） | 0 | `AppSettings_SourceGenMatchesReflection` 覆盖 `OutputMode = "WasapiExclusive"` 源生成与反射契约对照 |
 
-- 合计 2 + 5 + 7 + 4 + 6 = **24**，与 `433 − 409 = 24` 一致；全部不依赖真实声卡。
+- 合计 2 + 5 + 8 + 4 + 6 = **25**，与 `434 − 409 = 25` 一致；全部不依赖真实声卡。
 
 ---
 
@@ -137,5 +137,5 @@ all requested steps passed.
 ## 7. 结论
 
 - Phase 32 WASAPI Exclusive 独占音频输出模式**完整达成设计目标**：`AudioOutputMode`、`ExclusiveWaveFormatNegotiator`、`ExclusiveSilenceGateWaveProvider`、`WasapiManagedWavePlayer`、`LoadAsync(attachOutput: false)`、`PlayerViewModel.Output.cs` 与 WPF 双入口 UI 均已落地并验收。
-- `verify-gates.ps1 -Full -Audio` 全关通过（0/0、**433 默认 + 5 真实音频 = 438**、0/0），耦合审计 `0 cycles / 0 violations / M4 IPlaybackService = 23 / M6 = none`，全部新增/修改文件 `< 600 LOC`，Core 100% WPF-free，全仓零抑制项，Release 单文件发布自检通过（`D-player.exe` **3,305,051 bytes**，4 文件）。
+- `verify-gates.ps1 -Full -Audio` 全关通过（0/0、**434 默认 + 5 真实音频 = 439**、0/0），耦合审计 `0 cycles / 0 violations / M4 IPlaybackService = 23 / M6 = none`，全部新增/修改文件 `< 600 LOC`，Core 100% WPF-free，全仓零抑制项，Release 单文件发布自检通过（`D-player.exe` **3,305,051 bytes**，4 文件）。
 - 本机实机 GUI 6 项全链路走查全部通过（含真实 `MOONDROP MM3A` 独占起播/暂停续播/热切与 `192,000 Hz` 采样率精准中文报错验证），用户 `%LOCALAPPDATA%\D-player\` 三份 JSON 已按字节还原且 SHA-256 100% 一致，进程清理干净。

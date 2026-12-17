@@ -27,6 +27,8 @@ public sealed class WasapiAudioOutputFactoryTests
         public WaveFormat OutputWaveFormat { get; private set; } = WaveFormat.CreateIeeeFloatWaveFormat(48_000, 2);
         public List<string> Log { get; } = new();
         public Exception? InitException { get; set; }
+        public Action? OnStop { get; set; }
+        public Action? OnDispose { get; set; }
         public IWaveProvider? CapturedProvider { get; private set; }
         public int DisposeCount { get; private set; }
 
@@ -70,6 +72,7 @@ public sealed class WasapiAudioOutputFactoryTests
         public void Stop()
         {
             Log.Add("Stop");
+            OnStop?.Invoke();
             PlaybackState = PlaybackState.Stopped;
         }
 
@@ -81,6 +84,7 @@ public sealed class WasapiAudioOutputFactoryTests
 
         public void Dispose()
         {
+            OnDispose?.Invoke();
             DisposeCount++;
             Log.Add("Dispose");
         }
@@ -674,6 +678,82 @@ public sealed class WasapiAudioOutputFactoryTests
             Assert.Equal(buf.Length, innerB.CapturedProvider.Read(buf));
             Assert.Contains(buf, b => b != 0);
         }
+    }
+
+    [Fact]
+    public void ExclusiveMode_PauseSilenceGate_StaysMutedDuringInnerStopAndDispose_AndResetsAfterStop()
+    {
+        var mgr = CreateManager("dac-1", "USB DAC", AudioOutputMode.WasapiExclusive);
+
+        // 子场景 A：门控暂停态调用 Stop()，内层 Stop() 期间门控仍需输出全零且不拉上游，返回后复位
+        var innerA = new CapturingWavePlayer();
+        var upstreamA = new ConstantFloatWaveProvider(48_000, 2, 0.5f);
+        var backendA = new FakeBackend
+        {
+            LookupResult = new DeviceLookupResult(true, true, "USB DAC"),
+            HandleToReturn = new DisposableDeviceHandle(),
+            DeviceOutputWithStrategyFactory = (_, _, _) => innerA,
+        };
+        using (var outputA = new WasapiAudioOutputFactory(mgr, backendA).CreateOutput())
+        {
+            outputA.Init(upstreamA);
+            outputA.Play();
+            outputA.Pause();
+            int readsWhilePaused = upstreamA.ReadCalls;
+
+            var inFlightStopBuf = new byte[innerA.CapturedProvider!.WaveFormat.BlockAlign * 2];
+            Array.Fill(inFlightStopBuf, (byte)0xFF);
+            int readsDuringStop = -1;
+            int stopReadCount = -1;
+            innerA.OnStop = () =>
+            {
+                stopReadCount = innerA.CapturedProvider!.Read(inFlightStopBuf);
+                readsDuringStop = upstreamA.ReadCalls;
+            };
+
+            outputA.Stop();
+
+            Assert.Equal(inFlightStopBuf.Length, stopReadCount);
+            Assert.All(inFlightStopBuf, b => Assert.Equal((byte)0x00, b));
+            Assert.Equal(readsWhilePaused, readsDuringStop);
+            Assert.Equal(PlaybackState.Stopped, outputA.PlaybackState);
+
+            var afterStopBuf = new byte[innerA.CapturedProvider!.WaveFormat.BlockAlign * 2];
+            Assert.Equal(afterStopBuf.Length, innerA.CapturedProvider.Read(afterStopBuf));
+            Assert.Contains(afterStopBuf, b => b != 0);
+            Assert.True(upstreamA.ReadCalls > readsWhilePaused);
+        }
+
+        // 子场景 B：门控暂停态调用 Dispose()，内层 Dispose() 期间门控全程输出全零且不拉上游
+        var innerB = new CapturingWavePlayer();
+        var upstreamB = new ConstantFloatWaveProvider(48_000, 2, 0.5f);
+        var backendB = new FakeBackend
+        {
+            LookupResult = new DeviceLookupResult(true, true, "USB DAC"),
+            HandleToReturn = new DisposableDeviceHandle(),
+            DeviceOutputWithStrategyFactory = (_, _, _) => innerB,
+        };
+        var outputB = new WasapiAudioOutputFactory(mgr, backendB).CreateOutput();
+        outputB.Init(upstreamB);
+        outputB.Play();
+        outputB.Pause();
+        int readsWhilePausedB = upstreamB.ReadCalls;
+
+        var inFlightDisposeBuf = new byte[innerB.CapturedProvider!.WaveFormat.BlockAlign * 2];
+        Array.Fill(inFlightDisposeBuf, (byte)0xFF);
+        int readsDuringDispose = -1;
+        int disposeReadCount = -1;
+        innerB.OnDispose = () =>
+        {
+            disposeReadCount = innerB.CapturedProvider!.Read(inFlightDisposeBuf);
+            readsDuringDispose = upstreamB.ReadCalls;
+        };
+
+        outputB.Dispose();
+
+        Assert.Equal(inFlightDisposeBuf.Length, disposeReadCount);
+        Assert.All(inFlightDisposeBuf, b => Assert.Equal((byte)0x00, b));
+        Assert.Equal(readsWhilePausedB, readsDuringDispose);
     }
 
     [Fact]

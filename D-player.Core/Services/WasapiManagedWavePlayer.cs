@@ -183,12 +183,17 @@ internal sealed class WasapiManagedWavePlayer : IWavePlayer
     public void Stop()
     {
         _isExclusiveGatedPause = false;
-        if (_silenceGate is not null)
+        try
         {
-            _silenceGate.IsPaused = false;
+            _inner!.Stop();
         }
-
-        _inner!.Stop();
+        finally
+        {
+            if (_silenceGate is not null)
+            {
+                _silenceGate.IsPaused = false;
+            }
+        }
     }
 
     public void Dispose()
@@ -199,10 +204,6 @@ internal sealed class WasapiManagedWavePlayer : IWavePlayer
         }
 
         _isExclusiveGatedPause = false;
-        if (_silenceGate is not null)
-        {
-            _silenceGate.IsPaused = false;
-        }
 
         try
         {
@@ -216,6 +217,11 @@ internal sealed class WasapiManagedWavePlayer : IWavePlayer
         }
         finally
         {
+            if (_silenceGate is not null)
+            {
+                _silenceGate.IsPaused = false;
+            }
+
             _deviceHandle?.Dispose();
         }
     }

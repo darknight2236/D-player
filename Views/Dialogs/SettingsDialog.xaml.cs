@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Windows;
+using System.Windows.Controls;
 using DPlayer.Models;
 using DPlayer.Services;
 using DPlayer.ViewModels;
@@ -17,6 +18,23 @@ public partial class SettingsDialog : Window
         public override string ToString() => DisplayName;
     }
 
+    private sealed record OutputModeOption(AudioOutputMode Mode, string DisplayName)
+    {
+        public override string ToString() => DisplayName;
+    }
+
+    private const string SharedModeHint =
+        "WASAPI 共享模式 · 与其他应用混音输出，指定设备未连接时不会自动外放到其他设备";
+
+    private const string ExclusiveModeHint =
+        "WASAPI 独占模式 · 绕过系统混音器按原生采样率直通，播放/暂停期间其他程序无法使用该设备";
+
+    private static readonly OutputModeOption[] OutputModeOptions =
+    {
+        new(AudioOutputMode.WasapiShared, "WASAPI 共享模式"),
+        new(AudioOutputMode.WasapiExclusive, "WASAPI 独占模式"),
+    };
+
     private readonly ISettingsPersistence _persistence;
     private readonly IPlaybackService _playbackService;
     private readonly PlayerViewModel? _playerViewModel;
@@ -24,7 +42,9 @@ public partial class SettingsDialog : Window
     private readonly ObservableCollection<string> _libraryFoldersDraft = new();
     private bool _libraryFoldersLoaded;
     private bool _outputDeviceLoaded;
+    private bool _outputModeLoaded;
     private OutputDeviceOption? _savedOutputSelection;
+    private AudioOutputMode? _savedOutputMode;
 
     public SettingsDialog(
         ISettingsPersistence persistence,
@@ -42,6 +62,8 @@ public partial class SettingsDialog : Window
         InitializeComponent();
         // 草稿集合在构造期就绑定：设置加载失败时列表仍可用（只是为空）。
         LibraryFoldersList.ItemsSource = _libraryFoldersDraft;
+        OutputModeComboBox.ItemsSource = OutputModeOptions;
+        OutputModeComboBox.SelectedItem = OutputModeOptions[0];
         Loaded += OnLoaded;
     }
 
@@ -61,19 +83,27 @@ public partial class SettingsDialog : Window
             Owner = owner,
         };
         var saved = dlg.ShowDialog() == true;
-        if (saved && dlg._savedOutputSelection is { } selection && playerViewModel is not null)
-            _ = ApplySavedOutputDeviceAsync(owner, playerViewModel, selection);
+        if (saved && playerViewModel is not null &&
+            (dlg._savedOutputSelection is not null || dlg._savedOutputMode is not null))
+        {
+            var selection = dlg._savedOutputSelection
+                ?? new OutputDeviceOption(playerViewModel.SelectedDeviceId, playerViewModel.SelectedDeviceName, "");
+            var savedMode = dlg._savedOutputMode ?? playerViewModel.OutputMode;
+            _ = ApplySavedOutputDeviceAsync(owner, playerViewModel, selection, savedMode);
+        }
+
         return saved;
     }
 
     private static async Task ApplySavedOutputDeviceAsync(
         Window? owner,
         PlayerViewModel playerViewModel,
-        OutputDeviceOption selection)
+        OutputDeviceOption selection,
+        AudioOutputMode savedMode)
     {
         try
         {
-            await playerViewModel.ApplyDialogOutputDeviceAsync(selection.Id, selection.Name);
+            await playerViewModel.ApplyDialogOutputDeviceAsync(selection.Id, selection.Name, savedMode);
         }
         catch (Exception ex)
         {
@@ -147,6 +177,14 @@ public partial class SettingsDialog : Window
             OutputDeviceComboBox.ItemsSource = options;
             OutputDeviceComboBox.SelectedItem = selectedOption;
             _outputDeviceLoaded = true;
+
+            // Phase 32: 输出模式下拉回显与动态说明文案
+            var parsedMode = AudioOutputModes.ParseOrDefault(settings.OutputMode);
+            var selectedModeOption = OutputModeOptions.FirstOrDefault(o => o.Mode == parsedMode)
+                ?? OutputModeOptions[0];
+            OutputModeComboBox.SelectedItem = selectedModeOption;
+            UpdateOutputModeHint(selectedModeOption.Mode);
+            _outputModeLoaded = true;
         }
         catch
         {
@@ -158,6 +196,22 @@ public partial class SettingsDialog : Window
             SensitivityValue.Text = args.NewValue.ToString("F1");
         SmoothingSlider.ValueChanged += (_, args) =>
             SmoothingValue.Text = args.NewValue.ToString("F2");
+    }
+
+    private void OutputModeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (OutputModeComboBox.SelectedItem is OutputModeOption option)
+            UpdateOutputModeHint(option.Mode);
+    }
+
+    private void UpdateOutputModeHint(AudioOutputMode mode)
+    {
+        if (OutputModeHintText is null)
+            return;
+
+        OutputModeHintText.Text = mode == AudioOutputMode.WasapiExclusive
+            ? ExclusiveModeHint
+            : SharedModeHint;
     }
 
     private void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -180,6 +234,8 @@ public partial class SettingsDialog : Window
             var spectrumSmoothing = SmoothingSlider.Value;
             var selectedOutput = OutputDeviceComboBox.SelectedItem as OutputDeviceOption
                 ?? new OutputDeviceOption(null, null, "系统默认输出");
+            var selectedMode = (OutputModeComboBox.SelectedItem as OutputModeOption)?.Mode
+                ?? AudioOutputMode.WasapiShared;
 
             await _persistence.UpdateAsync(s => s with
             {
@@ -197,11 +253,12 @@ public partial class SettingsDialog : Window
                     ? _libraryFoldersDraft.ToArray()
                     : s.LibraryFolders,
 
-                // Phase 31: 保存音频输出设备偏好（加载失败时不覆盖磁盘既有选择）
+                // Phase 31/32: 保存音频输出设备与模式偏好（加载失败时不覆盖磁盘既有选择）
                 PreferredDeviceId = _outputDeviceLoaded ? selectedOutput.Id : s.PreferredDeviceId,
                 PreferredDeviceName = _outputDeviceLoaded
                     ? (selectedOutput.Id is null ? null : selectedOutput.Name)
                     : s.PreferredDeviceName,
+                OutputMode = _outputModeLoaded ? selectedMode.ToSettingValue() : s.OutputMode,
             });
 
             // 同步更新 PlayerViewModel 属性，使 UI 立即反映新设置；
@@ -211,6 +268,8 @@ public partial class SettingsDialog : Window
 
             if (_outputDeviceLoaded)
                 _savedOutputSelection = selectedOutput;
+            if (_outputModeLoaded)
+                _savedOutputMode = selectedMode;
 
             DialogResult = true;
         }

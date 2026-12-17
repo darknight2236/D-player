@@ -4,6 +4,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using DPlayer.Models;
 using DPlayer.Services;
 using DPlayer.ViewModels;
 using DPlayer.Views.Dialogs;
@@ -227,7 +228,7 @@ public partial class PlayerBar : UserControl
         if (sender is not Slider slider) return;
 
         // PART_Track 是 Slider ControlTemplate 中的核心轨道元素（见 Themes/Controls.xaml）
-        if (slider.Template.FindName("PART_Track", slider) is not Track track) return;
+        if (slider.Template.FindName("PART_Track", slider) is not System.Windows.Controls.Primitives.Track track) return;
 
         var pos = e.GetPosition(track);
         var ratio = track.ActualWidth > 0 ? pos.X / track.ActualWidth : 0;
@@ -257,6 +258,27 @@ public partial class PlayerBar : UserControl
             PlacementTarget = OutputDeviceButton,
             Placement = PlacementMode.Top
         };
+
+        var sharedModeItem = new MenuItem
+        {
+            Header = "WASAPI 共享模式",
+            IsChecked = !vm.IsExclusiveMode
+        };
+        sharedModeItem.Click += (_, _) => SelectOutputModeFromMenuAsync(vm, AudioOutputMode.WasapiShared);
+        menu.Items.Add(sharedModeItem);
+
+        var exclusiveModeItem = new MenuItem
+        {
+            Header = "WASAPI 独占模式",
+            IsChecked = vm.IsExclusiveMode
+        };
+        exclusiveModeItem.Click += (_, _) => SelectOutputModeFromMenuAsync(vm, AudioOutputMode.WasapiExclusive);
+        menu.Items.Add(exclusiveModeItem);
+
+        menu.Items.Add(new Separator
+        {
+            Style = (Style)FindResource("OutputDeviceMenuSeparatorStyle")
+        });
 
         var defaultItem = new MenuItem
         {
@@ -347,6 +369,23 @@ public partial class PlayerBar : UserControl
             var owner = Window.GetWindow(this);
             if (owner is { IsLoaded: true } || owner is null)
                 ConfirmDialog.ShowError(owner, "错误", $"切换输出设备失败：{ex.Message}");
+            else
+                System.Diagnostics.Trace.TraceError(ex.ToString());
+        }
+    }
+
+    private async void SelectOutputModeFromMenuAsync(
+        PlayerViewModel vm, AudioOutputMode mode)
+    {
+        try
+        {
+            await vm.SelectOutputModeAsync(mode);
+        }
+        catch (Exception ex)
+        {
+            var owner = Window.GetWindow(this);
+            if (owner is { IsLoaded: true } || owner is null)
+                ConfirmDialog.ShowError(owner, "错误", $"切换输出模式失败：{ex.Message}");
             else
                 System.Diagnostics.Trace.TraceError(ex.ToString());
         }

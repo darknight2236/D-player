@@ -240,7 +240,7 @@
                 <Slider x:Name="VolumeSlider" Width="100" VerticalAlignment="Center"
                         Minimum="0" Maximum="1" IsMoveToPointEnabled="True"
                         Value="{Binding Volume, Mode=TwoWay}"/>
-                <!-- 输出设备按钮：Phase 31；选定具体设备时高亮强调色 -->
+                <!-- 输出设备按钮：Phase 31/32；选定具体设备或开启独占模式时高亮强调色 -->
                 <Button x:Name="OutputDeviceButton" Width="32" Height="32"
                         Padding="0" Margin="8,0,0,0"
                         Background="Transparent" BorderThickness="0"
@@ -248,7 +248,7 @@
                         ToolTip="{Binding OutputDeviceToolTip}">
                     <Path Style="{StaticResource IconPath}" Width="16" Height="16"
                           Data="{StaticResource Icon.OutputDevice}"
-                          Stroke="{Binding HasCustomOutputDevice, Converter={StaticResource BoolToAccentBrush}}"/>
+                          Stroke="{Binding HasCustomOutputSettings, Converter={StaticResource BoolToAccentBrush}}"/>
                 </Button>
                 <!-- 均衡器按钮：Phase 14；启用态高亮（BoolToAccentBrush，同 Shuffle/Repeat） -->
                 <Button x:Name="EqualizerButton" Width="32" Height="32"

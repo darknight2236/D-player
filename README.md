@@ -108,7 +108,7 @@ D-player/                    # 仓库根 = WPF 壳工程
 | 28 | **升级到 .NET 11**：四工程 TFM 全抬 net11.0（Core/WPF `net11.0-windows`、WinUI `net11.0-windows10.0.19041.0`），零行为变更意图；验收完成 2026-11-12 |
 | 29 | **非音频路径现代化（Core/WPF）**：RootGates 回收、树查找 helper 合并、JsonFileStore/源生成、union/closed 模型、清理/生命周期；验收完成 2026-11-12 |
 | 30 | **音频实时路径性能重写（Core）**：频谱 FFT 离音频线程 + 重叠帧用真实时域样本、EQ 无锁配置下发 + 单位增益频段跳过、`PlaybackChain` 装载/回调重构、`PeriodicTimer` 位置轮询、`tools/AudioBench` 可复现基线；验收完成 2026-11-13 |
-| 31 | **音频输出设备切换（Core + WPF）**：`WasapiAudioDeviceManager` 按需枚举、`WasapiAudioOutputFactory`（系统默认自动流路由 / 指定设备离线严防回退外放）、播放链无输出待命与 `SwitchOutputAsync` 热切、底栏一键菜单 + 设置下拉同步 + 三档窄窗防重叠 + **31.1 窄窗悬停竖向音量胶囊与滚轮微调**；验收完成 2026-12-16 |
+| 31 | **音频输出设备切换与窄窗布局打磨（Core + WPF）**：`WasapiAudioDeviceManager` 按需枚举、`WasapiAudioOutputFactory`（系统默认自动流路由 / 指定设备离线严防回退外放）、播放链无输出待命与 `SwitchOutputAsync` 热切、底栏一键菜单 + 设置下拉同步 + 三档窄窗防重叠 + **31.1 窄窗悬停竖向音量胶囊与滚轮微调** + **31.2 曲目列表顶部工具栏双态自适应（宽窗展开 / 窄窗 `28×28` 纯图标单行与极限折行兜底）**；验收完成 2026-12-17 |
 
 WinUI 壳保留但不再新增功能；后续开发在 Core + WPF。Avalonia 全量重构仅为未来可能（未排期、未选型）。
 

@@ -2,13 +2,13 @@
 
 > 一个轻量级、本地优先的 Windows 音乐播放器（.NET 11 + NAudio，WPF / WinUI 两套壳；共享层 `D-player.Core` 是 WPF-free 的）。
 >
-> 文档日期：2026-12-16 · 分支：`master` · 当前阶段：**Phase 31 音频输出设备切换 + Phase 31.1 窄窗悬浮音量条（Core + WPF，实现与验收完成——core + 实机 GUI，2026-12-15 / 12-16，三份用户数据已按字节还原）**。落实 `WasapiAudioDeviceManager` 与 `WasapiAudioOutputFactory`（`M6` 未消费服务清零为 `none`），支持底栏一键菜单与设置下拉同步、播放/暂停热切不断流、指定设备离线严防回退外放、三档窄窗防重叠，以及窄窗（`< 685px`）悬停喇叭弹出竖向音量胶囊与滚轮步进调音。**2026-11-02 路线决策：WinUI 壳开发搁置（Phase 23 是最后一个 WinUI 功能阶段），后续回归 Core + WPF；Avalonia 重构仅保留为未来可能（未排期）。** 测试 **414 = 409 默认 + 5 真实音频**（Phase 31 新增 38 条、Phase 31.1 新增 8 条默认测试）。WinUI 只由 `verify-gates.ps1 -Full` 门禁 3 编译，行为仍需真机验收。最近验收见 [Phase 31（含 31.1）](./PHASE31-ACCEPTANCE.md)；上一阶段见 [Phase 30](./PHASE30-ACCEPTANCE.md)；历史验收见 [Phase 29](./PHASE29-ACCEPTANCE.md) / [Phase 28](./PHASE28-ACCEPTANCE.md) / [Phase 27](./PHASE27-ACCEPTANCE.md) / [Phase 26](./PHASE26-ACCEPTANCE.md) / [Phase 25](./PHASE25-ACCEPTANCE.md) / [24](./PHASE24-ACCEPTANCE.md) / [23](./PHASE23-ACCEPTANCE.md) / [22](./PHASE22-ACCEPTANCE.md) / [21](./PHASE21-ACCEPTANCE.md) / [20 对比](./PHASE20-COMPARISON.md)；历史结论不回改。**项目名：D-player（原 UmaPlayer；C# 命名空间 DPlayer）**
+> 文档日期：2026-12-17 · 分支：`master` · 当前阶段：**Phase 31 音频输出设备切换 + Phase 31.1 窄窗悬浮音量条 + Phase 31.2 曲目列表顶部工具栏窄窗自适应（Core + WPF，实现与验收完成——core + 实机 GUI，2026-12-15 / 12-16 / 12-17，三份用户数据已按字节还原）**。落实 `WasapiAudioDeviceManager` 与 `WasapiAudioOutputFactory`（`M6` 未消费服务清零为 `none`），支持底栏一键菜单与设置下拉同步、播放/暂停热切不断流、指定设备离线严防回退外放、三档窄窗防重叠、窄窗（`< 685px`）悬停喇叭弹出竖向音量胶囊与滚轮步进调音，以及 `PlaylistView` 顶部工具栏双列防撞与宽窄双态切换。**2026-11-02 路线决策：WinUI 壳开发搁置（Phase 23 是最后一个 WinUI 功能阶段），后续回归 Core + WPF；Avalonia 重构仅保留为未来可能（未排期）。** 测试 **414 = 409 默认 + 5 真实音频**（Phase 31 新增 38 条、Phase 31.1 新增 8 条默认测试）。WinUI 只由 `verify-gates.ps1 -Full` 门禁 3 编译，行为仍需真机验收。最近验收见 [Phase 31（含 31.1 / 31.2）](./PHASE31-ACCEPTANCE.md)；上一阶段见 [Phase 30](./PHASE30-ACCEPTANCE.md)；历史验收见 [Phase 29](./PHASE29-ACCEPTANCE.md) / [Phase 28](./PHASE28-ACCEPTANCE.md) / [Phase 27](./PHASE27-ACCEPTANCE.md) / [Phase 26](./PHASE26-ACCEPTANCE.md) / [Phase 25](./PHASE25-ACCEPTANCE.md) / [24](./PHASE24-ACCEPTANCE.md) / [23](./PHASE23-ACCEPTANCE.md) / [22](./PHASE22-ACCEPTANCE.md) / [21](./PHASE21-ACCEPTANCE.md) / [20 对比](./PHASE20-COMPARISON.md)；历史结论不回改。**项目名：D-player（原 UmaPlayer；C# 命名空间 DPlayer）**
 
 ---
 
 ## 1. 项目简介
 
-**当前范围**：Phase 31 已交付音频输出设备切换（`WasapiAudioDeviceManager` 按需枚举、`WasapiAudioOutputFactory` 默认流路由与指定设备严防误外放、`NAudioPlaybackService` 无输出待命/按需补挂/`SwitchOutputAsync` 热切、WPF `PlayerBar` 一键菜单/三档窄窗防重叠 + `SettingsDialog` 下拉同步与离线保留；Phase 31.1 补充窄窗 `< 685px` 悬停喇叭浮出竖向音量胶囊及滚轮 `±5%` 步进微调；验收完成 2026-12-15 / 12-16，含实机 GUI 走查与 SHA-256 数据还原）；Phase 30 已交付音频实时路径性能重写（频谱 FFT 离音频线程 + 重叠帧用真实时域样本、EQ 无锁配置下发 + 单位增益频段跳过、`PlaybackChain` 装载/回调重构、`PeriodicTimer` 位置轮询；`tools/AudioBench` 可复现基线；core + GUI 验收完成 2026-11-13，含 Task 13b GUI 走查、数据已按字节还原）；Phase 29 已交付非音频路径现代化（RootGates 回收、壳侧树查找 helper 合并、JsonFileStore/JSON 源生成、union/closed 模型、OneShotCleanup 与生命周期释放；验收完成 2026-11-12）；Phase 28 已交付升级到 .NET 11（四工程 TFM 抬 net11.0、`CommunityToolkit.Mvvm` 钉 8.4.2；零行为变更意图）；Phase 27 已交付多碟专辑归并（Disc N / CD N 等碟子文件夹上提一层作专辑边界，曲目按碟序 + 曲号排序）；Phase 26 已交付 Core + WPF 主壳的库 → 歌单互通（库内右键把单曲 / 专辑加入普通歌单，或新建歌单并加入；文件夹歌单不可选）；上一阶段 Phase 25 交付音乐库搜索与实时监听（三组搜索、按根 watcher、共享根扫描事务、可等待清理）；Phase 24 交付音乐库视图与隐藏库播放队列。WinUI 壳自 2026-11-02 冻结，不启动 watcher，只由门禁 3 编译。验收见 [PHASE31-ACCEPTANCE.md](./PHASE31-ACCEPTANCE.md)（当前）/ [PHASE30-ACCEPTANCE.md](./PHASE30-ACCEPTANCE.md) / [PHASE29-ACCEPTANCE.md](./PHASE29-ACCEPTANCE.md) / [PHASE28-ACCEPTANCE.md](./PHASE28-ACCEPTANCE.md) / [PHASE27-ACCEPTANCE.md](./PHASE27-ACCEPTANCE.md) / [PHASE26-ACCEPTANCE.md](./PHASE26-ACCEPTANCE.md) / [PHASE25-ACCEPTANCE.md](./PHASE25-ACCEPTANCE.md) / [PHASE24-ACCEPTANCE.md](./PHASE24-ACCEPTANCE.md)。
+**当前范围**：Phase 31 已交付音频输出设备切换（`WasapiAudioDeviceManager` 按需枚举、`WasapiAudioOutputFactory` 默认流路由与指定设备严防误外放、`NAudioPlaybackService` 无输出待命/按需补挂/`SwitchOutputAsync` 热切、WPF `PlayerBar` 一键菜单/三档窄窗防重叠 + `SettingsDialog` 下拉同步与离线保留；Phase 31.1 补充窄窗 `< 685px` 悬停喇叭浮出竖向音量胶囊及滚轮 `±5%` 步进微调；Phase 31.2 补充 `PlaylistView` 顶部工具栏双列防撞与宽窗展开/窄窗 `28×28` 纯图标/极限折行兜底；验收完成 2026-12-15 / 12-16 / 12-17，含实机 GUI 走查与 SHA-256 数据还原）；Phase 30 已交付音频实时路径性能重写（频谱 FFT 离音频线程 + 重叠帧用真实时域样本、EQ 无锁配置下发 + 单位增益频段跳过、`PlaybackChain` 装载/回调重构、`PeriodicTimer` 位置轮询；`tools/AudioBench` 可复现基线；core + GUI 验收完成 2026-11-13，含 Task 13b GUI 走查、数据已按字节还原）；Phase 29 已交付非音频路径现代化（RootGates 回收、壳侧树查找 helper 合并、JsonFileStore/JSON 源生成、union/closed 模型、OneShotCleanup 与生命周期释放；验收完成 2026-11-12）；Phase 28 已交付升级到 .NET 11（四工程 TFM 抬 net11.0、`CommunityToolkit.Mvvm` 钉 8.4.2；零行为变更意图）；Phase 27 已交付多碟专辑归并（Disc N / CD N 等碟子文件夹上提一层作专辑边界，曲目按碟序 + 曲号排序）；Phase 26 已交付 Core + WPF 主壳的库 → 歌单互通（库内右键把单曲 / 专辑加入普通歌单，或新建歌单并加入；文件夹歌单不可选）；上一阶段 Phase 25 交付音乐库搜索与实时监听（三组搜索、按根 watcher、共享根扫描事务、可等待清理）；Phase 24 交付音乐库视图与隐藏库播放队列。WinUI 壳自 2026-11-02 冻结，不启动 watcher，只由门禁 3 编译。验收见 [PHASE31-ACCEPTANCE.md](./PHASE31-ACCEPTANCE.md)（当前）/ [PHASE30-ACCEPTANCE.md](./PHASE30-ACCEPTANCE.md) / [PHASE29-ACCEPTANCE.md](./PHASE29-ACCEPTANCE.md) / [PHASE28-ACCEPTANCE.md](./PHASE28-ACCEPTANCE.md) / [PHASE27-ACCEPTANCE.md](./PHASE27-ACCEPTANCE.md) / [PHASE26-ACCEPTANCE.md](./PHASE26-ACCEPTANCE.md) / [PHASE25-ACCEPTANCE.md](./PHASE25-ACCEPTANCE.md) / [PHASE24-ACCEPTANCE.md](./PHASE24-ACCEPTANCE.md)。
 
 **D-player** 是一款面向 Windows 桌面的本地音乐播放器，灵感来源于 foobar2000 / Winamp。Phase 1–19 在 WPF 单壳内完成播放、队列、歌单、扫描、设置、UI/EQ 与依赖迁移；Phase 20–23 抽出 WPF-free 的 `D-player.Core` 并完成 WinUI 第二壳（后于 2026-11-02 冻结）；Phase 24–26 回归 Core + WPF，交付音乐库视图、搜索与实时监听以及库 → 歌单互通；Phase 27 交付多碟专辑归并，Phase 28 把四个工程抬到 net11.0，Phase 29 完成非音频路径现代化，Phase 30 完成音频实时路径性能重写，Phase 31 完成 WASAPI 输出设备切换与离线防误外放。逐阶段一览见 [README 的开发阶段](../README.md#开发阶段)；当前状态与验收链接见页首。
 
@@ -174,7 +174,7 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
 │   └── Controls/
 │       ├── TitleBar.xaml(.cs)   # 自绘无边框标题栏（Title/ShowMaximize DP + SystemCommands + 最大化常量边距 + Max/Restore 图标切换）(Phase 17)
 │       ├── PlayerBar.xaml(.cs)  # 播放栏（进度/控制/音量 + 随机/循环 + 输出设备一键菜单/高亮 + 均衡器/设置按钮 + 810/685 三档窄窗自适应 + 窄窗悬停竖向音量胶囊/滚轮步进；Phase 16 图标全部矢量 Path；Phase 31/31.1 加输出设备按钮与悬浮音量条）
-│       ├── PlaylistView.xaml(.cs)    # 播放队列（Phase 2 + Phase 5 拖拽 + Phase 6 IsActivePlaylist guard + #列/表头排序/导入文件夹；Phase 16 ▶ 标记改 Path；Phase 18 导入列表/导出列表按钮 + 拖拽分流播放列表文件）
+│       ├── PlaylistView.xaml(.cs)    # 播放队列（Phase 2 + Phase 5 拖拽 + Phase 6 IsActivePlaylist guard + #列/表头排序/导入文件夹；Phase 16 ▶ 标记改 Path；Phase 18 导入列表/导出列表按钮 + 拖拽分流播放列表文件；Phase 31.2 双列防撞工具栏与三态宽窄自适应）
 │       ├── PlaylistsSidebarView.xaml(.cs) # 左侧栏（Phase 24 起三行：固定「音乐库/艺术家/专辑」节点 + 歌单工具栏 + 歌单 ListBox，库播放时 音乐库 旁显示 ▶；双击重命名、▶ 标记、文件夹/扫描图标；Phase 18 拖入播放列表文件新建歌单）(Phase 6/10/12 continued/18/24)
 │       ├── LibraryView.xaml(.cs)     # 音乐库视图（艺术家列表 / 专辑封面网格 / 艺术家详情 / 专辑详情 / 搜索页）+ 状态行 + 空态；双击/Enter 导航与按索引播放、封面 Loaded 惰性读取、返回/刷新；Phase 25 搜索框/清空、分组虚拟化结果、IME/手势与 Ctrl+F (Phase 24/25)
 │       ├── TrackInfoView.xaml(.cs)   # 右侧曲目信息面板（封面 ViewBox 缩放 + 标题/艺术家/专辑/采样率 + 底部 SpectrumView）(Phase 12 continued/13)
@@ -295,8 +295,8 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
     ├── PHASE22-ACCEPTANCE.md    # Phase 22 验收（历史）
     ├── PHASE21-ACCEPTANCE.md    # Phase 21 验收（历史）
     ├── PHASE20-COMPARISON.md    # Phase 20 两壳对比与决策门（历史）
-    ├── superpowers/specs/       # Phase 14–31 设计稿（Phase 1–13 已移入 archive）
-    ├── superpowers/plans/       # 八份刻意未跟踪的 Phase 24–31.1 本地计划（不属于发布面）
+    ├── superpowers/specs/       # Phase 14–31.2 设计稿（Phase 1–13 已移入 archive）
+    ├── superpowers/plans/       # 九份刻意未跟踪的 Phase 24–31.2 本地计划（不属于发布面）
     └── archive/
         ├── README.md            # 归档说明
         ├── specs/               # UmaPlayer 时代设计稿（Phase 1–13）
@@ -736,7 +736,8 @@ public IReadOnlyDictionary<string, LibraryCacheEntry> CachedEntriesByPath;
   - Stop 按钮和 📂 OpenAndPlay 按钮**已移除**（Phase 12 continued）
   - **🎚 均衡器按钮（Phase 14）**：`EqualizerBtn_Click` 经 `App.GetService<ISettingsPersistence>()` + `App.GetService<IPlaybackService>()` 取服务，`DataContext as PlayerViewModel` 作可选 VM，调 `EqualizerDialog.Show(Window.GetWindow(this), ...)`（与 ⚙ `SettingsBtn_Click` 同模式）。`TextBlock` 的 `Foreground` 绑 `{Binding EqualizerEnabled, Converter={StaticResource BoolToAccentBrush}}`，EQ 启用时高亮强调色（同 🔀/🔁 按钮）
   - **▶/⏸ 按钮的双绑定（Phase 4）**：默认 `Command={Binding PlayPauseCommand}`（PlayerVM 的 transport 切换）；当 `CurrentTrack==null` 时通过 `<DataTrigger Binding="{Binding CurrentTrack}" Value="{x:Null}">` 切到 `Playlists.ViewedPlaylist.PlayCurrentCommand` —— 启动后队列已恢复但 transport 空闲，第一次按 ▶ 触发首次加载 + 播放，`TrackChanged(track)` 让 trigger 失活，回到 PlayPauseCommand。**注意 inline `<Style TargetType="Button">` 必须 `BasedOn="{StaticResource {x:Type Button}}"`**，否则会替换掉 `Themes/Controls.xaml` 中的隐式主题样式，按钮回退到 OS 原生白底（COUPLING.md §5）
-- **`PlaylistView`** *(UserControl, Phase 2 + Phase 5 拖拽 + Phase 12 continued + Phase 18)*：队列界面。两行 Grid：①工具栏 `[添加][导入文件夹][导入列表][导出列表][清空]` 左对齐（清空是危险操作保持最右）+ 右侧"刷新文件夹"按钮（仅文件夹绑定歌单可见）；②`ListBox` 直接绑 `Queue`（Phase 20 删掉 `SortedView` 后就是这一条路径，表头排序靠 `SortBy` 物理重排 `Queue`），每项含 ▶ 当前曲标记 + `#` 列（TrackNumber）+ 标题/艺术家/专辑/时长 + `×` 删除按钮
+- **`PlaylistView`** *(UserControl, Phase 2 + Phase 5 拖拽 + Phase 12 continued + Phase 18 + Phase 31.2)*：队列界面。两行 Grid：①双列工具栏（左列 `WrapPanel` 承接 `[添加][导入文件夹][导入列表][导出列表][清空]`，右列独立 `RefreshFolderButton` 仅文件夹绑定歌单可见）；②`ListBox` 直接绑 `Queue`（Phase 20 删掉 `SortedView` 后就是这一条路径，表头排序靠 `SortBy` 物理重排 `Queue`），每项含 ▶ 当前曲标记 + `#` 列（TrackNumber）+ 标题/艺术家/专辑/时长 + `×` 删除按钮
+  - **Phase 31.2 工具栏宽窄自适应**：首次处于可见完整态时测算 5 枚按钮所需宽度并取 `>= 456px` 作为恒定展开阈值（免疫启动期 `Collapsed` 且不以收缩后 `DesiredSize` 反向重算避免抖动）；`ToolbarActionsPanel.SizeChanged`、`Loaded`、`DataContextChanged` 与 `HasSourceFolder` 变更时按 `ToolbarActionsPanel.ActualWidth` 无抖动切分三态 —— `Expanded`（`>= 阈值`，完整「`12×12` 图标 + 文字」）、`CompactSingleRow`（`>= 156px`，含 `800px` 与 `600×500` 默认分栏常规歌单，`28×28` + `14×14` 纯图标单行）与 `CompactWrapped`（`< 156px`，如 `600×500` 文件夹绑定歌单，改用右边距并由 `WrapPanel` 自动折行严格左对齐）。5 枚按钮统一补齐中文 `ToolTip` 与 `AutomationProperties.Name`，`清空` 保留 `BasedOn` 隐式样式及悬停 `DangerHover` 图标文字同变红。
   - **Phase 18 导入/导出按钮**："导入列表"（`Icon.Import`）→ `PlaylistImportUi.RunDialogAsync(_vm.ImportPlaylistFileAsync, ...)` 追加到当前歌单；"导出列表"（`Icon.Export`）→ 空队列静默返回（与清空按钮同处理方式），`ExportPlaylistFileAsync` 返回非 null 错误文案时 `ConfirmDialog.ShowError`（主题化，不是系统 MessageBox），处理器自身再兜一层 try/catch
   - **Phase 18 拖拽分流**：`QueueList_DragOver` / `Root_DragOver` 的 Copy 判定 = `FilterAudioPaths` 非空 **或** `FilterPlaylistPaths` 非空；Drop 把两组分别送入既有音频入队管道（`DropExternalFilesCommand`）与导入管道（`PlaylistImportUi.RunForDroppedFilesAsync` → `ImportPlaylistFileAsync`，追加语义），混合拖入（音频 + m3u）两条都跑；内部重排格式（`QueueItemsFormat`）优先级不变，外部 FileDrop 分支在其后
   - **# 列**：显示元数据 `TrackNumber`（Phase 12 continued 新增），从 `ITrackMetadataReader` 读取
@@ -1297,8 +1298,9 @@ dotnet publish D-player.csproj -c Release -r win-x64 \
 - [PHASE21-ACCEPTANCE.md](./PHASE21-ACCEPTANCE.md)
 - [PHASE20-COMPARISON.md](./PHASE20-COMPARISON.md)
 
-**当前设计稿（Phase 14–31.1，按需查阅）**
-- `docs/superpowers/specs/` — Phase 14–31.1 的 D-player 设计稿；Phase 24/25 库视图与搜索/监听、Phase 26 库→歌单、Phase 28 net11 升级、Phase 29 非音频现代化、Phase 30 音频实时路径、Phase 31 音频输出设备切换与 Phase 31.1 窄窗悬浮音量条设计稿是当前实现的直接依据。
+**当前设计稿（Phase 14–31.2，按需查阅）**
+- `docs/superpowers/specs/` — Phase 14–31.2 的 D-player 设计稿；Phase 24/25 库视图与搜索/监听、Phase 26 库→歌单、Phase 28 net11 升级、Phase 29 非音频现代化、Phase 30 音频实时路径、Phase 31 音频输出设备切换、Phase 31.1 窄窗悬浮音量条与 Phase 31.2 工具栏自适应设计稿是当前实现的直接依据。
+- [Phase 31.2 补充设计：曲目列表顶部工具栏窄窗自适应](./superpowers/specs/2026-12-17-d-player-playlist-toolbar-responsive-design.md) — 双列防撞结构、恒定阈值 `>= 456px` / `28×28` 纯图标紧凑单行 `>= 156px` / `< 156px` 右边距左对齐折行兜底、5 枚中文 `ToolTip` 与 `清空` `DangerHover`。
 - [Phase 31.1 补充设计：窄窗底部播放栏悬浮音量条](./superpowers/specs/2026-12-16-d-player-narrow-volume-popup-design.md) — `< 685px` 悬停 `MuteButton` 竖向音量胶囊、`Controls.xaml` 竖向触发器、防断触防幽灵弹窗生命周期与滚轮 `±5%` 步进。
 - [Phase 31 设计：音频输出设备切换](./superpowers/specs/2026-12-14-d-player-phase31-audio-device-switching-design.md) — `WasapiAudioDeviceManager` 与 `WasapiAudioOutputFactory`、无输出待命与 `SwitchOutputAsync` 热切、指定设备离线严防回退外放、WPF 底栏菜单与设置下拉交互、三档窄窗排版与验收计划。
 - [Phase 30 设计：音频实时路径性能重写](./superpowers/specs/2026-11-13-d-player-phase30-audio-realtime-design.md) — AudioBench 基线与目标、确定性安全网、频谱离线程/EQ 无锁/播放链重构、验收与已知边界（§2.1/§4.2/§7.3/§10.4/§11 含 2026-11-13 对 NAudio `SetPeakingEq` 状态保持误记的校正）。
@@ -1309,6 +1311,6 @@ dotnet publish D-player.csproj -c Release -r win-x64 \
 **归档（历史执行材料）**
 - `docs/archive/specs/` — UmaPlayer 时代（Phase 1–13）设计稿。
 - `docs/archive/plans/` — Phase 1–23 实现计划（执行清单，已被代码、验收记录与 git 历史覆盖）。
-- 八份 Phase 24–31.1 计划刻意未跟踪，保留在 `docs/superpowers/plans/` 本地工作区，不属于仓库发布面。
+- 九份 Phase 24–31.2 计划刻意未跟踪，保留在 `docs/superpowers/plans/` 本地工作区，不属于仓库发布面。
 
 **查历史提交**：`git log --oneline --all`；按阶段查用 `git log --grep "phase24"` / `git log --grep "phase25"` / `git log --grep "phase26"`。细节不再复制到文档里。

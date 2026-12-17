@@ -172,3 +172,21 @@ all requested steps passed.
   - **宽窗 `860×650`**：内嵌 `VolumeSlider` 保持可见（实测宽 `100`），悬停 `MuteButton` **不弹出** `VolumePopup`；滚轮 `+120` / `-240` 将 `settings.json` `DefaultVolume` 由 `0.50` 步进落盘为 `0.45000002`。
   - **窄窗 `600×500`**：内嵌 `VolumeSlider` 隐藏；悬停 `MuteButton` 正上方浮出圆角竖向胶囊（`45%`，`01-narrow-volume-popup-open.png`）；在胶囊上滚轮 `+120` 变为 `50%`，拖动竖轨滑块越出 `44px` 胶囊边界并按住 `> 260ms` 保持展开不收起，`DefaultVolume` 落盘 `0.8255814`；左键点 `MuteButton` 切换至 `0%` 静音（`02-narrow-volume-popup-muted.png`）并再点恢复至 `83%`；移出光标 `> 180ms` 自动收起（`03-narrow-volume-popup-closed.png`）；分别实测 `Esc`、点击 `OutputDeviceButton`、窗口拉宽至 `860×650` 及临时夺焦窗口触发 `Deactivated` 均立即关闭浮层。
   - **用户数据 SHA-256 备份还原（`%LOCALAPPDATA%\D-player\`）**：`settings.json`（`1,043 B`、`661297...CEEA2`）、`queue.json`（`11,245 B`、`460D6D...67CCC`）与 `library-cache.json`（`99,570 B`、`E6750D...807D4`）全部按字节还原且 `Match=True`，残留 `D-player` 进程数为 **`0`**。
+
+---
+
+## 9. Phase 31.2 补充验收：曲目列表顶部工具栏窄窗自适应（2026-12-17）
+
+- 分支：`phase31.2-playlist-toolbar-responsive`（基线 `master` / `1117b9a`）
+- 设计：[2026-12-17-d-player-playlist-toolbar-responsive-design.md](./superpowers/specs/2026-12-17-d-player-playlist-toolbar-responsive-design.md)
+- 代码提交：`e3cbcb8`（`PlaylistView.xaml` 顶部工具栏改为双列防撞 `Grid` + `WrapPanel` 并补齐 5 枚按钮中文 `ToolTip` 与无障碍名称；`PlaylistView.xaml.cs` 实现首次可见完整态恒定阈值缓存及 `Expanded` / `CompactSingleRow` / `CompactWrapped` 三态无抖动切换）
+- **门禁与耦合审计实测（`e3cbcb8` / 文档同步复验）：**
+  - `verify-gates.ps1 -Full`（`e3cbcb8`）：Gate 1 `0` 警告 `0` 错误（`4.37 s`）；Gate 2 `409/409` 通过（`2.37 s`）；Gate 3 `D-player.WinUI` `0` 警告 `0` 错误（`13.84 s`）。
+  - `verify-gates.ps1 -Full -Audio`（文档同步复验）：Gate 1 `0` 警告 `0` 错误（`1.47 s`）；Gate 2 `409/409` 通过（`2.01 s`）；Audio `5/5` 真机 WASAPI 通过（`3.66 s`）；Gate 3 `D-player.WinUI` `0` 警告 `0` 错误（`12.31 s`）。
+  - `Invoke-CouplingAudit.ps1`：`M2 = 0 cycles`、`M3 = 0 violations`、`M6 = none`、`PlaylistView.xaml.cs = 569 LOC`（`< 600`）。
+- **本机实机桌面 GUI 走查（`bin\Debug\net11.0-windows\D-player.exe`，96 DPI 100%，截图存 `%TEMP%\phase31-2-gui-shots\`）：**
+  - **宽窗 `1000×650`（常规歌单，`01-wide-1000-expanded.png`）**：5 枚按钮均处于单行完整「图标 + 文字」展开态（`添加` `64×28`、`导入文件夹` `100×28`），最右 `ClearQueueButton` 右缘 `696 <= QueueList.Right 838`，零裁切。
+  - **默认窗宽 `800×650` 与最小窗宽 `600×500`（常规歌单，`02-default-800-compact.png`、`03-min-600-compact-single-row.png`）**：5 枚按钮整组切换为 `28×28` 纯图标紧凑单行（`TopSpan = 0`），`ClearQueueButton` 右缘 `416` 均稳居 `QueueList.Right`（`638` / `438`）之内，5 枚按钮完整可见。
+  - **悬停 `ToolTip` 与 `清空` 红色警示（`600×500`，`04-min-600-clear-hover.png`）**：UIA 核验 5 枚按钮无障碍名称与设计稿完全一致；光标悬停 `ClearQueueButton` 时按钮图标亮出 `#FF6B6B` 危险红（实测 `87` 个高亮红像素）并弹出深色 `ToolTip='清空当前歌单'`。
+  - **文件夹绑定歌单与自动折行/恢复（`05-folder-playlist-narrow-wrapped.png`、`06-folder-playlist-wide-restored.png`）**：切至带 `SourceFolder` 的文件夹歌单后，`600×500` 下右侧 `RefreshFolderButton`（`Left=412, Right=440`）独立居右上角，与左侧首行右缘（`Row1MaxRight=384`）零重叠；左侧 `WrapPanel` 自动折为 2 行、第 2 行首枚严格左对齐首行（`Row1Left=260 == Row2Left=260`、`RowGap=4`）；拉回 `1000×650` 无抖动恢复单行完整文字态（`添加` `64×28`、`ClearRight=696 < RefreshLeft=812`）。
+  - **用户数据 SHA-256 备份还原（`%LOCALAPPDATA%\D-player\`）**：`settings.json`（`1,045 B`、`831523...2B75B`）、`queue.json`（`11,245 B`、`460D6D...67CCC`）与 `library-cache.json`（`99,570 B`、`E6750D...807D4`）全部按字节还原且 `Match=True`，残留 `D-player` 进程数为 **`0`**。

@@ -1,7 +1,7 @@
 # Phase 31.2 补充设计：曲目列表顶部工具栏窄窗自适应（WPF）
 
 - 日期：2026-12-17
-- 状态：设计待确认
+- 状态：已交付并验收（WPF 实机 GUI，2026-12-17 · [验收记录](../../PHASE31-ACCEPTANCE.md#9-phase-312-补充验收曲目列表顶部工具栏窄窗自适应2026-12-17)）
 - 代码基线：`master` / `a639705`（Phase 31 与 Phase 31.1 已合入；`D-player.WinUI` 壳继续冻结）
 - 规格尺度：小范围交互修复与增强（Small Change）
 - 关联：[Phase 31 设计](2026-12-14-d-player-phase31-audio-device-switching-design.md) · [Phase 31.1 设计](2026-12-16-d-player-narrow-volume-popup-design.md) · [Phase 31 验收](../../PHASE31-ACCEPTANCE.md)

@@ -158,6 +158,7 @@ internal sealed class WasapiManagedWavePlayer : IWavePlayer
         if (_silenceGate is not null)
         {
             _silenceGate.IsPaused = false;
+            _silenceGate.ResetEndOfStream();
         }
 
         _inner!.Play();
@@ -192,6 +193,7 @@ internal sealed class WasapiManagedWavePlayer : IWavePlayer
             if (_silenceGate is not null)
             {
                 _silenceGate.IsPaused = false;
+                _silenceGate.ResetEndOfStream();
             }
         }
     }
@@ -305,10 +307,23 @@ internal sealed class WasapiManagedWavePlayer : IWavePlayer
 
     private void OnInnerPlaybackStopped(object? sender, StoppedEventArgs e)
     {
+        bool reachedEof = _silenceGate?.ReachedEndOfStream == true;
         _isExclusiveGatedPause = false;
         if (_silenceGate is not null)
         {
             _silenceGate.IsPaused = false;
+            _silenceGate.ResetEndOfStream();
+        }
+
+        // NAudio.Wasapi 3.3.0 的 WasapiPlayer.FillBuffer 在 Exclusive + EventSync 模式读到曲尾 0 字节时
+        // 调用 ReleaseBuffer(0, Silent)，会触发 AUDCLNT_E_BUFFER_SIZE_ERROR (0x88890016)。
+        // 仅当上游解码源确实已到达 EOF 时将其归一化为正常曲尾停止，绝不掩盖曲中错误或真实设备拔出 (0x88890004)。
+        if (_mode == AudioOutputMode.WasapiExclusive &&
+            reachedEof &&
+            e.Exception is COMException { HResult: AudclntEBufferSizeError })
+        {
+            _externalStopped?.Invoke(this, new StoppedEventArgs());
+            return;
         }
 
         _externalStopped?.Invoke(this, e);

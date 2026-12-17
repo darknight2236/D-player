@@ -116,6 +116,40 @@ public sealed class WasapiAudioOutputFactoryTests
         }
     }
 
+    private sealed class FiniteFloatWaveProvider : IWaveProvider
+    {
+        private readonly float _sample;
+        private int _remainingFrames;
+
+        public FiniteFloatWaveProvider(int sampleRate, int channels, int remainingFrames, float sample = 0.5f)
+        {
+            WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, channels);
+            _remainingFrames = remainingFrames;
+            _sample = sample;
+        }
+
+        public WaveFormat WaveFormat { get; }
+
+        public int Read(Span<byte> buffer)
+        {
+            if (_remainingFrames <= 0)
+            {
+                return 0;
+            }
+
+            int framesRequested = buffer.Length / WaveFormat.BlockAlign;
+            int framesToWrite = Math.Min(framesRequested, _remainingFrames);
+            int samples = framesToWrite * WaveFormat.Channels;
+            for (int i = 0; i < samples; i++)
+            {
+                BitConverter.TryWriteBytes(buffer.Slice(i * 4, 4), _sample);
+            }
+
+            _remainingFrames -= framesToWrite;
+            return framesToWrite * WaveFormat.BlockAlign;
+        }
+    }
+
     private sealed class FakeBackend : IWasapiOutputBackend
     {
         public bool HasDefault { get; set; } = true;
@@ -898,5 +932,98 @@ public sealed class WasapiAudioOutputFactoryTests
             AudioOutputMode.WasapiShared, 48_000, 2,
             new COMException("shared failed", unchecked((int)0x88890004)));
         Assert.Contains("无法打开或已断开连接", exShared.Message);
+    }
+
+    [Fact]
+    public void ExclusiveMode_PlaybackStopped_SuppressesAudclntBufferSizeErrorOnlyAfterEndOfStream()
+    {
+        var mgr = CreateManager("dac-1", "USB DAC", AudioOutputMode.WasapiExclusive);
+
+        // 子场景 A：独占流自然读到 EOF 后底层抛出 NAudio 3.3.0 的 0x88890016 → 归一化为无异常自然停止
+        var innerA = new CapturingWavePlayer();
+        var backendA = new FakeBackend
+        {
+            LookupResult = new DeviceLookupResult(true, true, "USB DAC"),
+            HandleToReturn = new DisposableDeviceHandle(),
+            DeviceOutputWithStrategyFactory = (_, _, _) => innerA,
+        };
+        using (var outputA = new WasapiAudioOutputFactory(mgr, backendA).CreateOutput())
+        {
+            int stoppedEvents = 0;
+            Exception? receivedError = new InvalidOperationException("sentinel");
+            outputA.PlaybackStopped += (_, e) =>
+            {
+                stoppedEvents++;
+                receivedError = e.Exception;
+            };
+
+            outputA.Init(new FiniteFloatWaveProvider(48_000, 2, remainingFrames: 2));
+            outputA.Play();
+
+            var buf = new byte[innerA.CapturedProvider!.WaveFormat.BlockAlign * 2];
+            Assert.Equal(buf.Length, innerA.CapturedProvider.Read(buf)); // 真实样本
+            Assert.Contains(buf, b => b != 0);
+
+            Array.Fill(buf, (byte)0xFF);
+            Assert.Equal(buf.Length, innerA.CapturedProvider.Read(buf)); // 1 块排空静音
+            Assert.All(buf, b => Assert.Equal((byte)0x00, b));
+
+            Assert.Equal(0, innerA.CapturedProvider.Read(buf)); // 正式返回 0 触发 NAudio EOF 路径
+
+            innerA.RaiseStopped(new COMException("A buffer size error occurred.", unchecked((int)0x88890016)));
+
+            Assert.Equal(1, stoppedEvents);
+            Assert.Null(receivedError);
+        }
+
+        // 子场景 B：曲中（尚未 EOF）抛 0x88890016 → 绝不吞异常，原样透传给上层报错
+        var innerB = new CapturingWavePlayer();
+        var backendB = new FakeBackend
+        {
+            LookupResult = new DeviceLookupResult(true, true, "USB DAC"),
+            HandleToReturn = new DisposableDeviceHandle(),
+            DeviceOutputWithStrategyFactory = (_, _, _) => innerB,
+        };
+        using (var outputB = new WasapiAudioOutputFactory(mgr, backendB).CreateOutput())
+        {
+            Exception? receivedError = null;
+            outputB.PlaybackStopped += (_, e) => receivedError = e.Exception;
+
+            outputB.Init(new ConstantFloatWaveProvider(48_000, 2, 0.5f));
+            outputB.Play();
+            var buf = new byte[innerB.CapturedProvider!.WaveFormat.BlockAlign * 2];
+            Assert.Equal(buf.Length, innerB.CapturedProvider.Read(buf));
+
+            var midStreamEx = new COMException("mid-stream buffer error", unchecked((int)0x88890016));
+            innerB.RaiseStopped(midStreamEx);
+
+            Assert.Same(midStreamEx, receivedError);
+        }
+
+        // 子场景 C：即使已到达 EOF，若底层抛的是真实设备断连 0x88890004 → 仍原样透传
+        var innerC = new CapturingWavePlayer();
+        var backendC = new FakeBackend
+        {
+            LookupResult = new DeviceLookupResult(true, true, "USB DAC"),
+            HandleToReturn = new DisposableDeviceHandle(),
+            DeviceOutputWithStrategyFactory = (_, _, _) => innerC,
+        };
+        using (var outputC = new WasapiAudioOutputFactory(mgr, backendC).CreateOutput())
+        {
+            Exception? receivedError = null;
+            outputC.PlaybackStopped += (_, e) => receivedError = e.Exception;
+
+            outputC.Init(new FiniteFloatWaveProvider(48_000, 2, remainingFrames: 2));
+            outputC.Play();
+            var buf = new byte[innerC.CapturedProvider!.WaveFormat.BlockAlign * 2];
+            _ = innerC.CapturedProvider.Read(buf);
+            _ = innerC.CapturedProvider.Read(buf);
+            _ = innerC.CapturedProvider.Read(buf);
+
+            var unplugEx = new COMException("device invalidated", unchecked((int)0x88890004));
+            innerC.RaiseStopped(unplugEx);
+
+            Assert.Same(unplugEx, receivedError);
+        }
     }
 }

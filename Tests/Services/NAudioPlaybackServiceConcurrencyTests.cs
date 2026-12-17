@@ -119,4 +119,73 @@ public sealed class NAudioPlaybackServiceConcurrencyTests : IDisposable
             service.Dispose();
         }
     }
+
+    /// <summary>
+    /// 真实 WASAPI 独占模式曲尾自然播完回归：
+    /// NAudio.Wasapi 3.3.0 在 Exclusive + EventSync 曲尾调用 ReleaseBuffer(0, Silent) 会抛 0x88890016；
+    /// 必须正常触发 TrackEnded、不误报 OutputDeviceError，且随后能顺利切到下一首继续独占推进。
+    /// </summary>
+    [Fact]
+    public async Task PlayToNaturalEnd_ExclusiveMode_RaisesTrackEndedWithoutOutputDeviceError_AndAdvances()
+    {
+        var silent48k = Path.Combine(_tempDir, "silent-48k-stereo.wav");
+        TestAudio.WriteWav(silent48k, seconds: 1, amplitude: 0, sampleRate: 48000, channels: 2);
+
+        var deviceManager = new WasapiAudioDeviceManager();
+        deviceManager.SelectOutputMode(AudioOutputMode.WasapiExclusive);
+        var service = new NAudioPlaybackService(new WasapiAudioOutputFactory(deviceManager));
+
+        try
+        {
+            await service.LoadAsync(TrackFor(silent48k));
+            if (service.IsOutputUnavailable)
+            {
+                // 若系统默认设备恰好正被其他应用占用，依次尝试其他在线终端寻找空闲独占端点
+                foreach (var dev in deviceManager.EnumerateDevices())
+                {
+                    deviceManager.SelectDevice(dev.Id, dev.Name);
+                    await service.LoadAsync(TrackFor(silent48k));
+                    if (!service.IsOutputUnavailable)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            Assert.False(service.IsOutputUnavailable, "需要至少一台可独占打开的在线 WASAPI 输出设备");
+
+            var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            service.TrackEnded += () => ended.TrySetResult();
+            service.OutputDeviceError += msg =>
+                ended.TrySetException(new InvalidOperationException($"Unexpected OutputDeviceError at natural end: {msg}"));
+
+            service.Play();
+
+            var finished = await Task.WhenAny(
+                ended.Task,
+                Task.Delay(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken));
+            Assert.Same(ended.Task, finished);
+            await ended.Task;
+
+            string? nextError = null;
+            service.OutputDeviceError += msg => nextError = msg;
+
+            await service.LoadAsync(TrackFor(silent48k));
+            Assert.False(service.IsOutputUnavailable);
+            service.Play();
+
+            var advanceDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+            while (service.Position <= TimeSpan.Zero)
+            {
+                Assert.True(DateTime.UtcNow < advanceDeadline, "独占模式下推进下一首后播放头未推进");
+                await Task.Delay(20, TestContext.Current.CancellationToken);
+            }
+
+            Assert.Null(nextError);
+        }
+        finally
+        {
+            service.Dispose();
+        }
+    }
 }

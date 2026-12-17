@@ -65,6 +65,37 @@ public sealed class ExclusiveWaveFormatNegotiatorTests
         }
     }
 
+    private sealed class QueueByteWaveProvider : IWaveProvider
+    {
+        private readonly Queue<byte?> _chunks;
+
+        public QueueByteWaveProvider(WaveFormat waveFormat, params byte?[] chunks)
+        {
+            WaveFormat = waveFormat;
+            _chunks = new Queue<byte?>(chunks);
+        }
+
+        public WaveFormat WaveFormat { get; }
+
+        public int Read(Span<byte> buffer)
+        {
+            if (_chunks.Count == 0)
+            {
+                return 0;
+            }
+
+            var next = _chunks.Dequeue();
+            if (next is null)
+            {
+                return 0;
+            }
+
+            int aligned = buffer.Length - (buffer.Length % WaveFormat.BlockAlign);
+            buffer.Slice(0, aligned).Fill(next.Value);
+            return aligned;
+        }
+    }
+
     private static string ClassifyFormat(WaveFormat format)
     {
         if (format is WaveFormatExtensible ext)
@@ -320,5 +351,58 @@ public sealed class ExclusiveWaveFormatNegotiatorTests
         {
             Assert.Equal((byte)0x5A, buf[i]);
         }
+    }
+
+    [Fact]
+    public void SilenceGate_AtEndOfStream_EmitsSingleAlignedSilentDrainBlock_ThenReturnsZero_AndRecoversOnSubsequentData()
+    {
+        var format = new WaveFormatExtensible(48_000, 32, 2, useIeeeFloat: false, validBitsPerSample: 24, channelMask: 0);
+        // 序列：非零块 -> EOF -> EOF -> 回退 Seek 恢复非零块 -> EOF -> EOF
+        var upstream = new QueueByteWaveProvider(format, 0x5A, null, null, 0x3C, null, null);
+        var gate = new ExclusiveSilenceGateWaveProvider(upstream);
+
+        int blockAlign = gate.WaveFormat.BlockAlign; // 8 bytes
+        var buf = new byte[blockAlign * 2 + 3];
+
+        // 1. 正常读取非零块
+        int r1 = gate.Read(buf);
+        Assert.Equal(blockAlign * 2, r1);
+        for (int i = 0; i < r1; i++)
+        {
+            Assert.Equal((byte)0x5A, buf[i]);
+        }
+
+        // 2. 上游首次 EOF：输出 1 块整帧对齐全零静音，供 WASAPI 独占双缓冲排空尾音
+        Array.Fill(buf, (byte)0xFF);
+        int r2 = gate.Read(buf);
+        Assert.Equal(blockAlign * 2, r2);
+        for (int i = 0; i < r2; i++)
+        {
+            Assert.Equal((byte)0x00, buf[i]);
+        }
+
+        Assert.Equal((byte)0xFF, buf[r2]); // 未越过整帧对齐边界
+
+        // 3. 上游再次 EOF：已排空 1 块，返回 0 结束流
+        Assert.Equal(0, gate.Read(buf));
+
+        // 4. 若随后上游恢复产出数据（如回拖 Seek），立即恢复透传
+        int r4 = gate.Read(buf);
+        Assert.Equal(blockAlign * 2, r4);
+        for (int i = 0; i < r4; i++)
+        {
+            Assert.Equal((byte)0x3C, buf[i]);
+        }
+
+        // 5. 再次 EOF 仍会补送 1 块排空静音后再返回 0
+        Array.Fill(buf, (byte)0xEE);
+        int r5 = gate.Read(buf);
+        Assert.Equal(blockAlign * 2, r5);
+        for (int i = 0; i < r5; i++)
+        {
+            Assert.Equal((byte)0x00, buf[i]);
+        }
+
+        Assert.Equal(0, gate.Read(buf));
     }
 }

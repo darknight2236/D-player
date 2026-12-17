@@ -9,11 +9,12 @@ namespace DPlayer.Tests.Services;
 /// </summary>
 internal static class TestAudio
 {
-    /// <summary>写一个 44.1kHz 单声道 16bit 正弦 WAV。</summary>
-    public static void WriteWav(string path, int seconds, short amplitude = 4000)
+    /// <summary>写一个 16bit 正弦/静音 WAV（默认 44.1kHz 单声道）。</summary>
+    public static void WriteWav(string path, int seconds, short amplitude = 4000, int sampleRate = 44100, short channels = 1)
     {
-        const int sampleRate = 44100, channels = 1, bits = 16;
-        int samples = sampleRate * seconds * channels;
+        const short bits = 16;
+        int frames = sampleRate * seconds;
+        int samples = frames * channels;
         var bytes = new byte[44 + samples * 2];
 
         void I32(int v, int o) => BitConverter.GetBytes(v).CopyTo(bytes, o);
@@ -29,10 +30,17 @@ internal static class TestAudio
         System.Text.Encoding.ASCII.GetBytes("data").CopyTo(bytes, 36);
         I32(samples * 2, 40);
 
-        for (int i = 0; i < samples; i++)
+        if (amplitude != 0)
         {
-            double t = (double)i / sampleRate;
-            I16((short)Math.Round(amplitude * Math.Sin(2 * Math.PI * 440 * t)), 44 + i * 2);
+            for (int f = 0; f < frames; f++)
+            {
+                double t = (double)f / sampleRate;
+                short sample = (short)Math.Round(amplitude * Math.Sin(2 * Math.PI * 440 * t));
+                for (int ch = 0; ch < channels; ch++)
+                {
+                    I16(sample, 44 + ((f * channels + ch) * 2));
+                }
+            }
         }
 
         File.WriteAllBytes(path, bytes);

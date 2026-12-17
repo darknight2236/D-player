@@ -239,14 +239,18 @@ internal static class ExclusiveWaveFormatNegotiator
 }
 
 /// <summary>
-/// WASAPI 独占模式暂停期间的软件静音门控。
+/// WASAPI 独占模式暂停期间的软件静音门控与曲尾双缓冲排空。
 /// 当 <see cref="IsPaused"/> 为真时不拉取上游音频源（冻结播放位置），而是向硬件环形缓冲持续写入
-/// 整帧对齐的全 <c>0x00</c> 数字静音字节，从而既锁住外置 DAC 时钟又避免 DMA 残音循环。
+/// 整帧对齐的全 <c>0x00</c> 数字静音字节，从而既锁住外置 DAC 时钟又避免 DMA 残音循环；
+/// 当上游解码源首次返回 <c>0</c> 字节（真实 EOF）时记录 <see cref="ReachedEndOfStream"/> 并先输出
+/// 1 块整帧对齐的全零静音缓冲让乒乓双缓冲最后一块真实尾音播完，下一次读到 <c>0</c> 再返回 <c>0</c> 结束流。
 /// </summary>
 internal sealed class ExclusiveSilenceGateWaveProvider : IWaveProvider
 {
     private readonly IWaveProvider _source;
     private volatile bool _isPaused;
+    private volatile bool _reachedEndOfStream;
+    private bool _emittedEofDrainFrame;
 
     public ExclusiveSilenceGateWaveProvider(IWaveProvider source)
     {
@@ -261,6 +265,14 @@ internal sealed class ExclusiveSilenceGateWaveProvider : IWaveProvider
         set => _isPaused = value;
     }
 
+    public bool ReachedEndOfStream => _reachedEndOfStream;
+
+    public void ResetEndOfStream()
+    {
+        _reachedEndOfStream = false;
+        _emittedEofDrainFrame = false;
+    }
+
     public int Read(byte[] buffer, int offset, int count)
     {
         ArgumentNullException.ThrowIfNull(buffer);
@@ -269,18 +281,35 @@ internal sealed class ExclusiveSilenceGateWaveProvider : IWaveProvider
 
     public int Read(Span<byte> buffer)
     {
+        int blockAlign = WaveFormat.BlockAlign;
+        int aligned = blockAlign > 0 ? buffer.Length - (buffer.Length % blockAlign) : buffer.Length;
+        if (aligned <= 0)
+        {
+            return 0;
+        }
+
         if (_isPaused)
         {
-            int blockAlign = WaveFormat.BlockAlign;
-            int aligned = blockAlign > 0 ? buffer.Length - (buffer.Length % blockAlign) : buffer.Length;
-            if (aligned > 0)
-            {
-                buffer.Slice(0, aligned).Clear();
-            }
-
+            buffer.Slice(0, aligned).Clear();
             return aligned;
         }
 
-        return _source.Read(buffer);
+        int read = _source.Read(buffer.Slice(0, aligned));
+        if (read > 0)
+        {
+            _reachedEndOfStream = false;
+            _emittedEofDrainFrame = false;
+            return read;
+        }
+
+        _reachedEndOfStream = true;
+        if (!_emittedEofDrainFrame)
+        {
+            _emittedEofDrainFrame = true;
+            buffer.Slice(0, aligned).Clear();
+            return aligned;
+        }
+
+        return 0;
     }
 }

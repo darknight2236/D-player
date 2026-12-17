@@ -14,6 +14,7 @@ TestResults/
 *.user
 *.suo
 
-# 工具/技能会话产物（superpowers brainstorm/sdd、claude 本地设置）
+# 工具/技能会话产物（superpowers brainstorm/sdd、claude 本地设置、隔离工作树）
 .superpowers/
 .claude/
+.worktrees/

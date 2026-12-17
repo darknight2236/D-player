@@ -12,7 +12,7 @@ public sealed record AppSettings
     /// <summary>默认音量 0.0~1.0，VM 启动时套用并随用户拖动音量条持久化。</summary>
     public float DefaultVolume { get; init; } = 0.8f;
 
-    /// <summary>输出模式 (预留)：WasapiShared / WasapiExclusive / Asio 等。</summary>
+    /// <summary>WASAPI 输出模式：WasapiShared / WasapiExclusive。</summary>
     public string OutputMode { get; init; } = "WasapiShared";
 
     /// <summary>音乐库根目录（多根、递归扫描）；空数组 = 尚未配置。</summary>

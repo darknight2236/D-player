@@ -59,6 +59,7 @@ public sealed class JsonContractParityTests
         var settings = new AppSettings
         {
             DefaultVolume = 0.35f,
+            OutputMode = "WasapiExclusive",
             LibraryFolders = new[] { @"C:\Music" },
             PreferredDeviceId = "dev-1",
             PreferredDeviceName = "USB DAC",

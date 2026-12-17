@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using DPlayer.Models;
 using DPlayer.Services;
 using Xunit;
 
@@ -116,5 +117,50 @@ public sealed class WasapiAudioDeviceManagerTests
         mgr.SelectDevice(null, "NonNullIgnored");
         Assert.Null(mgr.SelectedDeviceId);
         Assert.Null(mgr.SelectedDeviceName);
+    }
+
+    [Fact]
+    public void AudioOutputModes_ParseNormalizeAndFormat_HandleAllVariantsAndFallbacks()
+    {
+        Assert.Equal(AudioOutputMode.WasapiExclusive, AudioOutputModes.ParseOrDefault("WasapiExclusive"));
+        Assert.Equal(AudioOutputMode.WasapiExclusive, AudioOutputModes.ParseOrDefault("  wasapiexclusive "));
+
+        Assert.Equal(AudioOutputMode.WasapiShared, AudioOutputModes.ParseOrDefault(null));
+        Assert.Equal(AudioOutputMode.WasapiShared, AudioOutputModes.ParseOrDefault(""));
+        Assert.Equal(AudioOutputMode.WasapiShared, AudioOutputModes.ParseOrDefault("   "));
+        Assert.Equal(AudioOutputMode.WasapiShared, AudioOutputModes.ParseOrDefault("WasapiShared"));
+        Assert.Equal(AudioOutputMode.WasapiShared, AudioOutputModes.ParseOrDefault("Asio"));
+
+        Assert.Equal(AudioOutputMode.WasapiExclusive, AudioOutputModes.Normalize(AudioOutputMode.WasapiExclusive));
+        Assert.Equal(AudioOutputMode.WasapiShared, AudioOutputModes.Normalize(AudioOutputMode.WasapiShared));
+        Assert.Equal(AudioOutputMode.WasapiShared, AudioOutputModes.Normalize((AudioOutputMode)99));
+
+        Assert.Equal(AudioOutputModes.WasapiExclusiveValue, AudioOutputMode.WasapiExclusive.ToSettingValue());
+        Assert.Equal(AudioOutputModes.WasapiSharedValue, AudioOutputMode.WasapiShared.ToSettingValue());
+        Assert.Equal(AudioOutputModes.WasapiSharedValue, ((AudioOutputMode)99).ToSettingValue());
+    }
+
+    [Fact]
+    public void SelectOutputMode_NormalizesAndRaisesChangedOnlyOnActualChange()
+    {
+        var mgr = new WasapiAudioDeviceManager(new FakeProbe());
+        Assert.Equal(AudioOutputMode.WasapiShared, mgr.OutputMode);
+
+        int events = 0;
+        mgr.SelectedDeviceChanged += () => events++;
+
+        mgr.SelectOutputMode(AudioOutputMode.WasapiShared);
+        Assert.Equal(0, events);
+
+        mgr.SelectOutputMode(AudioOutputMode.WasapiExclusive);
+        Assert.Equal(AudioOutputMode.WasapiExclusive, mgr.OutputMode);
+        Assert.Equal(1, events);
+
+        mgr.SelectOutputMode(AudioOutputMode.WasapiExclusive);
+        Assert.Equal(1, events);
+
+        mgr.SelectOutputMode((AudioOutputMode)42);
+        Assert.Equal(AudioOutputMode.WasapiShared, mgr.OutputMode);
+        Assert.Equal(2, events);
     }
 }

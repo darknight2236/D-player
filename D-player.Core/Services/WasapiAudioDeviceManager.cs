@@ -27,6 +27,7 @@ public sealed class WasapiAudioDeviceManager : IAudioDeviceManager
     private readonly Lock _gate = new();
     private string? _selectedDeviceId;
     private string? _selectedDeviceName;
+    private AudioOutputMode _outputMode = AudioOutputMode.WasapiShared;
 
     public WasapiAudioDeviceManager()
         : this(new MmDeviceEndpointProbe())
@@ -56,6 +57,17 @@ public sealed class WasapiAudioDeviceManager : IAudioDeviceManager
             lock (_gate)
             {
                 return _selectedDeviceName;
+            }
+        }
+    }
+
+    public AudioOutputMode OutputMode
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _outputMode;
             }
         }
     }
@@ -126,6 +138,22 @@ public sealed class WasapiAudioDeviceManager : IAudioDeviceManager
 
             _selectedDeviceId = nextId;
             _selectedDeviceName = nextName;
+        }
+
+        if (changed)
+        {
+            SelectedDeviceChanged?.Invoke();
+        }
+    }
+
+    public void SelectOutputMode(AudioOutputMode mode)
+    {
+        var normalized = AudioOutputModes.Normalize(mode);
+        bool changed;
+        lock (_gate)
+        {
+            changed = _outputMode != normalized;
+            _outputMode = normalized;
         }
 
         if (changed)

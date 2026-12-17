@@ -680,4 +680,209 @@ public class PlayerViewModelTests
         Assert.Equal(0.42f, vm.Volume, precision: 4);
         _ = _persistence.DidNotReceive().UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>());
     }
+
+    [Fact]
+    public void Constructor_SyncsOutputModeToDeviceManagerAndProperties()
+    {
+        var deviceManager = Substitute.For<IAudioDeviceManager>();
+        _persistence.LoadAsync().Returns(Task.FromResult(new AppSettings
+        {
+            OutputMode = "WasapiExclusive",
+        }));
+
+        var vm = new PlayerViewModel(_player, _persistence, _options, deviceManager);
+
+        Assert.Equal(AudioOutputMode.WasapiExclusive, vm.OutputMode);
+        Assert.True(vm.IsExclusiveMode);
+        Assert.True(vm.HasCustomOutputSettings);
+        deviceManager.Received(1).SelectOutputMode(AudioOutputMode.WasapiExclusive);
+        deviceManager.DidNotReceive().EnumerateDevices();
+        _ = _persistence.DidNotReceive().UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>());
+        _ = _player.DidNotReceive().SwitchOutputAsync();
+    }
+
+    [Fact]
+    public void DerivedOutputProperties_ReflectAllDeviceAndModeCombinations()
+    {
+        var deviceManager = Substitute.For<IAudioDeviceManager>();
+        _persistence.LoadAsync().Returns(Task.FromResult(new AppSettings()));
+        var vm = new PlayerViewModel(_player, _persistence, _options, deviceManager);
+
+        var track96k = new Track(
+            @"C:\Music\hi-res.flac", "Title", "Artist", "Album",
+            null, null, 96_000, null, TimeSpan.FromMinutes(3), 1);
+
+        // 1. 默认 + 共享（有 96kHz 曲目）
+        _player.TrackChanged += Raise.Event<Action<Track?>>(track96k);
+        Assert.False(vm.HasCustomOutputDevice);
+        Assert.False(vm.HasCustomOutputSettings);
+        Assert.Equal("音频输出：系统默认输出", vm.OutputDeviceToolTip);
+        Assert.Equal("96,000 Hz", vm.SampleRateText);
+
+        // 2. 默认 + 独占（有 96kHz 曲目）
+        vm.OutputMode = AudioOutputMode.WasapiExclusive;
+        Assert.False(vm.HasCustomOutputDevice);
+        Assert.True(vm.HasCustomOutputSettings);
+        Assert.Equal("音频输出：系统默认输出（WASAPI 独占）", vm.OutputDeviceToolTip);
+        Assert.Equal("96,000 Hz · 独占", vm.SampleRateText);
+
+        // 3. 指定设备 + 共享
+        vm.SelectedDeviceId = "dac-1";
+        vm.SelectedDeviceName = "USB DAC";
+        vm.OutputMode = AudioOutputMode.WasapiShared;
+        Assert.True(vm.HasCustomOutputDevice);
+        Assert.True(vm.HasCustomOutputSettings);
+        Assert.Equal("音频输出：USB DAC", vm.OutputDeviceToolTip);
+        Assert.Equal("96,000 Hz", vm.SampleRateText);
+
+        // 4. 指定设备 + 独占
+        vm.OutputMode = AudioOutputMode.WasapiExclusive;
+        Assert.True(vm.HasCustomOutputDevice);
+        Assert.True(vm.HasCustomOutputSettings);
+        Assert.Equal("音频输出：USB DAC（WASAPI 独占）", vm.OutputDeviceToolTip);
+        Assert.Equal("96,000 Hz · 独占", vm.SampleRateText);
+
+        // 5. 无曲目 + 独占
+        _player.TrackChanged += Raise.Event<Action<Track?>>((Track?)null);
+        Assert.Equal("", vm.SampleRateText);
+    }
+
+    [Fact]
+    public async Task SelectOutputModeAsync_UpdatesManagerPersistsAndSwitchesOutput_AndSkipsOrRetriesAppropriately()
+    {
+        var deviceManager = Substitute.For<IAudioDeviceManager>();
+        _persistence.LoadAsync().Returns(Task.FromResult(new AppSettings()));
+        AppSettings? written = null;
+        _persistence.UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>())
+            .Returns(call =>
+            {
+                written = call.Arg<Func<AppSettings, AppSettings>>()(written ?? new AppSettings());
+                return Task.CompletedTask;
+            });
+        _player.IsOutputUnavailable.Returns(false);
+
+        var vm = new PlayerViewModel(_player, _persistence, _options, deviceManager);
+        _persistence.ClearReceivedCalls();
+        _player.ClearReceivedCalls();
+        deviceManager.ClearReceivedCalls();
+
+        // 1. 共享 → 独占
+        await vm.SelectOutputModeAsync(AudioOutputMode.WasapiExclusive);
+        Assert.Equal(AudioOutputMode.WasapiExclusive, vm.OutputMode);
+        Assert.True(vm.IsExclusiveMode);
+        deviceManager.Received(1).SelectOutputMode(AudioOutputMode.WasapiExclusive);
+        Assert.Equal(AudioOutputModes.WasapiExclusiveValue, written?.OutputMode);
+        await _player.Received(1).SwitchOutputAsync();
+
+        // 2. 同模式且输出健康 → 跳过写盘与切流
+        _persistence.ClearReceivedCalls();
+        _player.ClearReceivedCalls();
+        await vm.SelectOutputModeAsync(AudioOutputMode.WasapiExclusive);
+        await _persistence.DidNotReceive().UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>());
+        await _player.DidNotReceive().SwitchOutputAsync();
+
+        // 3. 同模式但输出不可用 → 仍执行写盘与切流重试
+        _player.IsOutputUnavailable.Returns(true);
+        await vm.SelectOutputModeAsync(AudioOutputMode.WasapiExclusive);
+        await _persistence.Received(1).UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>());
+        await _player.Received(1).SwitchOutputAsync();
+    }
+
+    [Fact]
+    public async Task SelectOutputDeviceAndMode_RapidInterleavedCalls_OnlyLatestSwitchesOutput()
+    {
+        var deviceManager = Substitute.For<IAudioDeviceManager>();
+        _persistence.LoadAsync().Returns(Task.FromResult(new AppSettings()));
+        _player.IsOutputUnavailable.Returns(false);
+
+        var firstGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _persistence.UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>())
+            .Returns(_ => firstGate.Task, _ => secondGate.Task);
+
+        var vm = new PlayerViewModel(_player, _persistence, _options, deviceManager);
+        _persistence.ClearReceivedCalls();
+        _player.ClearReceivedCalls();
+
+        var modeTask = vm.SelectOutputModeAsync(AudioOutputMode.WasapiExclusive);
+        var deviceTask = vm.SelectOutputDeviceAsync("dac-1", "USB DAC");
+
+        firstGate.SetResult();
+        await modeTask;
+        await _player.DidNotReceive().SwitchOutputAsync();
+
+        secondGate.SetResult();
+        await deviceTask;
+        await _player.Received(1).SwitchOutputAsync();
+        Assert.Equal(AudioOutputMode.WasapiExclusive, vm.OutputMode);
+        Assert.Equal("dac-1", vm.SelectedDeviceId);
+        Assert.Equal("USB DAC", vm.SelectedDeviceName);
+    }
+
+    [Fact]
+    public async Task ApplyDialogOutputDeviceAsync_SwitchesWhenModeChangesAndSkipsWhenUnchanged()
+    {
+        var deviceManager = Substitute.For<IAudioDeviceManager>();
+        _persistence.LoadAsync().Returns(Task.FromResult(new AppSettings
+        {
+            PreferredDeviceId = "dac-1",
+            PreferredDeviceName = "USB DAC",
+            OutputMode = "WasapiShared",
+        }));
+
+        var vm = new PlayerViewModel(_player, _persistence, _options, deviceManager);
+        _persistence.ClearReceivedCalls();
+        _player.ClearReceivedCalls();
+        deviceManager.ClearReceivedCalls();
+
+        // 设备与模式均未变化 → 不切流、不写盘
+        await vm.ApplyDialogOutputDeviceAsync("dac-1", "USB DAC", AudioOutputMode.WasapiShared);
+        await _player.DidNotReceive().SwitchOutputAsync();
+        await _persistence.DidNotReceive().UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>());
+
+        // 仅模式变化（设备 ID 不变） → 更新模式与管理器并切流 1 次，不重复写盘
+        await vm.ApplyDialogOutputDeviceAsync("dac-1", "USB DAC", AudioOutputMode.WasapiExclusive);
+        Assert.Equal(AudioOutputMode.WasapiExclusive, vm.OutputMode);
+        Assert.True(vm.IsExclusiveMode);
+        deviceManager.Received(1).SelectOutputMode(AudioOutputMode.WasapiExclusive);
+        await _player.Received(1).SwitchOutputAsync();
+        await _persistence.DidNotReceive().UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>());
+    }
+
+    [Fact]
+    public async Task SelectedDeviceChanged_FromBackgroundThread_AlsoSyncsOutputMode()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var syncCtx = new QueuedSynchronizationContext();
+        var deviceManager = Substitute.For<IAudioDeviceManager>();
+        _persistence.LoadAsync().Returns(Task.FromResult(new AppSettings
+        {
+            OutputMode = "WasapiShared",
+        }));
+
+        PlayerViewModel vm;
+        var previousCtx = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(syncCtx);
+        try
+        {
+            vm = new PlayerViewModel(_player, _persistence, _options, deviceManager);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousCtx);
+        }
+
+        deviceManager.OutputMode.Returns(AudioOutputMode.WasapiExclusive);
+
+        await Task.Run(() => deviceManager.SelectedDeviceChanged += Raise.Event<Action>(), cts.Token);
+
+        Assert.Equal(AudioOutputMode.WasapiShared, vm.OutputMode);
+        Assert.False(vm.IsExclusiveMode);
+
+        await syncCtx.WaitForPendingAsync(1, cts.Token);
+        Assert.True(syncCtx.TryRunNext());
+
+        Assert.Equal(AudioOutputMode.WasapiExclusive, vm.OutputMode);
+        Assert.True(vm.IsExclusiveMode);
+    }
 }

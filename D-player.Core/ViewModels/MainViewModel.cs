@@ -213,7 +213,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
             Playlists.CurrentPlaylistId = owner.Id;
 
         track = await owner.EnsureAlbumArtAsync(track).ConfigureAwait(true);
-        await _player.LoadAsync(track).ConfigureAwait(true);
+        await _player.LoadAsync(track, attachOutput: false).ConfigureAwait(true);
 
         var position = TimeSpan.FromSeconds(settings.LastPlayedPositionSeconds);
         if (position > TimeSpan.Zero)

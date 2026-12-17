@@ -182,7 +182,7 @@ public class PlaybackResumeTests : IDisposable
         var warning = await vm.InitializeAsync();
 
         Assert.Null(warning);
-        await _player.Received(1).LoadAsync(Arg.Is<Track>(t => t.FilePath == _tempTrack));
+        await _player.Received(1).LoadAsync(Arg.Is<Track>(t => t.FilePath == _tempTrack), attachOutput: false);
         _player.Received(1).Seek(TimeSpan.FromSeconds(42));
         _player.DidNotReceive().Play();
     }
@@ -197,7 +197,7 @@ public class PlaybackResumeTests : IDisposable
         var warning = await vm.InitializeAsync();
 
         Assert.Null(warning);
-        await _player.Received(1).LoadAsync(Arg.Any<Track>());
+        await _player.Received(1).LoadAsync(Arg.Any<Track>(), attachOutput: false);
         _player.DidNotReceive().Seek(Arg.Any<TimeSpan>());
     }
 
@@ -213,7 +213,7 @@ public class PlaybackResumeTests : IDisposable
 
         Assert.NotNull(warning);
         Assert.Contains(gone, warning);
-        await _player.DidNotReceive().LoadAsync(Arg.Any<Track>());
+        await _player.DidNotReceive().LoadAsync(Arg.Any<Track>(), Arg.Any<bool>());
     }
 
     [Fact]
@@ -227,7 +227,7 @@ public class PlaybackResumeTests : IDisposable
 
         Assert.NotNull(warning);
         Assert.Contains(_tempTrack2, warning);
-        await _player.DidNotReceive().LoadAsync(Arg.Any<Track>());
+        await _player.DidNotReceive().LoadAsync(Arg.Any<Track>(), Arg.Any<bool>());
     }
 
     /// <summary>
@@ -257,7 +257,7 @@ public class PlaybackResumeTests : IDisposable
         Assert.Equal("p2", vm.Playlists.CurrentPlaylistId);
         Assert.False(vm.Playlists.Playlists[0].IsActivePlaylist);
         Assert.True(vm.Playlists.Playlists[1].IsActivePlaylist);
-        await _player.Received(1).LoadAsync(Arg.Is<Track>(t => t.FilePath == _tempTrack));
+        await _player.Received(1).LoadAsync(Arg.Is<Track>(t => t.FilePath == _tempTrack), attachOutput: false);
     }
 
     [Fact]
@@ -269,7 +269,7 @@ public class PlaybackResumeTests : IDisposable
         var warning = await vm.InitializeAsync();
 
         Assert.Null(warning);
-        await _player.DidNotReceive().LoadAsync(Arg.Any<Track>());
+        await _player.DidNotReceive().LoadAsync(Arg.Any<Track>(), Arg.Any<bool>());
     }
 
     [Fact]
@@ -343,8 +343,9 @@ public class PlaybackResumeTests : IDisposable
             Assert.Equal(libraryPlayback.Id, vm.Playlists.CurrentPlaylistId);
             // 关键断言：恢复的是被缓存回填过的库队列曲目（Title = "Cached"），
             // 而不是占位曲目/可见歌单里的同名文件。删掉回填或把它挪到恢复之后，这里会变红。
-            await _player.Received(1).LoadAsync(Arg.Is<Track>(
-                t => t.FilePath == _tempTrack && t.Title == cachedTitle));
+            await _player.Received(1).LoadAsync(
+                Arg.Is<Track>(t => t.FilePath == _tempTrack && t.Title == cachedTitle),
+                attachOutput: false);
             _player.Received(1).Seek(TimeSpan.FromSeconds(42));
         }
         finally
@@ -380,8 +381,9 @@ public class PlaybackResumeTests : IDisposable
 
         Assert.Null(warning);
         await _metadataReader.Received(1).ReadAsync(_tempTrack);
-        await _player.Received(1).LoadAsync(Arg.Is<Track>(
-            t => t.FilePath == _tempTrack && t.AlbumArt != null && t.AlbumArt.Length == art.Length));
+        await _player.Received(1).LoadAsync(
+            Arg.Is<Track>(t => t.FilePath == _tempTrack && t.AlbumArt != null && t.AlbumArt.Length == art.Length),
+            attachOutput: false);
     }
 
     [Fact]
@@ -582,7 +584,7 @@ public class PlaybackResumeTests : IDisposable
             var warning = await vm.InitializeAsync();
 
             Assert.Null(warning);
-            await _player.Received(1).LoadAsync(Arg.Is<Track>(t => t.FilePath == _tempTrack));
+            await _player.Received(1).LoadAsync(Arg.Is<Track>(t => t.FilePath == _tempTrack), attachOutput: false);
             _player.Received(1).Seek(TimeSpan.FromSeconds(42));
         }
         finally

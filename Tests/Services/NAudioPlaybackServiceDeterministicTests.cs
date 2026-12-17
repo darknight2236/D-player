@@ -762,4 +762,139 @@ public sealed class NAudioPlaybackServiceDeterministicTests
         Assert.Equal(PlayState.Playing, service.State);
         Assert.False(service.IsOutputUnavailable);
     }
+
+    [Fact]
+    public async Task LoadAsync_WithAttachOutputFalse_StagesHeadlessWithoutTouchingOutputFactory_AndAttachesOnPlay()
+    {
+        using var ct = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var firstSource = new FakeAudioSource(TimeSpan.FromSeconds(10));
+        var secondSource = new FakeAudioSource(TimeSpan.FromSeconds(10));
+        var sources = new Queue<FakeAudioSource>(new[] { firstSource, secondSource });
+        int factoryCreateCalls = 0;
+        var attachedOutput = new FakeWavePlayer();
+        using var sync = new QueuedSynchronizationContext();
+        using var service = new NAudioPlaybackService(
+            new FakeAudioSourceFactory(_ => sources.Dequeue()),
+            new FakeAudioOutputFactory(() =>
+            {
+                Interlocked.Increment(ref factoryCreateCalls);
+                return attachedOutput;
+            }),
+            sync);
+
+        await service.LoadAsync(TrackFor("a.wav"), attachOutput: false).WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        DrainQueued(sync);
+
+        Assert.Equal(0, Volatile.Read(ref factoryCreateCalls));
+        Assert.True(service.IsOutputUnavailable);
+        Assert.Equal(firstSource.TotalTime, service.Duration);
+
+        service.Seek(TimeSpan.FromSeconds(1.5));
+        DrainQueued(sync);
+        Assert.Equal(TimeSpan.FromSeconds(1.5), service.Position);
+
+        service.Play();
+        await service.PendingAttachTask.WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        DrainQueued(sync);
+
+        Assert.Equal(1, Volatile.Read(ref factoryCreateCalls));
+        Assert.Contains("Play", attachedOutput.Log);
+        Assert.Equal(TimeSpan.FromSeconds(1.5), secondSource.CurrentTime);
+        Assert.Equal(PlayState.Playing, service.State);
+        Assert.False(service.IsOutputUnavailable);
+    }
+
+    [Fact]
+    public async Task Pause_ThenPlay_ReusesExistingOutputWithoutDisposing()
+    {
+        using var ct = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        int factoryCreateCalls = 0;
+        var output = new FakeWavePlayer();
+        using var sync = new QueuedSynchronizationContext();
+        using var service = new NAudioPlaybackService(
+            new FakeAudioSourceFactory(_ => new FakeAudioSource(TimeSpan.FromSeconds(10))),
+            new FakeAudioOutputFactory(() =>
+            {
+                Interlocked.Increment(ref factoryCreateCalls);
+                return output;
+            }),
+            sync);
+
+        await service.LoadAsync(TrackFor("a.wav")).WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        DrainQueued(sync);
+
+        service.Play();
+        service.Pause();
+        Assert.Equal(PlayState.Paused, service.State);
+        Assert.DoesNotContain("Dispose", output.Log);
+
+        service.Play();
+        Assert.Equal(PlayState.Playing, service.State);
+        Assert.Equal(1, Volatile.Read(ref factoryCreateCalls));
+        Assert.DoesNotContain("Dispose", output.Log);
+        Assert.Equal(2, output.Log.Count(entry => entry == "Play"));
+    }
+
+    [Fact]
+    public async Task LoadAsync_NextTrack_DisposesOldOutputBeforeCreatingNewOutput()
+    {
+        using var ct = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var timeline = new List<string>();
+        int createIndex = 0;
+        var firstOutput = new FakeWavePlayer { OnDispose = () => timeline.Add("OldOutput.Dispose") };
+        var secondOutput = new FakeWavePlayer();
+        using var sync = new QueuedSynchronizationContext();
+        using var service = new NAudioPlaybackService(
+            new FakeAudioSourceFactory(_ => new FakeAudioSource(TimeSpan.FromSeconds(10))),
+            new FakeAudioOutputFactory(() =>
+            {
+                int n = Interlocked.Increment(ref createIndex);
+                timeline.Add($"Factory.CreateOutput#{n}");
+                return n == 1 ? firstOutput : secondOutput;
+            }),
+            sync);
+
+        await service.LoadAsync(TrackFor("a.wav")).WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        await service.LoadAsync(TrackFor("b.wav")).WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        DrainQueued(sync);
+
+        int disposeIdx = timeline.IndexOf("OldOutput.Dispose");
+        int create2Idx = timeline.IndexOf("Factory.CreateOutput#2");
+        Assert.True(disposeIdx >= 0, "Expected old output to be disposed.");
+        Assert.True(create2Idx >= 0, "Expected second output to be created.");
+        Assert.True(disposeIdx < create2Idx, $"Expected OldOutput.Dispose before Factory.CreateOutput#2, got [{string.Join(", ", timeline)}].");
+    }
+
+    [Fact]
+    public async Task LoadAsync_AndPlay_WhenOutputInitThrowsNotSupportedException_StagesHeadlessAndRaisesOutputDeviceError()
+    {
+        using var ct = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var sync = new QueuedSynchronizationContext();
+        using var service = new NAudioPlaybackService(
+            new FakeAudioSourceFactory(_ => new FakeAudioSource(TimeSpan.FromSeconds(10))),
+            new FakeAudioOutputFactory(() => new FakeWavePlayer
+            {
+                InitException = new NotSupportedException("rate unsupported"),
+            }),
+            sync);
+
+        var playbackErrors = new List<string>();
+        var deviceErrors = new List<string>();
+        service.PlaybackError += message => playbackErrors.Add(message);
+        service.OutputDeviceError += message => deviceErrors.Add(message);
+
+        await service.LoadAsync(TrackFor("hi-res.flac")).WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        DrainQueued(sync);
+
+        Assert.Empty(playbackErrors);
+        Assert.True(service.IsOutputUnavailable);
+
+        service.Play();
+        await service.PendingAttachTask.WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        DrainQueued(sync);
+
+        Assert.NotEqual(PlayState.Playing, service.State);
+        Assert.Single(deviceErrors);
+        Assert.Empty(playbackErrors);
+    }
 }

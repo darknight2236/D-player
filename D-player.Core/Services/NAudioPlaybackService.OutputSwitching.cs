@@ -55,7 +55,13 @@ public sealed partial class NAudioPlaybackService
                 old.Dispose();
                 try
                 {
-                    newChain = BuildChain(track, resumePos, allowHeadlessOnOutputUnavailable: true, config, out outputUnavailable);
+                    newChain = BuildChain(
+                        track,
+                        resumePos,
+                        attachOutput: true,
+                        allowHeadlessOnOutputUnavailable: true,
+                        config,
+                        out outputUnavailable);
                 }
                 catch (Exception ex)
                 {
@@ -267,6 +273,7 @@ public sealed partial class NAudioPlaybackService
     private PlaybackChain BuildChain(
         Track track,
         TimeSpan? initialPosition,
+        bool attachOutput,
         bool allowHeadlessOnOutputUnavailable,
         ChainBuildConfig config,
         out AudioOutputUnavailableException? outputUnavailable)
@@ -281,16 +288,19 @@ public sealed partial class NAudioPlaybackService
         {
             (source, var equalizer, aggregator, var volumeProvider) = OpenSourceAndPipeline(track, initialPosition, config);
 
-            try
+            if (attachOutput)
             {
-                output = _outputFactory.CreateOutput();
-                output.Init(volumeProvider);
-            }
-            catch (Exception ex) when (allowHeadlessOnOutputUnavailable && IsOutputSetupException(ex))
-            {
-                try { output?.Dispose(); } catch { }
-                output = null;
-                outputUnavailable = ToOutputUnavailableException(ex);
+                try
+                {
+                    output = _outputFactory.CreateOutput();
+                    output.Init(volumeProvider);
+                }
+                catch (Exception ex) when (allowHeadlessOnOutputUnavailable && IsOutputSetupException(ex))
+                {
+                    try { output?.Dispose(); } catch { }
+                    output = null;
+                    outputUnavailable = ToOutputUnavailableException(ex);
+                }
             }
 
             chain = FinalizeChain(track, source, equalizer, aggregator, volumeProvider, output);
@@ -482,7 +492,11 @@ public sealed partial class NAudioPlaybackService
     }
 
     private static bool IsOutputSetupException(Exception ex) =>
-        ex is AudioOutputUnavailableException or COMException or InvalidOperationException;
+        ex is AudioOutputUnavailableException
+            or COMException
+            or InvalidOperationException
+            or NotSupportedException
+            or ArgumentException;
 
     private static AudioOutputUnavailableException ToOutputUnavailableException(Exception ex) =>
         ex as AudioOutputUnavailableException

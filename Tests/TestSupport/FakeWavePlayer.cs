@@ -26,6 +26,8 @@ internal sealed class FakeWavePlayer : IWavePlayer
     public List<string> Log { get; } = new();
     public bool RaiseStoppedSynchronouslyOnStop { get; set; }
     public Exception? StopException { get; set; }
+    public Exception? InitException { get; set; }
+    public Action? OnDispose { get; set; }
 
     public event EventHandler<StoppedEventArgs>? PlaybackStopped
     {
@@ -48,6 +50,10 @@ internal sealed class FakeWavePlayer : IWavePlayer
         Log.Add("Init");
         _initEntered?.Set();
         _initGate?.Wait();
+        if (InitException is not null)
+        {
+            throw InitException;
+        }
     }
 
     public void Play()
@@ -80,7 +86,11 @@ internal sealed class FakeWavePlayer : IWavePlayer
     public void RaiseStoppedToLastKnownHandler(Exception? exception = null)
         => _lastKnownPlaybackStopped?.Invoke(this, new StoppedEventArgs(exception!));
 
-    public void Dispose() => Log.Add("Dispose");
+    public void Dispose()
+    {
+        Log.Add("Dispose");
+        OnDispose?.Invoke();
+    }
 }
 
 internal sealed class FakeAudioOutputFactory : IAudioOutputFactory

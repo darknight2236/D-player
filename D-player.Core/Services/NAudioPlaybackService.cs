@@ -193,7 +193,7 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
     /// 最后回到闸门安装新链（期间若发生 Unload/Dispose 则丢弃新链）。
     /// 装载重活不持 <see cref="_chainGate"/>，因此装载期间的传输命令立即 no-op 而非阻塞。
     /// </summary>
-    public async Task LoadAsync(Track track)
+    public async Task LoadAsync(Track track, bool attachOutput = true)
     {
         ArgumentNullException.ThrowIfNull(track);
         if (_disposed) throw new ObjectDisposedException(nameof(NAudioPlaybackService));
@@ -225,7 +225,13 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
                 chain = await Task.Run(() =>
                 {
                     old?.Dispose();
-                    return BuildChain(track, null, allowHeadlessOnOutputUnavailable: true, config, out _);
+                    return BuildChain(
+                        track,
+                        null,
+                        attachOutput: attachOutput,
+                        allowHeadlessOnOutputUnavailable: true,
+                        config,
+                        out _);
                 }).ConfigureAwait(false);
             }
             catch (Exception ex)

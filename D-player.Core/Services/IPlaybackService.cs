@@ -24,8 +24,11 @@ public interface IPlaybackService : IDisposable
 
     // —— 控制指令 ——
 
-    /// <summary>异步加载并准备一首曲目（解码器、输出设备初始化都在此完成）。</summary>
-    Task LoadAsync(Track track);
+    /// <summary>
+    /// 异步加载并准备一首曲目（<paramref name="attachOutput"/> 为 false 时仅打开解码源并建立无输出待命链，
+    /// 不触碰音频硬件，待首次 <see cref="Play"/> 或 <see cref="SwitchOutputAsync"/> 时挂载输出）。
+    /// </summary>
+    Task LoadAsync(Track track, bool attachOutput = true);
 
     /// <summary>用当前输出工厂重建当前曲目的音频输出链，保留播放位置、播放/暂停态、音量、EQ 与频谱设置。</summary>
     Task SwitchOutputAsync();

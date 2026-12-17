@@ -24,6 +24,20 @@ namespace DPlayer.Views.Controls;
 /// </summary>
 public partial class PlaylistView : UserControl
 {
+    private enum ToolbarLayoutMode
+    {
+        Unknown,
+        Expanded,
+        CompactSingleRow,
+        CompactWrapped
+    }
+
+    private const double MinExpandedToolbarThreshold = 456.0;
+    private const double CompactButtonSize = 28.0;
+    private const double ExpandedIconSize = 12.0;
+    private const double CompactIconSize = 14.0;
+    private const double CompactSingleRowThreshold = 156.0; // 5 * 28 + 4 * 4
+
     private PlaylistViewModel? _vm;
 
     /// <summary>内部拖拽自定义 DataObject 格式名（用于区分外部 FileDrop）。</summary>
@@ -38,6 +52,12 @@ public partial class PlaylistView : UserControl
     /// <summary>当前 ListBox AdornerLayer 上的插入线 Adorner；同一时刻最多 1 个。</summary>
     private DropInsertionAdorner? _currentAdorner;
 
+    /// <summary>首次可见完整态测算出的单行展开阈值（缓存后不再受收缩态影响）。</summary>
+    private double _expandedActionsRequiredWidth;
+
+    private ToolbarLayoutMode _toolbarLayoutMode;
+    private bool _queueGeneratorHooked;
+
     public PlaylistView()
     {
         InitializeComponent();
@@ -45,11 +65,18 @@ public partial class PlaylistView : UserControl
         // ListBox 虚拟化下, 滚动会重建 container; 当生成器完成一批新容器时重画 ▶
         Loaded += (_, _) =>
         {
-            QueueList.ItemContainerGenerator.StatusChanged += (_, _) =>
+            if (!_queueGeneratorHooked)
             {
-                if (QueueList.ItemContainerGenerator.Status == System.Windows.Controls.Primitives.GeneratorStatus.ContainersGenerated)
-                    RefreshCurrentIndicator();
-            };
+                _queueGeneratorHooked = true;
+                QueueList.ItemContainerGenerator.StatusChanged += (_, _) =>
+                {
+                    if (QueueList.ItemContainerGenerator.Status == System.Windows.Controls.Primitives.GeneratorStatus.ContainersGenerated)
+                        RefreshCurrentIndicator();
+                };
+            }
+
+            if (ToolbarActionsPanel.ActualWidth > 0)
+                ApplyToolbarResponsiveLayout(ToolbarActionsPanel.ActualWidth);
         };
     }
 
@@ -70,6 +97,7 @@ public partial class PlaylistView : UserControl
             _vm.Queue.CollectionChanged += OnQueueChanged;
             // 初次绑定时刷新一次
             RefreshCurrentIndicator();
+            ScheduleToolbarResponsiveRefresh();
         }
     }
 
@@ -78,6 +106,91 @@ public partial class PlaylistView : UserControl
         if (e.PropertyName == nameof(PlaylistViewModel.CurrentIndex) ||
             e.PropertyName == nameof(PlaylistViewModel.IsActivePlaylist))
             RefreshCurrentIndicator();
+        else if (e.PropertyName == nameof(PlaylistViewModel.HasSourceFolder))
+            ScheduleToolbarResponsiveRefresh();
+    }
+
+    private void ToolbarActionsPanel_SizeChanged(object sender, SizeChangedEventArgs e)
+        => ApplyToolbarResponsiveLayout(e.NewSize.Width);
+
+    private void ScheduleToolbarResponsiveRefresh()
+        => Dispatcher.BeginInvoke(
+            new System.Action(() => ApplyToolbarResponsiveLayout(ToolbarActionsPanel.ActualWidth)),
+            System.Windows.Threading.DispatcherPriority.Loaded);
+
+    private (Button Button, Path Icon, TextBlock Label)[] GetToolbarItems() =>
+    [
+        (AddTrackButton, AddTrackIcon, AddTrackText),
+        (ImportFolderButton, ImportFolderIcon, ImportFolderText),
+        (ImportListButton, ImportListIcon, ImportListText),
+        (ExportListButton, ExportListIcon, ExportListText),
+        (ClearQueueButton, ClearQueueIcon, ClearQueueText)
+    ];
+
+    private void EnsureExpandedThresholdMeasured()
+    {
+        if (_expandedActionsRequiredWidth > 0) return;
+
+        // 初次可用宽度 > 0 进入时 5 枚按钮仍处于 XAML 默认完整态（含右侧间距）；
+        // 缓存此恒定阈值后，后续收缩态不再反向影响判定，避免临界点展开/收起抖动。
+        double totalWidth = 0;
+        var infiniteSize = new Size(double.PositiveInfinity, double.PositiveInfinity);
+        foreach (var (button, _, _) in GetToolbarItems())
+        {
+            button.ApplyTemplate();
+            button.Measure(infiniteSize);
+            totalWidth += button.DesiredSize.Width;
+        }
+
+        _expandedActionsRequiredWidth = System.Math.Max(
+            MinExpandedToolbarThreshold,
+            System.Math.Ceiling(totalWidth) + 2.0);
+    }
+
+    private void ApplyToolbarResponsiveLayout(double availableWidth)
+    {
+        if (availableWidth <= 0) return;
+
+        EnsureExpandedThresholdMeasured();
+
+        var targetMode = availableWidth >= _expandedActionsRequiredWidth
+            ? ToolbarLayoutMode.Expanded
+            : availableWidth >= CompactSingleRowThreshold
+                ? ToolbarLayoutMode.CompactSingleRow
+                : ToolbarLayoutMode.CompactWrapped;
+
+        if (targetMode == _toolbarLayoutMode) return;
+        _toolbarLayoutMode = targetMode;
+
+        ToolbarActionsPanel.Margin = targetMode == ToolbarLayoutMode.CompactWrapped
+            ? new Thickness(0, 0, 0, -4)
+            : new Thickness(0);
+
+        bool expanded = targetMode == ToolbarLayoutMode.Expanded;
+        double buttonWidth = expanded ? double.NaN : CompactButtonSize;
+        var padding = expanded ? new Thickness(12, 0, 12, 0) : new Thickness(0);
+        double iconSize = expanded ? ExpandedIconSize : CompactIconSize;
+        var labelVisibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+
+        var items = GetToolbarItems();
+        for (int i = 0; i < items.Length; i++)
+        {
+            var (button, icon, label) = items[i];
+            bool isLast = i == items.Length - 1;
+
+            button.Width = buttonWidth;
+            button.Padding = padding;
+            button.Margin = targetMode switch
+            {
+                ToolbarLayoutMode.Expanded => isLast ? new Thickness(0) : new Thickness(0, 0, 8, 0),
+                ToolbarLayoutMode.CompactSingleRow => isLast ? new Thickness(0) : new Thickness(0, 0, 4, 0),
+                _ => new Thickness(0, 0, 4, 4)
+            };
+
+            icon.Width = iconSize;
+            icon.Height = iconSize;
+            label.Visibility = labelVisibility;
+        }
     }
 
     /// <summary>

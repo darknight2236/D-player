@@ -28,45 +28,94 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- Row 0: 工具栏 -->
-        <Grid Grid.Row="0" Margin="0,0,0,8">
-            <!-- 左侧：添加 / 清空 -->
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
-                <Button Command="{Binding AddToQueueCommand}" Padding="12,4">
+        <!-- Row 0: 工具栏（双列防撞 + 宽窗完整文字 / 窄窗 28×28 纯图标 / 极窄自动折行） -->
+        <Grid x:Name="ToolbarGrid" Grid.Row="0" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- 左侧：添加 / 导入 / 导出 / 清空 -->
+            <WrapPanel x:Name="ToolbarActionsPanel"
+                       Grid.Column="0"
+                       Orientation="Horizontal"
+                       VerticalAlignment="Center"
+                       SizeChanged="ToolbarActionsPanel_SizeChanged">
+                <Button x:Name="AddTrackButton"
+                        Height="28"
+                        Padding="12,0"
+                        Margin="0,0,8,0"
+                        ToolTip="添加音频文件"
+                        AutomationProperties.Name="添加音频文件"
+                        Command="{Binding AddToQueueCommand}">
                     <StackPanel Orientation="Horizontal">
-                        <Path Style="{StaticResource IconPath}" Width="12" Height="12"
+                        <Path x:Name="AddTrackIcon"
+                              Style="{StaticResource IconPath}" Width="12" Height="12"
                               Data="{StaticResource Icon.Plus}"
                               Stroke="{StaticResource ForegroundPrimary}"/>
-                        <TextBlock Text="添加" FontSize="12" Margin="4,0,0,0"/>
+                        <TextBlock x:Name="AddTrackText"
+                                   Text="添加" FontSize="12" Margin="4,0,0,0"
+                                   VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
-                <Button Padding="12,4" Margin="8,0,0,0"
+                <Button x:Name="ImportFolderButton"
+                        Height="28"
+                        Padding="12,0"
+                        Margin="0,0,8,0"
+                        ToolTip="导入文件夹"
+                        AutomationProperties.Name="导入文件夹"
                         Command="{Binding ImportFolderToCurrentCommand}">
                     <StackPanel Orientation="Horizontal">
-                        <Path Style="{StaticResource IconPath}" Width="12" Height="12"
-                              Data="{StaticResource Icon.Folder}" Stroke="{StaticResource ForegroundPrimary}"/>
-                        <TextBlock Text="导入文件夹" FontSize="12" Margin="4,0,0,0"/>
+                        <Path x:Name="ImportFolderIcon"
+                              Style="{StaticResource IconPath}" Width="12" Height="12"
+                              Data="{StaticResource Icon.Folder}"
+                              Stroke="{StaticResource ForegroundPrimary}"/>
+                        <TextBlock x:Name="ImportFolderText"
+                                   Text="导入文件夹" FontSize="12" Margin="4,0,0,0"
+                                   VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
-                <Button Padding="12,4" Margin="8,0,0,0" Click="ImportListButton_Click"
-                        ToolTip="导入 M3U / M3U8 / PLS，追加到当前歌单">
+                <Button x:Name="ImportListButton"
+                        Height="28"
+                        Padding="12,0"
+                        Margin="0,0,8,0"
+                        Click="ImportListButton_Click"
+                        ToolTip="导入 M3U / M3U8 / PLS，追加到当前歌单"
+                        AutomationProperties.Name="导入 M3U / M3U8 / PLS，追加到当前歌单">
                     <StackPanel Orientation="Horizontal">
-                        <Path Style="{StaticResource IconPath}" Width="12" Height="12"
+                        <Path x:Name="ImportListIcon"
+                              Style="{StaticResource IconPath}" Width="12" Height="12"
                               Data="{StaticResource Icon.Import}"
                               Stroke="{StaticResource ForegroundPrimary}"/>
-                        <TextBlock Text="导入列表" FontSize="12" Margin="4,0,0,0"/>
+                        <TextBlock x:Name="ImportListText"
+                                   Text="导入列表" FontSize="12" Margin="4,0,0,0"
+                                   VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
-                <Button Padding="12,4" Margin="8,0,0,0" Click="ExportListButton_Click"
-                        ToolTip="把当前歌单导出为 .m3u8">
+                <Button x:Name="ExportListButton"
+                        Height="28"
+                        Padding="12,0"
+                        Margin="0,0,8,0"
+                        Click="ExportListButton_Click"
+                        ToolTip="把当前歌单导出为 .m3u8"
+                        AutomationProperties.Name="把当前歌单导出为 .m3u8">
                     <StackPanel Orientation="Horizontal">
-                        <Path Style="{StaticResource IconPath}" Width="12" Height="12"
+                        <Path x:Name="ExportListIcon"
+                              Style="{StaticResource IconPath}" Width="12" Height="12"
                               Data="{StaticResource Icon.Export}"
                               Stroke="{StaticResource ForegroundPrimary}"/>
-                        <TextBlock Text="导出列表" FontSize="12" Margin="4,0,0,0"/>
+                        <TextBlock x:Name="ExportListText"
+                                   Text="导出列表" FontSize="12" Margin="4,0,0,0"
+                                   VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
-                <Button Click="ClearButton_Click" Padding="12,4" Margin="8,0,0,0">
+                <Button x:Name="ClearQueueButton"
+                        Height="28"
+                        Padding="12,0"
+                        Margin="0"
+                        Click="ClearButton_Click"
+                        ToolTip="清空当前歌单"
+                        AutomationProperties.Name="清空当前歌单">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                             <Style.Triggers>
@@ -77,19 +126,27 @@
                         </Style>
                     </Button.Style>
                     <StackPanel Orientation="Horizontal">
-                        <Path Style="{StaticResource IconPath}" Width="12" Height="12"
+                        <Path x:Name="ClearQueueIcon"
+                              Style="{StaticResource IconPath}" Width="12" Height="12"
                               Data="{StaticResource Icon.Clear}"
                               Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                        <TextBlock Text="清空" FontSize="12" Margin="4,0,0,0"/>
+                        <TextBlock x:Name="ClearQueueText"
+                                   Text="清空" FontSize="12" Margin="4,0,0,0"
+                                   VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
-            </StackPanel>
+            </WrapPanel>
 
-            <!-- 右侧：刷新按钮（仅文件夹绑定歌单可见） -->
-            <Button Width="32" Height="32"
-                    Padding="0" HorizontalAlignment="Right"
+            <!-- 右侧：刷新按钮（仅文件夹绑定歌单可见，独立列避免与左侧操作覆盖） -->
+            <Button x:Name="RefreshFolderButton"
+                    Grid.Column="1"
+                    Width="28" Height="28"
+                    Padding="0"
+                    Margin="6,0,0,0"
+                    VerticalAlignment="Top"
                     Background="Transparent" BorderThickness="0"
                     ToolTip="刷新文件夹"
+                    AutomationProperties.Name="刷新文件夹"
                     Visibility="{Binding HasSourceFolder, Converter={StaticResource BoolToVisibility}}"
                     Command="{Binding DataContext.Playlists.RefreshPlaylistCommand,
                              RelativeSource={RelativeSource AncestorType=Window}}"

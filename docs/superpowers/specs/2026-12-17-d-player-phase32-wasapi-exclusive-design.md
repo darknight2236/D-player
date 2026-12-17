@@ -1,7 +1,7 @@
 # Phase 32 设计：WASAPI Exclusive 独占音频输出模式（Core + WPF）
 
 - 日期：2026-12-17
-- 状态：待审阅（Draft，已完成 Builder Check 审阅与 `NAudio 3.3.0` IL / 本机硬件只读探针修订）
+- 状态：已验收（2026-12-17，实现与实机 GUI 验收完成，详见 [PHASE32-ACCEPTANCE.md](../../PHASE32-ACCEPTANCE.md)）
 - 代码基线：`master` / `42d49b0`（Phase 31 / 31.1 / 31.2 已验收；默认门禁 `409` + 真实音频 `5` = `414` 条测试；WinUI 3 壳继续冻结）。
 - 前置：[Phase 30 设计](2026-11-13-d-player-phase30-audio-realtime-design.md) · [Phase 31 设计](2026-12-14-d-player-phase31-audio-device-switching-design.md) · [Phase 31 验收](../../PHASE31-ACCEPTANCE.md) · [耦合分析](../../COUPLING.md)。
 

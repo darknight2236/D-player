@@ -2,15 +2,15 @@
 
 > 一个轻量级、本地优先的 Windows 音乐播放器（.NET 11 + NAudio，WPF / WinUI 两套壳；共享层 `D-player.Core` 是 WPF-free 的）。
 >
-> 文档日期：2026-12-17 · 分支：`master` · 当前阶段：**Phase 31 音频输出设备切换 + Phase 31.1 窄窗悬浮音量条 + Phase 31.2 曲目列表顶部工具栏窄窗自适应（Core + WPF，实现与验收完成——core + 实机 GUI，2026-12-15 / 12-16 / 12-17，三份用户数据已按字节还原）**。落实 `WasapiAudioDeviceManager` 与 `WasapiAudioOutputFactory`（`M6` 未消费服务清零为 `none`），支持底栏一键菜单与设置下拉同步、播放/暂停热切不断流、指定设备离线严防回退外放、三档窄窗防重叠、窄窗（`< 685px`）悬停喇叭弹出竖向音量胶囊与滚轮步进调音，以及 `PlaylistView` 顶部工具栏双列防撞与宽窄双态切换。**2026-11-02 路线决策：WinUI 壳开发搁置（Phase 23 是最后一个 WinUI 功能阶段），后续回归 Core + WPF；Avalonia 重构仅保留为未来可能（未排期）。** 测试 **414 = 409 默认 + 5 真实音频**（Phase 31 新增 38 条、Phase 31.1 新增 8 条默认测试）。WinUI 只由 `verify-gates.ps1 -Full` 门禁 3 编译，行为仍需真机验收。最近验收见 [Phase 31（含 31.1 / 31.2）](./PHASE31-ACCEPTANCE.md)；上一阶段见 [Phase 30](./PHASE30-ACCEPTANCE.md)；历史验收见 [Phase 29](./PHASE29-ACCEPTANCE.md) / [Phase 28](./PHASE28-ACCEPTANCE.md) / [Phase 27](./PHASE27-ACCEPTANCE.md) / [Phase 26](./PHASE26-ACCEPTANCE.md) / [Phase 25](./PHASE25-ACCEPTANCE.md) / [24](./PHASE24-ACCEPTANCE.md) / [23](./PHASE23-ACCEPTANCE.md) / [22](./PHASE22-ACCEPTANCE.md) / [21](./PHASE21-ACCEPTANCE.md) / [20 对比](./PHASE20-COMPARISON.md)；历史结论不回改。**项目名：D-player（原 UmaPlayer；C# 命名空间 DPlayer）**
+> 文档日期：2026-12-17 · 分支：`master` · 当前阶段：**Phase 32 WASAPI Exclusive 独占音频输出模式（Core + WPF，实现与验收完成——core + 实机 GUI，2026-12-17，三份用户数据已按字节还原）**。落地 `AudioOutputMode`、`ExclusiveWaveFormatNegotiator`（5 档高位深零分配协商，补齐 `32-bit Int` / `24-in-32`）、`ExclusiveSilenceGateWaveProvider` 软件静音门控暂停、`WasapiManagedWavePlayer` 四象限独占与 MMCSS `"Pro Audio"` 三档同步周期回退、`LoadAsync(attachOutput: false)` 启动断点无输出待命、`PlayerViewModel.Output.cs` 拆分，以及 WPF 底栏输出模式单选区与 `SettingsDialog` 双行同步。**2026-11-02 路线决策：WinUI 壳开发搁置（Phase 23 是最后一个 WinUI 功能阶段），后续回归 Core + WPF；Avalonia 重构仅保留为未来可能（未排期）。** 测试 **438 = 433 默认 + 5 真实音频**（Phase 32 新增 24 条默认测试）。WinUI 只由 `verify-gates.ps1 -Full` 门禁 3 编译，行为仍需真机验收。最近验收见 [Phase 32](./PHASE32-ACCEPTANCE.md)；上一阶段见 [Phase 31（含 31.1 / 31.2）](./PHASE31-ACCEPTANCE.md)；历史验收见 [Phase 30](./PHASE30-ACCEPTANCE.md) / [Phase 29](./PHASE29-ACCEPTANCE.md) / [Phase 28](./PHASE28-ACCEPTANCE.md) / [Phase 27](./PHASE27-ACCEPTANCE.md) / [Phase 26](./PHASE26-ACCEPTANCE.md) / [Phase 25](./PHASE25-ACCEPTANCE.md) / [24](./PHASE24-ACCEPTANCE.md) / [23](./PHASE23-ACCEPTANCE.md) / [22](./PHASE22-ACCEPTANCE.md) / [21](./PHASE21-ACCEPTANCE.md) / [20 对比](./PHASE20-COMPARISON.md)；历史结论不回改。**项目名：D-player（原 UmaPlayer；C# 命名空间 DPlayer）**
 
 ---
 
 ## 1. 项目简介
 
-**当前范围**：Phase 31 已交付音频输出设备切换（`WasapiAudioDeviceManager` 按需枚举、`WasapiAudioOutputFactory` 默认流路由与指定设备严防误外放、`NAudioPlaybackService` 无输出待命/按需补挂/`SwitchOutputAsync` 热切、WPF `PlayerBar` 一键菜单/三档窄窗防重叠 + `SettingsDialog` 下拉同步与离线保留；Phase 31.1 补充窄窗 `< 685px` 悬停喇叭浮出竖向音量胶囊及滚轮 `±5%` 步进微调；Phase 31.2 补充 `PlaylistView` 顶部工具栏双列防撞与宽窗展开/窄窗 `28×28` 纯图标/极限折行兜底；验收完成 2026-12-15 / 12-16 / 12-17，含实机 GUI 走查与 SHA-256 数据还原）；Phase 30 已交付音频实时路径性能重写（频谱 FFT 离音频线程 + 重叠帧用真实时域样本、EQ 无锁配置下发 + 单位增益频段跳过、`PlaybackChain` 装载/回调重构、`PeriodicTimer` 位置轮询；`tools/AudioBench` 可复现基线；core + GUI 验收完成 2026-11-13，含 Task 13b GUI 走查、数据已按字节还原）；Phase 29 已交付非音频路径现代化（RootGates 回收、壳侧树查找 helper 合并、JsonFileStore/JSON 源生成、union/closed 模型、OneShotCleanup 与生命周期释放；验收完成 2026-11-12）；Phase 28 已交付升级到 .NET 11（四工程 TFM 抬 net11.0、`CommunityToolkit.Mvvm` 钉 8.4.2；零行为变更意图）；Phase 27 已交付多碟专辑归并（Disc N / CD N 等碟子文件夹上提一层作专辑边界，曲目按碟序 + 曲号排序）；Phase 26 已交付 Core + WPF 主壳的库 → 歌单互通（库内右键把单曲 / 专辑加入普通歌单，或新建歌单并加入；文件夹歌单不可选）；上一阶段 Phase 25 交付音乐库搜索与实时监听（三组搜索、按根 watcher、共享根扫描事务、可等待清理）；Phase 24 交付音乐库视图与隐藏库播放队列。WinUI 壳自 2026-11-02 冻结，不启动 watcher，只由门禁 3 编译。验收见 [PHASE31-ACCEPTANCE.md](./PHASE31-ACCEPTANCE.md)（当前）/ [PHASE30-ACCEPTANCE.md](./PHASE30-ACCEPTANCE.md) / [PHASE29-ACCEPTANCE.md](./PHASE29-ACCEPTANCE.md) / [PHASE28-ACCEPTANCE.md](./PHASE28-ACCEPTANCE.md) / [PHASE27-ACCEPTANCE.md](./PHASE27-ACCEPTANCE.md) / [PHASE26-ACCEPTANCE.md](./PHASE26-ACCEPTANCE.md) / [PHASE25-ACCEPTANCE.md](./PHASE25-ACCEPTANCE.md) / [PHASE24-ACCEPTANCE.md](./PHASE24-ACCEPTANCE.md)。
+**当前范围**：Phase 32 已交付 WASAPI Exclusive 独占音频输出模式（`AudioOutputMode` 强类型模型与持久化映射、`ExclusiveWaveFormatNegotiator` 5 档高位深零分配协商含 `32-bit Int` / `24-in-32`、`ExclusiveSilenceGateWaveProvider` 软件静音门控暂停、`WasapiManagedWavePlayer` 四象限构建 + MMCSS `"Pro Audio"` 三档同步周期回退 + 6 类中文诊断异常、`LoadAsync(attachOutput: false)` 启动断点无输出待命、`PlayerViewModel.Output.cs` 拆分与 WPF 底栏模式菜单/`SettingsDialog` 双行同步；验收完成 2026-12-17，含实机 GUI 走查与 SHA-256 数据还原）；Phase 31 已交付音频输出设备切换（`WasapiAudioDeviceManager` 按需枚举、`WasapiAudioOutputFactory` 默认流路由与指定设备严防误外放、`NAudioPlaybackService` 无输出待命/按需补挂/`SwitchOutputAsync` 热切、WPF `PlayerBar` 一键菜单/三档窄窗防重叠 + `SettingsDialog` 下拉同步与离线保留；Phase 31.1 补充窄窗 `< 685px` 悬停喇叭浮出竖向音量胶囊及滚轮 `±5%` 步进微调；Phase 31.2 补充 `PlaylistView` 顶部工具栏双列防撞与宽窗展开/窄窗 `28×28` 纯图标/极限折行兜底；验收完成 2026-12-15 / 12-16 / 12-17，含实机 GUI 走查与 SHA-256 数据还原）；Phase 30 已交付音频实时路径性能重写（频谱 FFT 离音频线程 + 重叠帧用真实时域样本、EQ 无锁配置下发 + 单位增益频段跳过、`PlaybackChain` 装载/回调重构、`PeriodicTimer` 位置轮询；`tools/AudioBench` 可复现基线；core + GUI 验收完成 2026-11-13，含 Task 13b GUI 走查、数据已按字节还原）；Phase 29 已交付非音频路径现代化（RootGates 回收、壳侧树查找 helper 合并、JsonFileStore/JSON 源生成、union/closed 模型、OneShotCleanup 与生命周期释放；验收完成 2026-11-12）；Phase 28 已交付升级到 .NET 11（四工程 TFM 抬 net11.0、`CommunityToolkit.Mvvm` 钉 8.4.2；零行为变更意图）；Phase 27 已交付多碟专辑归并（Disc N / CD N 等碟子文件夹上提一层作专辑边界，曲目按碟序 + 曲号排序）；Phase 26 已交付 Core + WPF 主壳的库 → 歌单互通（库内右键把单曲 / 专辑加入普通歌单，或新建歌单并加入；文件夹歌单不可选）；上一阶段 Phase 25 交付音乐库搜索与实时监听（三组搜索、按根 watcher、共享根扫描事务、可等待清理）；Phase 24 交付音乐库视图与隐藏库播放队列。WinUI 壳自 2026-11-02 冻结，不启动 watcher，只由门禁 3 编译。验收见 [PHASE32-ACCEPTANCE.md](./PHASE32-ACCEPTANCE.md)（当前）/ [PHASE31-ACCEPTANCE.md](./PHASE31-ACCEPTANCE.md) / [PHASE30-ACCEPTANCE.md](./PHASE30-ACCEPTANCE.md) / [PHASE29-ACCEPTANCE.md](./PHASE29-ACCEPTANCE.md) / [PHASE28-ACCEPTANCE.md](./PHASE28-ACCEPTANCE.md) / [PHASE27-ACCEPTANCE.md](./PHASE27-ACCEPTANCE.md) / [PHASE26-ACCEPTANCE.md](./PHASE26-ACCEPTANCE.md) / [PHASE25-ACCEPTANCE.md](./PHASE25-ACCEPTANCE.md) / [PHASE24-ACCEPTANCE.md](./PHASE24-ACCEPTANCE.md)。
 
-**D-player** 是一款面向 Windows 桌面的本地音乐播放器，灵感来源于 foobar2000 / Winamp。Phase 1–19 在 WPF 单壳内完成播放、队列、歌单、扫描、设置、UI/EQ 与依赖迁移；Phase 20–23 抽出 WPF-free 的 `D-player.Core` 并完成 WinUI 第二壳（后于 2026-11-02 冻结）；Phase 24–26 回归 Core + WPF，交付音乐库视图、搜索与实时监听以及库 → 歌单互通；Phase 27 交付多碟专辑归并，Phase 28 把四个工程抬到 net11.0，Phase 29 完成非音频路径现代化，Phase 30 完成音频实时路径性能重写，Phase 31 完成 WASAPI 输出设备切换与离线防误外放。逐阶段一览见 [README 的开发阶段](../README.md#开发阶段)；当前状态与验收链接见页首。
+**D-player** 是一款面向 Windows 桌面的本地音乐播放器，灵感来源于 foobar2000 / Winamp。Phase 1–19 在 WPF 单壳内完成播放、队列、歌单、扫描、设置、UI/EQ 与依赖迁移；Phase 20–23 抽出 WPF-free 的 `D-player.Core` 并完成 WinUI 第二壳（后于 2026-11-02 冻结）；Phase 24–26 回归 Core + WPF，交付音乐库视图、搜索与实时监听以及库 → 歌单互通；Phase 27 交付多碟专辑归并，Phase 28 把四个工程抬到 net11.0，Phase 29 完成非音频路径现代化，Phase 30 完成音频实时路径性能重写，Phase 31 完成 WASAPI 输出设备切换与离线防误外放，Phase 32 完成 WASAPI Exclusive 独占音频输出模式。逐阶段一览见 [README 的开发阶段](../README.md#开发阶段)；当前状态与验收链接见页首。
 
 ### 1.1 关键特性（已实现）
 
@@ -25,14 +25,14 @@
 | 音量控制 | 0~1 线性滑块、一键静音/取消静音；通过 `VolumeSampleProvider` 实现                |
 | 元数据  | 标题 / 艺术家 / 专辑 / 流派 / 年份 / 采样率 / 曲目号 / 内嵌封面（z440.atl.core）     |
 | 主题   | 内置深色主题（深紫强调色）；Phase 17：无边框自定义标题栏 + ComboBox/CheckBox/ScrollBar/ToolTip/ContextMenu 深色隐式样式 |
-| 持久化  | 窗口几何、音量、输出设备偏好（`PreferredDeviceId` / `PreferredDeviceName`）、频谱/EQ、库根与库导航、断点续播保存到 `%LocalAppData%\D-player\settings.json` |
+| 持久化  | 窗口几何、音量、输出设备与输出模式偏好（`PreferredDeviceId` / `PreferredDeviceName` / `OutputMode`）、频谱/EQ、库根与库导航、断点续播保存到 `%LocalAppData%\D-player\settings.json` |
 | 播放列表 | 内存队列：多选入队、单项删除、清空、上/下一首、自然播完自动推进、#列元数据 TrackNumber、表头点击排序 |
 | 队列持久化 | `StateChanged` 500ms debounce + 关闭 flush 写 `%LocalAppData%\D-player\queue.json`；启动恢复列表 + CurrentIndex + Shuffle/Repeat + 隐藏 `LibraryPlayback`（Phase 4/24） |
 | 拖拽 | 外部音频文件拖入末尾入队（白名单 .mp3/.wma/.flac/.aac/.wav）；队列内单/多选拖拽重排（含 ▶ 当前曲跟随、Shuffle 历史按对象身份重映射）；插入线 Adorner + 圆角列表框边框高亮（Phase 5） |
 | 多命名歌单 | 创建/删除/重命名多个独立歌单；Viewed vs Current 双指针（切查看不打断播放，双击才跨歌单切换音频）；全局 Shuffle/Repeat（所有歌单共享）；各歌单独立 CurrentIndex；v1→v2→v3 schema 自动迁移（Phase 6/10） |
 | 文件夹绑定歌单 | 指定文件夹扫描 → 创建歌单; 启动后台自动同步增删; 手动刷新; 元数据缓存; 导入文件夹添加到当前歌单 (Phase 10) |
-| 设置 | 模态对话框：默认音量、音频输出设备选择（保留离线未连接设备）、频谱设置、音乐库根目录；Ctrl+, 快捷键 (Phase 11/13/24/31) |
-| 输出设备切换 | 底栏一键输出设备菜单 + 设置弹窗下拉同步；默认跟随系统默认流路由，指定设备播放/暂停热切保留进度与状态、离线静音待命绝不擅自外放并弹 `ConfirmDialog("音频输出", ...)`；三档窄窗布局防重叠 + `< 685px` 悬停喇叭弹出竖向音量胶囊及滚轮步进调音 (Phase 31 / 31.1) |
+| 设置 | 模态对话框：默认音量、音频输出设备（保留离线未连接设备 + 长名称 ToolTip）与输出模式（共享/独占动态说明）、频谱设置、音乐库根目录；Ctrl+, 快捷键 (Phase 11/13/24/31/32) |
+| 输出设备与模式 | 底栏一键输出菜单（顶部 `WASAPI 共享模式` / `WASAPI 独占模式` 单选区 + 在线/离线设备列表）与设置弹窗双行同步；独占模式按原生采样率直通并含 5 档高位深协商、静音门控暂停、MMCSS `"Pro Audio"` 三档周期回退与启动断点无输出待命；离线或硬件不兼容时严防静默回退并弹 `ConfirmDialog("音频输出", ...)`；三档窄窗布局防重叠 + `< 685px` 悬停喇叭弹出竖向音量胶囊及滚轮步进调音 (Phase 31 / 31.1 / 32) |
 | 曲目信息面板 | 右侧独立 TrackInfoView：封面（ViewBox 自动缩放）+ 标题/艺术家/专辑/采样率；BackgroundSecondary 背景 (Phase 12 continued) |
 | 音频可视化 | 32 条垂直频谱柱（8192 点 FFT + 汉宁窗 + 50% 重叠 + 对数分组 20Hz–16kHz + RMS/gamma）；4 种颜色主题（紫/蓝/绿/彩虹，彩虹为红→紫水平渐变）；灵敏度/平滑度配置；启用/禁用开关；置于 TrackInfoView 底部（高 120px）；设置持久化 (Phase 13) |
 | 均衡器 | 10 段图形 EQ（ISO 倍频程 31Hz–16kHz ±12dB 峰值滤波 Q≈1.1 + preamp −12~+12dB）；9 个内置预设（Flat/Rock/Pop/Jazz/Classical/Dance/Bass Boost/Treble Boost/Vocal）+ 手动 Custom；实时生效（拖动即时听感）；启用开关（默认关，透明旁路）；独立 EqualizerDialog（PlayerBar 🎚 按钮打开，启用态高亮）；设置持久化 (Phase 14) |
@@ -46,7 +46,7 @@
 - 音乐库搜索为内存字面匹配（不做拼音/罗马字/模糊/正则，不分词），查询与结果不持久化 (Phase 25)；实时监听为根级 best-effort，不监听同路径标签内容写入，不承诺网络根、复制中文件或缓冲区溢出的固定延迟；库播放队列仍无独立管理界面 (Phase 25)。
 - 库内曲目 / 专辑只能加入普通歌单（文件夹歌单由目录管理）；不支持拖拽入歌单；右键可能让该行获得选中态，但不起播、不切换视图 (Phase 26)。
 - OGG/Vorbis 支持（MF 不原生支持，需额外解码器）
-- WASAPI Exclusive / ASIO 输出模式（`AppSettings.OutputMode` 与 `IAudioOutputFactory` 扩展点已预留；多设备 WASAPI Shared 切换已于 Phase 31 交付）
+- ASIO 驱动输出模式（WASAPI Shared 与 WASAPI Exclusive 已分别于 Phase 31 / 32 交付；独占模式下不做软件重采样与 `>2` 声道自动下混）
 - **WinUI 壳的功能补齐（Phase 20 决策门已于 2026-10-07 拍板续投，Phase 21 视觉打磨已交付，Phase 22 功能层已交付；2026-11-02 起 WinUI 壳开发搁置，本项不再跟进）**：Phase 22 补齐了导入/导出、歌单增删改、完整播放控制、基础设置、窗口几何与本地日志（验收已完成，验收 23 项全部 PASS（含用户 2026-10-24 确认的 C4/D3 与 D1 轮转），步骤见 `docs/PHASE22-ACCEPTANCE.md`）。**Phase 23 频谱/EQ 已交付并验收通过（2026-11-02）**（[验收记录](./PHASE23-ACCEPTANCE.md)）；**仍缺**：拖拽 / 表头排序 / 文件夹绑定歌单的管理与刷新；TrackList 的 ▶ 当前曲标记与 InfoPanel 采样率已在 2026-10-24 补齐。剩余范围以对比材料 [`PHASE20-COMPARISON.md`](./PHASE20-COMPARISON.md) §3 的差距表为准，此处只给指针、不另列一份。剩余 WinUI 缺口随壳冻结保留；后续功能开发回归 Core + WPF。
 
 ---
@@ -63,7 +63,7 @@
 | 配置 | `Microsoft.Extensions.Configuration.Json` + `IOptions<AppSettings>` |
 | 音频引擎 | [NAudio 3.3.0](https://github.com/naudio/NAudio)（Phase 19 把 meta 包 `NAudio` 收窄为实际用到的两个子包：`NAudio.Core` + `NAudio.Wasapi`；2026-10-24 升到 3.3.0 后 `NAudio.Wasapi` 仍只依赖 `NAudio.Core`，而 `NAudio.Core 3.3.0` 新增传递依赖 `System.Numerics.Tensors` 9.0.0，两个壳的输出目录因此是三个 DLL。3.3.0 是 nullable 注解 + COM 包装异常类型调整 + `MediaFoundationReader` 帧对齐 seek 修复，源码级兼容） |
 | 音频解码 | `MediaFoundationReader` |
-| 输出后端 | WASAPI Shared（`WasapiPlayer`：经 `WasapiPlayerBuilder` 建链 —— 系统默认走 `WithDefaultDeviceStreamRouting()` + `BuildAsync()`，指定设备走 `WithDevice(device)` + `Build()`，均配 `WithSharedMode()` + `WithEventSync()` + `WithLatency(100)`；由 `WasapiAudioOutputFactory` 创建并用包装器在 `Dispose` 时释放外部 `MMDevice`） |
+| 输出后端 | WASAPI Shared / Exclusive（`WasapiPlayer`：经 `WasapiAudioOutputFactory` + `WasapiManagedWavePlayer` 四象限建链 —— 共享模式走 `WithDefaultDeviceStreamRouting()` + `BuildAsync()` 或 `WithDevice(device)` + `WithSharedMode()`（100ms）；独占模式经 `ExclusiveWaveFormatNegotiator` 5 档高位深协商 + `ExclusiveSilenceGateWaveProvider` 静音门控暂停 + MMCSS `"Pro Audio"` 三档同步周期回退（20ms Event → `CreateAudioClient().DefaultDevicePeriod` Event → 60ms Polling），由包装器同步释放外部 `MMDevice`） |
 | 元数据/标签 | [z440.atl.core 7.23.0](https://github.com/Zeugma440/atldotnet)（当前 pin 7.23.0；7.14–7.18 的解析层修复、零 API 变更记录保留） |
 
 ---
@@ -99,13 +99,15 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
 │   │   ├── SpectrumConfig.cs        # 频谱分析配置 record (FftSize=8192/BarCount=32/Sensitivity/Smoothing) (Phase 13)
 │   │   ├── EqualizerConfig.cs       # 均衡器运行时配置 record (Enabled/PreampDb/BandGainsDb[10]/Preset + Create 工厂) (Phase 14)
 │   │   ├── EqualizerPresets.cs      # 均衡器频段常量 + 9 个内置预设 (ISO 倍频程中心频率/Q=1.1/±12dB) (Phase 14)
-│   │   └── AudioDeviceInfo.cs       # 不可变 record: 设备信息 (Id, Name, IsDefault) (Phase 31)
+│   │   ├── AudioDeviceInfo.cs       # 不可变 record: 设备信息 (Id, Name, IsDefault) (Phase 31)
+│   │   └── AudioOutputMode.cs       # enum: WasapiShared / WasapiExclusive + AudioOutputModes 归一化/双向映射辅助 (Phase 32)
 │
 │   ├── Services/                    # 业务/基础设施服务（全部基于接口；Phase 20 起在 Core 里，实现一律不得依赖 UI 类型）
-│   │   ├── IPlaybackService.cs      # 核心播放抽象（含 IsOutputUnavailable / SwitchOutputAsync / OutputDeviceError，Phase 31）
-│   │   ├── NAudioPlaybackService.cs # NAudio 实现（WASAPI + MediaFoundation；Phase 31 分出 NAudioPlaybackService.OutputSwitching.cs 处理无输出待命/补挂/热切）
-│   │   ├── NAudioPlaybackService.OutputSwitching.cs # partial：BuildChain 无输出待命、AttachOutputAndPlayAsync、SwitchOutputAsync 热切与断电保护 (Phase 31)
-│   │   ├── AudioOutputUnavailableException.cs # 指定/默认输出设备不可用异常（绝不回退默认外放）(Phase 31)
+│   │   ├── IPlaybackService.cs      # 核心播放抽象（23 成员不变；Phase 31 增 IsOutputUnavailable / SwitchOutputAsync / OutputDeviceError，Phase 32 扩 LoadAsync(track, attachOutput = true)）
+│   │   ├── NAudioPlaybackService.cs # NAudio 实现（WASAPI + MediaFoundation；Phase 31 分出 NAudioPlaybackService.OutputSwitching.cs 处理无输出待命/补挂/热切，Phase 32 透传 attachOutput）
+│   │   ├── NAudioPlaybackService.OutputSwitching.cs # partial：BuildChain 无输出待命（支持 attachOutput=false）、AttachOutputAndPlayAsync、SwitchOutputAsync 热切与异常防御 (Phase 31/32)
+│   │   ├── AudioOutputUnavailableException.cs # 指定/默认输出设备不可用或独占不兼容异常（绝不静默回退）(Phase 31/32)
+│   │   ├── ExclusiveWaveFormatNegotiator.cs # internal：独占 5 档高位深零分配格式协商（32f/32i/24in32/24p/16i）+ ExclusiveSilenceGateWaveProvider 静音门控 (Phase 32)
 │   │   ├── IAudioSource.cs / MediaFoundationAudioSource.cs # internal 音源抽象与 MediaFoundationReader 包装，供播放链与确定性测试解耦 (Phase 30)
 │   │   ├── SampleAggregator.cs      # ISampleProvider 透明中间件：FFT 频谱分析 (Phase 13)
 │   │   ├── EqualizerSampleProvider.cs # ISampleProvider 透明中间件：10 段图形 EQ（每声道 BiQuadFilter 峰值滤波）(Phase 14)
@@ -130,10 +132,11 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
 │   │   ├── JsonLibraryCache.cs            # JSON 缓存实现 (Phase 10)
 │   │   ├── ITrackMetadataReader.cs # 元数据读取抽象 (Phase 3)
 │   │   ├── AtlMetadataReader.cs    # 基于 z440.atl.core 的实现 (Phase 3)
-│   │   ├── IAudioDeviceManager.cs   # 设备枚举/选中状态接口（SelectedDeviceId/SelectedDeviceName/EnumerateDevices/SelectDevice/SelectedDeviceChanged）(Phase 31)
-│   │   ├── WasapiAudioDeviceManager.cs # 基于 MMDeviceEnumerator 按需枚举 Render+Active 终端，构造期零硬件调用 (Phase 31)
+│   │   ├── IAudioDeviceManager.cs   # 设备枚举与输出偏好接口（SelectedDeviceId/SelectedDeviceName/OutputMode/EnumerateDevices/SelectDevice/SelectOutputMode/SelectedDeviceChanged）(Phase 31/32)
+│   │   ├── WasapiAudioDeviceManager.cs # 基于 MMDeviceEnumerator 按需枚举 Render+Active 终端，锁内维护设备与输出模式偏好，构造期零硬件调用 (Phase 31/32)
 │   │   ├── IAudioOutputFactory.cs   # 输出后端工厂接口（Phase 30 起由 NAudioPlaybackService 消费）
-│   │   ├── WasapiAudioOutputFactory.cs # 生产默认输出工厂：默认走流路由、指定设备严格校验离线状态与释放 MMDevice (Phase 31，取代 Stub)
+│   │   ├── WasapiAudioOutputFactory.cs # 生产默认输出工厂：默认/指定 × 共享/独占四象限构建与在线校验 (Phase 31/32)
+│   │   ├── WasapiManagedWavePlayer.cs # internal：统一 WASAPI 包装器（MMDevice 释放、独占静音门控暂停、三档同步周期回退、6 类中文 HRESULT 诊断）(Phase 32)
 │   │   └── PlaylistFiles/           # 播放列表文件读写门面模块 (Phase 18)
 │   │       ├── PlaylistFileFormats.cs  # 后缀白名单 (.m3u/.m3u8/.pls) + IsPlaylistFile + 对话框过滤器字符串（后缀集合唯一来源）
 │   │       ├── PlaylistFileEncoding.cs # 字节 → 文本：BOM 判定 → 严格 UTF-8 试解码 → GBK(936) 回退；静态构造函数注册 CodePages provider
@@ -147,7 +150,8 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
 │   ├── ViewModels/
 │   │   ├── MainViewModel.cs        # Strict Facade：Player/Playlists/Library + IsLibraryViewActive + ShowLibrary/ShowPlaylist + InitializeAsync/CleanupAsync + debounce save (Phase 3/6/24)
 │   │   ├── OneShotCleanup.cs       # 单次异步清理门闩，统一三处关闭排空模板 (Phase 29)
-│   │   ├── PlayerViewModel.cs      # Transport 子 VM：播放/暂停/进度/音量(含 VolumePercentText/AdjustVolumeByStep) + 输出设备同步/切流/UI Context 封送 (Phase 3/31/31.1)
+│   │   ├── PlayerViewModel.cs      # Transport 子 VM：播放/暂停/进度/音量(含 VolumePercentText/AdjustVolumeByStep)/频谱/EQ + 独占采样率文案 (Phase 3/31/31.1/32)
+│   │   ├── PlayerViewModel.Output.cs # partial：输出设备与输出模式属性、UI Context 封送、共用 _deviceSelectVersion 并发热切与设置弹窗同步 (< 600 LOC) (Phase 32)
 │   │   ├── PlaylistViewModel.cs    # 队列子 VM：Queue/推进算法 + Id/Name/IsActivePlaylist + SortBy（物理重排 Queue，Phase 20 删掉 SortedView）+ ImportFolderToCurrent + ImportPlaylistFileAsync/ExportPlaylistFileAsync (Phase 3/6/12 continued/18/20)
 │   │   ├── PlaylistImportReport.cs # 一次导入的结构化报告 record（只带数据不带文案）(Phase 18)
 │   │   ├── PlaylistImportReportFormatter.cs # 导入报告 record → 中文文案（单个/多个/全跳过分支；四个入口共用的纯字符串函数）(Phase 18，Phase 20 从 Views/Controls 搬进 Core)
@@ -168,12 +172,12 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
 │   ├── Dialogs/
 │   │   ├── PromptDialog.xaml(.cs)    # 共享单输入对话框（新建/重命名歌单）(Phase 6)；Phase 17 无边框 + TitleBar；输入框深色样式
 │   │   ├── ConfirmDialog.xaml(.cs)   # 主题化确认对话框（删歌单/清空/移除曲目；替代系统 MessageBox）；Phase 18 加 ShowInfo 单按钮信息模式
-│   │   ├── SettingsDialog.xaml(.cs)  # 设置对话框（音量 + 输出设备下拉含离线保留 + 频谱 + EQ 之外配置 + Phase 24 音乐库根目录区）；Phase 17 无边框 + TitleBar；Phase 24 内容区可滚动、取消/保存固定；Phase 31 关窗后触发切流
+│   │   ├── SettingsDialog.xaml(.cs)  # 设置对话框（音量 + 输出设备下拉含离线保留与长名 ToolTip + 输出模式下拉与动态说明 + 频谱 + Phase 24 音乐库根目录区）；Phase 17 无边框 + TitleBar；Phase 31/32 统一落盘、关窗后切流
 │   │   ├── EqualizerDialog.xaml(.cs) # 均衡器对话框（11 根竖直滑块 + 预设下拉 + 启用开关 + 实时预览）(Phase 14)；Phase 17 无边框 + TitleBar
 │   │   └── AddToPlaylistDialog.xaml(.cs) # 库曲目/专辑加入普通歌单或新建并加入选择对话框；无边框 + TitleBar (Phase 26)
 │   └── Controls/
 │       ├── TitleBar.xaml(.cs)   # 自绘无边框标题栏（Title/ShowMaximize DP + SystemCommands + 最大化常量边距 + Max/Restore 图标切换）(Phase 17)
-│       ├── PlayerBar.xaml(.cs)  # 播放栏（进度/控制/音量 + 随机/循环 + 输出设备一键菜单/高亮 + 均衡器/设置按钮 + 810/685 三档窄窗自适应 + 窄窗悬停竖向音量胶囊/滚轮步进；Phase 16 图标全部矢量 Path；Phase 31/31.1 加输出设备按钮与悬浮音量条）
+│       ├── PlayerBar.xaml(.cs)  # 播放栏（进度/控制/音量 + 随机/循环 + 输出模式/设备一键菜单与 HasCustomOutputSettings 高亮 + 均衡器/设置按钮 + 810/685 三档窄窗自适应 + 窄窗悬停竖向音量胶囊/滚轮步进；Phase 16 图标全部矢量 Path；Phase 31/31.1/32）
 │       ├── PlaylistView.xaml(.cs)    # 播放队列（Phase 2 + Phase 5 拖拽 + Phase 6 IsActivePlaylist guard + #列/表头排序/导入文件夹；Phase 16 ▶ 标记改 Path；Phase 18 导入列表/导出列表按钮 + 拖拽分流播放列表文件；Phase 31.2 双列防撞工具栏与三态宽窄自适应）
 │       ├── PlaylistsSidebarView.xaml(.cs) # 左侧栏（Phase 24 起三行：固定「音乐库/艺术家/专辑」节点 + 歌单工具栏 + 歌单 ListBox，库播放时 音乐库 旁显示 ▶；双击重命名、▶ 标记、文件夹/扫描图标；Phase 18 拖入播放列表文件新建歌单）(Phase 6/10/12 continued/18/24)
 │       ├── LibraryView.xaml(.cs)     # 音乐库视图（艺术家列表 / 专辑封面网格 / 艺术家详情 / 专辑详情 / 搜索页）+ 状态行 + 空态；双击/Enter 导航与按索引播放、封面 Loaded 惰性读取、返回/刷新；Phase 25 搜索框/清空、分组虚拟化结果、IME/手势与 Ctrl+F (Phase 24/25)
@@ -226,7 +230,7 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
 │       ├── WinUiAppPaths.cs          # D-player-winui 数据目录与 logs 子目录常量
 │       └── AppLog.cs                 # app.log 追加 + 1 MiB 轮转到 app.log.1；IO 失败静默
 │
-├── Tests/                       # xUnit v3 测试项目 (Phase 6+，共 **414** 个测试 = 409 默认 + 5 真实 WASAPI；下列逐文件括号计数按 `[Fact]`/`[InlineData]` 实测口径，以 2026-12-16 Phase 31.1 验收后为准，Phase 29 新增 27 条、Phase 30 新增 26 条、Phase 31 新增 38 条、Phase 31.1 新增 8 条默认测试；Phase 20 起只引用 D-player.Core，不引用任何 UI 壳)
+├── Tests/                       # xUnit v3 测试项目 (Phase 6+，共 **438** 个测试 = 433 默认 + 5 真实 WASAPI；下列逐文件括号计数按 `[Fact]`/`[InlineData]` 实测口径，以 2026-12-17 Phase 32 验收后为准，Phase 29 新增 27 条、Phase 30 新增 26 条、Phase 31 新增 38 条、Phase 31.1 新增 8 条、Phase 32 新增 24 条默认测试；Phase 20 起只引用 D-player.Core，不引用任何 UI 壳)
 │   ├── D-player.Tests.csproj   # 测试项目文件 (xUnit v3 + NSubstitute；CLI/MTP 路径，无 Coverlet/Test.Sdk/runner.visualstudio；OutputType=Exe)
 │   ├── Configuration/
 │   │   └── DPlayerDataPathsTests.cs      # 数据目录组合 + 两个壳各自注入的目录名钉桩 (2) (Phase 20)
@@ -245,25 +249,26 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
 │   │   ├── JsonPlaylistServiceTests.cs   # queue 快照往返（含 Phase 24 的 LibraryPlayback 往返、旧 JSON 缺字段为 null、只有库队列时不回 Seed）+ Phase 29 v1 fixture → v3 迁移 (4) (Phase 24/29)
 │   │   ├── JsonSettingsPersistenceTests.cs # settings 往返（Phase 24 的 LibraryFolders 往返 + 缺文件空数组）+ Phase 29 写失败保留旧设置 (3) (Phase 24/29)
 │   │   ├── JsonFileStoreTests.cs         # 原子写替换 + tmp 清理；锁定目标失败保留旧文件 (2) (Phase 29)
-│   │   ├── JsonContractParityTests.cs    # QueueState / AppSettings（含 PreferredDeviceId/PreferredDeviceName）/ 缓存字典反射 vs 源生成全量输出对照 (3) (Phase 29/31)
+│   │   ├── JsonContractParityTests.cs    # QueueState / AppSettings（含 PreferredDeviceId/PreferredDeviceName/OutputMode="WasapiExclusive"）/ 缓存字典反射 vs 源生成全量输出对照 (3) (Phase 29/31/32)
 │   │   ├── DisposalTests.cs              # Json 服务与 watcher 双 Dispose 不抛 (2) (Phase 29)
 │   │   ├── LibraryPathNormalizerTests.cs # 库根目录规范化/去尾分隔符/大小写不敏感去重 (4) (Phase 24)
 │   │   ├── EqualizerSampleProviderTests.cs # 均衡器中间件（立体声独立 + Nyquist 旁路 + Phase 30 的 0 dB 旁路/缓冲边界生效/禁用期 pending/并发读）(11) (Phase 14/30)
 │   │   ├── NAudioPlaybackServiceConcurrencyTests.cs # 播放链并发/播完回归（真实占用 WASAPI 设备）(3) (Phase 18 后修复 / Phase 19)
-│   │   ├── NAudioPlaybackServiceDeterministicTests.cs # 确定性播放链生命周期（假音源/假输出，无音频设备；Phase 30 新增 14 条 + Phase 31 补无输出待命/补挂/热切/断电 10 条）(24) (Phase 30/31)
+│   │   ├── NAudioPlaybackServiceDeterministicTests.cs # 确定性播放链生命周期（假音源/假输出，无音频设备；Phase 30 新增 14 条 + Phase 31 补 10 条 + Phase 32 补 attachOutput=false 待命/暂停复播/切歌先拆旧链/NotSupportedException 4 条）(28) (Phase 30/31/32)
 │   │   ├── NAudioPlaybackServiceStopSemanticsTests.cs # 曲尾停止语义回归（真实占用 WASAPI 设备）(2) (Phase 18 后修复 / Phase 19)
 │   │   ├── PlaylistFileEncodingTests.cs  # 编码探测（BOM / 严格 UTF-8 / GBK 回退 / 空输入）(6) (Phase 18)
 │   │   ├── PlaylistFileParserTests.cs    # 后缀判定 + M3U/PLS 解析 (16) (Phase 18)
 │   │   ├── PlaylistFileServiceTests.cs   # 导入管道（归一化/过滤计数/不抛）+ 导出与往返 (20) (Phase 18)
 │   │   ├── SampleAggregatorTests.cs      # 频谱聚合器（时域重叠/已知正弦分桶/预计算表/静音/禁用旁路/订阅隔离/Dispose/启用切换；Phase 30 新增）(8) (Phase 30)
-│   │   ├── WasapiAudioDeviceManagerTests.cs # WASAPI 设备枚举排序、空白归一化、异常降级与 SelectedDeviceChanged (6) (Phase 31)
-│   │   ├── WasapiAudioOutputFactoryTests.cs # 默认流路由、指定设备离线防回退、MMDevice 释放与并发名称刷新保护 (12) (Phase 31)
+│   │   ├── ExclusiveWaveFormatNegotiatorTests.cs # 5 档高位深优先级、小端 PCM 字节精确度、超幅钳制与帧对齐、单双/多声道适配、静音门控 (5) (Phase 32)
+│   │   ├── WasapiAudioDeviceManagerTests.cs # WASAPI 设备枚举排序、空白归一化、异常降级、AudioOutputModes 与 SelectOutputMode (8) (Phase 31/32)
+│   │   ├── WasapiAudioOutputFactoryTests.cs # 四象限默认/指定 × 共享/独占构建、离线防回退、静音门控暂停复位、三档周期回退迁移与 6 类中文 HRESULT 诊断 (19) (Phase 31/32)
 │   │   └── TestAudio.cs                  # 音频测试的公共夹具（非测试类，不计数）
 │   ├── TestSupport/                 # 确定性测试支撑（FakeAudioSource / FakeWavePlayer / ManualTimeProvider / QueuedSynchronizationContext，非测试类）(Phase 25/30)
 │   └── ViewModels/
 │       ├── PlaybackResumeTests.cs         # 断点续播（落盘时机 + 启动恢复 + 缺文件提示 + 归属同步；Phase 24 库队列恢复；Phase 25 搜索态关闭持久化非搜索导航 + 默认不启动 watcher + 清理幂等；2026-11-08 库视图恢复清 ViewedPlaylist；Phase 29 +1）(24) (2026-10-06/24/25；2026-11-08 +1；Phase 29 +1)
 │       ├── OneShotCleanupTests.cs         # 清理模板：同 Task/只跑一次、异常传播、晚到完成丢弃 (3) (Phase 29)
-│       ├── PlayerViewModelTests.cs        # Transport + 音量百分比/步进钳制 + 设置批量同步不重复写盘 + 输出设备同步/切流/上下文封送/快速点击代际 (34) (Phase 8/31/31.1；2026-11-03 +1；Phase 31 +10；Phase 31.1 +8)
+│       ├── PlayerViewModelTests.cs        # Transport + 音量百分比/步进钳制 + 设置批量同步 + 输出设备与输出模式同步/派生/交错并发代际/上下文封送 (40) (Phase 8/31/31.1/32；Phase 31 +10；Phase 31.1 +8；Phase 32 +6)
 │       ├── PlayerViewModelSpectrumTests.cs# 频谱 (5) (Phase 13)
 │       ├── PlayerViewModelEqualizerTests.cs # 均衡器（启用态传播 + 构造期抑制写盘）(2) (Phase 14)
 │       ├── PlaylistViewModelTests.cs      # 队列 + 追加导入/导出 + 表头排序物理重排 + TrackEnded 归属守卫 (22) (Phase 8/18/20；2026-10-24 +1)
@@ -408,7 +413,7 @@ VM/Service 这一整棵树**两壳共用同一份代码**，谁都不许往 Core
 
 6. **窗口可见性自愈**：`MainWindow.EnsureVisible()` 检查恢复的位置是否在虚拟屏内（防止外接屏拔掉后窗口飘到屏外），不在则回退到主屏居中。
 
-7. **面向接口 + 多设备生产实现（Phase 31）**：`IAudioDeviceManager`（`WasapiAudioDeviceManager`）与 `IAudioOutputFactory`（`WasapiAudioOutputFactory`）均已落地消费，支持系统默认流路由与指定设备锁定；`IAudioOutputFactory` 与 `AppSettings.OutputMode` 仍为后续 WASAPI Exclusive / ASIO 保留扩展点。
+7. **面向接口 + 多设备与双模式生产实现（Phase 31 / 32）**：`IAudioDeviceManager`（`WasapiAudioDeviceManager`）统一维护 `(SelectedDeviceId, SelectedDeviceName, OutputMode)`；`IAudioOutputFactory`（`WasapiAudioOutputFactory` + `WasapiManagedWavePlayer`）覆盖默认/指定 × 共享/独占四象限，并内置 `ExclusiveWaveFormatNegotiator` 5 档高位深零分配协商、软件静音门控暂停与 MMCSS `"Pro Audio"` 三档同步周期回退；ASIO 仍作为远期候选未纳入本阶段。
 
 8. **Strict VM Facade（Phase 3/6/24）**：`MainViewModel` 作为子 VM 容器，暴露 `Player` + `Playlists` + `Library` + `IsLibraryViewActive` + `InitializeAsync` + `CleanupAsync`，集中 debounce save 与关闭排空。`PlayerViewModel`（transport）与 `PlaylistViewModel`（队列）**互不持引用**，仅通过 `IPlaybackService` Singleton 间接协作（PlayerVM 订阅 transport 事件；PlaylistVM 单独订阅 `TrackEnded` 推进队列）。PlaylistVM 通过 `Container` 属性代理读取 PlaylistsVM 的全局 Shuffle/Repeat 状态。View 跨域命令（如 PlayerBar 上的 ⏮/⏭ 调用 PlaylistVM，🔀/🔁 调用 PlaylistsVM）通过 `{Binding DataContext.Playlists.<sub>.<cmd>, RelativeSource={RelativeSource AncestorType=Window}}` 跨级绑定到 MainWindow 的 DataContext 解决。
 
@@ -434,7 +439,7 @@ VM/Service 这一整棵树**两壳共用同一份代码**，谁都不许往 Core
 
 19. **Debounce save 集中在 MainViewModel（Phase 6）**：子 VM 不感知存盘；`PlaylistsViewModel.StateChanged` → MainVM 500ms debounce → `SaveAsync`。`CleanupAsync` 同步 flush 一次。
 
-20. **Phase 11 SettingsDialog 不加 SettingsViewModel（YAGNI）**：Phase 11 时仅 DefaultVolume 可编辑，OutputMode/PreferredDeviceId 无消费者，对话框直接读写 `ISettingsPersistence`；此后 Phase 13 接入频谱设置、Phase 31 落地输出设备选择（消费 `PreferredDeviceId`/`PreferredDeviceName`，复用可选 `PlayerViewModel` 同步并在关窗后切流，仅 `OutputMode` 仍为只读预留）后仍维持直接读写 + 同步 VM 的轻量模式，未引入独立的 `SettingsViewModel`。
+20. **Phase 11 SettingsDialog 不加 SettingsViewModel（YAGNI）**：Phase 11 时仅 DefaultVolume 可编辑，对话框直接读写 `ISettingsPersistence`；此后 Phase 13 接入频谱设置、Phase 31/32 落地输出设备与输出模式双下拉选择（消费 `PreferredDeviceId`/`PreferredDeviceName`/`OutputMode`，复用可选 `PlayerViewModel` 同步并在关窗后切流）后仍维持直接读写 + 同步 VM 的轻量模式，未引入独立的 `SettingsViewModel`。
 
 21. **debt #1 偿还（Phase 6/7）**：Phase 6 交付 `BytesToBitmapImageConverter`；Phase 7 完成数据流切换 —— `PlayerViewModel.AlbumArtBytes` 改为 `byte[]`，XAML 通过 Converter 转为 Frozen BitmapImage。VM 层不再依赖任何 WPF 类型。
 
@@ -450,7 +455,7 @@ VM/Service 这一整棵树**两壳共用同一份代码**，谁都不许往 Core
 
 27. **共享层抽成 WPF-free 的 `D-player.Core`（Phase 20）**：Models / Services / ViewModels / Configuration / DI 注册整体搬进类库（`net10.0-windows`，**不开** `UseWPF`），两个 UI 壳各引用它。搬家只清掉两处真实的 WPF 泄漏：`PlaylistViewModel.SortedView`（`ICollectionView`）删除 —— `SortBy` 本来就把 `Queue` 物理重排，列表直接绑 `Queue` 即可，视图层没有任何东西需要"排序视图"这个中间概念；`Win32FileDialogService`（`Microsoft.Win32`）从 Core 搬回 WPF 壳，Core 只留 `IFileDialogService` 接口与消费点。**动机**：VM/Service 层早在 Phase 7 就已做到无 WPF 类型，物理隔离后第二壳才可能复用同一份逻辑而不引入 WPF 依赖。**WPF 侧行为零变化**是这一条的硬约束。（TFM 已于 Phase 28 抬至 net11.0）
 
-28. **门禁走解决方案筛选器 `D-player.slnf`；WinUI 构建是 `-Full` 的第三道门禁（Phase 20 起，Phase 22 起正式并入）**：词汇只有三层，别再混——**① 门禁 1/2（每次改动，`-Fast`）**：`dotnet build D-player.slnf -c Debug --nologo -v q`（0 警告 0 错误）+ `dotnet test D-player.slnf -c Debug -v q --filter "Category!=AudioDevice"`（409 通过 / 0 失败；5 条真实音频集成由 `-Audio` 单独跑）；**② 门禁 3（`-Full`）**：`dotnet build D-player.WinUI/D-player.WinUI.csproj -c Debug --nologo -v q`（0/0），覆盖 WinUI 的 XAML 编译与 Core 公开面变化（构造参数、`IFileDialogService` 成员、`HandleDoubleClickPlay` 元数、`ViewedPlaylist` setter 等——这类改动让门禁 1/2 照样全绿，而壳已经编译不过），改到 WinUI 自身时同样跑；首次 restore 之后是增量构建，实测约 9–13 秒；**③ 整解 `D-player.sln` 构建 = 可选**，只为确认 IDE「Build Solution」没被打挂。`tools/verify-gates.ps1 -Fast` 跑门禁 1/2，`-Full` 跑门禁 1/2/3，`-Audio` 追加 5 条真实音频集成（逐步 fail-fast：任一步非零退出、**或两个构建步骤在 MSBuild 安静日志里报出任一行警告**即中止——口径是 **0 警告 0 错误**，而 `dotnet build` 只报警告时退出码仍是 0，光看退出码会把违约的构建印成 ok；`dotnet test` 那一步刻意不带 `--nologo`）。**筛选器只含 Core + WPF 壳 + Tests**，WinUI 刻意不放进 `.slnf`：Windows App SDK 一次 restore 拉 9 个子包、首次约 8.1 分钟、自包含输出目录很大，放进每次构建/测试会让"改一行共享层跑全量"的成本翻几十倍；代价是 **门禁 1/2 对 WinUI 完全无感**，所以每个 WinUI 改动与任何 Core 公开面改动都必须跑 `-Full` 的门禁 3。`Tests/Extensions/AddDPlayerCoreTests.cs` 只能钉住 Core 的 DI 图，钉不住壳忘记注册自己的 `IFileDialogService`（那种缺失要到第一次构造歌单才炸）。工作实例：A5 的"死 using"整理让门禁 1/2 全绿而 WinUI 已坏，只有单壳构建会发现。
+28. **门禁走解决方案筛选器 `D-player.slnf`；WinUI 构建是 `-Full` 的第三道门禁（Phase 20 起，Phase 22 起正式并入）**：词汇只有三层，别再混——**① 门禁 1/2（每次改动，`-Fast`）**：`dotnet build D-player.slnf -c Debug --nologo -v q`（0 警告 0 错误）+ `dotnet test D-player.slnf -c Debug -v q --filter "Category!=AudioDevice"`（433 通过 / 0 失败；5 条真实音频集成由 `-Audio` 单独跑）；**② 门禁 3（`-Full`）**：`dotnet build D-player.WinUI/D-player.WinUI.csproj -c Debug --nologo -v q`（0/0），覆盖 WinUI 的 XAML 编译与 Core 公开面变化（构造参数、`IFileDialogService` 成员、`HandleDoubleClickPlay` 元数、`ViewedPlaylist` setter 等——这类改动让门禁 1/2 照样全绿，而壳已经编译不过），改到 WinUI 自身时同样跑；首次 restore 之后是增量构建，实测约 9–13 秒；**③ 整解 `D-player.sln` 构建 = 可选**，只为确认 IDE「Build Solution」没被打挂。`tools/verify-gates.ps1 -Fast` 跑门禁 1/2，`-Full` 跑门禁 1/2/3，`-Audio` 追加 5 条真实音频集成（逐步 fail-fast：任一步非零退出、**或两个构建步骤在 MSBuild 安静日志里报出任一行警告**即中止——口径是 **0 警告 0 错误**，而 `dotnet build` 只报警告时退出码仍是 0，光看退出码会把违约的构建印成 ok；`dotnet test` 那一步刻意不带 `--nologo`）。**筛选器只含 Core + WPF 壳 + Tests**，WinUI 刻意不放进 `.slnf`：Windows App SDK 一次 restore 拉 9 个子包、首次约 8.1 分钟、自包含输出目录很大，放进每次构建/测试会让"改一行共享层跑全量"的成本翻几十倍；代价是 **门禁 1/2 对 WinUI 完全无感**，所以每个 WinUI 改动与任何 Core 公开面改动都必须跑 `-Full` 的门禁 3。`Tests/Extensions/AddDPlayerCoreTests.cs` 只能钉住 Core 的 DI 图，钉不住壳忘记注册自己的 `IFileDialogService`（那种缺失要到第一次构造歌单才炸）。工作实例：A5 的"死 using"整理让门禁 1/2 全绿而 WinUI 已坏，只有单壳构建会发现。
 
 29. **用户数据目录由 UI 壳注入（Phase 20）**：`DPlayerDataPaths(Root, FolderName)`（`Directory` 是组合属性）取代此前硬编码在三个持久化服务里的 `Environment.SpecialFolder.LocalApplicationData` + `"D-player"`；`AddDPlayerCore(IConfiguration, DPlayerDataPaths)` 因此多了第二个参数。**为什么必须分开**：两壳的 `queue.json`/`settings.json` 写入者之间没有任何跨进程协调，共用目录会互相覆盖对方的队列与音量。WPF 壳继续用 `D-player`（老用户数据不搬家，`LegacyDataMigration` 的 UmaPlayer 迁移也继续只属它），WinUI 壳用 `D-player-winui`。
 
@@ -587,17 +592,17 @@ public Task CleanupAsync();
 
 **架构不变量（COUPLING.md §5）：** `PlayerViewModel` 与 `PlaylistViewModel` **互不持引用**，仅共享 `IPlaybackService` Singleton；本 Facade **不转发子 VM 的成员**，公开面只允许三类：(1) 子 VM 本体 `Player` / `Playlists` / `Library`；(2) 本类自己的生命周期 `InitializeAsync` / `CleanupAsync` / `DisposeAsync`；(3) 本类自己持有的壳级状态及其入口 `IsLibraryViewActive` / `ShowLibrary` / `ShowPlaylist`（导航状态存在 `MainViewModel`，不写进任何子 VM、也不从子 VM 读取）。在此之外再加成员——尤其是把子 VM 的属性/命令转出来——就倒退为"转发 Facade"反模式。
 
-### 5.4a `ViewModels/PlayerViewModel`（Transport 子 VM）
+### 5.4a `ViewModels/PlayerViewModel`（Transport 子 VM；Phase 32 拆分 `PlayerViewModel.Output.cs`）
 
-源生成器属性：`_isSeeking`, `_position`, `_duration`, `_playState`, `_currentTrack`, `_albumArtBytes`（Phase 7：byte[]，非 BitmapImage）, `_volume`, `_isMuted`；**Phase 13 频谱**：`_spectrumData`(float[32]), `_spectrumEnabled`, `_spectrumSensitivity`, `_spectrumColorTheme`, `_spectrumSmoothing` + 私有 `_smoothedSpectrum`；**Phase 14 均衡器**：`_equalizerEnabled`（供 PlayerBar 🎚 按钮激活态高亮）；**Phase 31 / 31.1 输出设备与窄窗音量**：`_selectedDeviceId`、`_selectedDeviceName`；派生：`VolumePercentText`（`0%`–`100%` 整数）、`SampleRateText`、`PositionNormalized`（0..1）、`SpectrumColorThemes`（["紫色","蓝色","绿色","彩虹"]）、`HasCustomOutputDevice`、`OutputDeviceToolTip`（`"音频输出：系统默认输出"` / `"音频输出：<设备名>"`），并暴露 `AdjustVolumeByStep(float delta)` 供滚轮步进调节。音量/静音图标由 View 层转换器提供，VM 不再暴露图标字符串。
+源生成器属性：`_isSeeking`, `_position`, `_duration`, `_playState`, `_currentTrack`, `_albumArtBytes`（Phase 7：byte[]，非 BitmapImage）, `_volume`, `_isMuted`；**Phase 13 频谱**：`_spectrumData`(float[32]), `_spectrumEnabled`, `_spectrumSensitivity`, `_spectrumColorTheme`, `_spectrumSmoothing` + 私有 `_smoothedSpectrum`；**Phase 14 均衡器**：`_equalizerEnabled`（供 PlayerBar 🎚 按钮激活态高亮）；**Phase 31 / 31.1 / 32 输出设备、输出模式与窄窗音量**：`_selectedDeviceId`、`_selectedDeviceName`、`_outputMode`（迁入 `PlayerViewModel.Output.cs`）；派生：`VolumePercentText`（`0%`–`100%` 整数）、`SampleRateText`（共享 `{sr:N0} Hz` / 独占 `{sr:N0} Hz · 独占`）、`PositionNormalized`（0..1）、`SpectrumColorThemes`（["紫色","蓝色","绿色","彩虹"]）、`HasCustomOutputDevice`、`IsExclusiveMode`、`HasCustomOutputSettings`（`HasCustomOutputDevice || IsExclusiveMode`）、`OutputDeviceToolTip`（独占追加 `（WASAPI 独占）`），并暴露 `AdjustVolumeByStep(float delta)` 供滚轮步进调节。音量/静音图标由 View 层转换器提供，VM 不再暴露图标字符串。
 
-构造器新增可选依赖 `IAudioDeviceManager? deviceManager = null`（DI 容器自动注入 `WasapiAudioDeviceManager`；既有多参单测无感兼容）。构造时订阅 `IPlaybackService` 的 **7 个事件**（`PositionChanged / StateChanged / DurationChanged / TrackChanged / PlaybackError / OutputDeviceError` + **Phase 13 `SpectrumDataAvailable`**）与 `_deviceManager.SelectedDeviceChanged`，并阻塞读盘加载持久化音量、频谱、EQ 与输出设备偏好（`Initialize()` 内仅做纯内存选择同步，零硬件调用；`_isInitializing` 标志抑制初始化期写盘）。**不订阅 `TrackEnded`**（那是 PlaylistViewModel 的职责）。
+构造器新增可选依赖 `IAudioDeviceManager? deviceManager = null`（DI 容器自动注入 `WasapiAudioDeviceManager`；既有多参单测无感兼容）。构造时订阅 `IPlaybackService` 的 **7 个事件**（`PositionChanged / StateChanged / DurationChanged / TrackChanged / PlaybackError / OutputDeviceError` + **Phase 13 `SpectrumDataAvailable`**）与 `_deviceManager.SelectedDeviceChanged`，并阻塞读盘加载持久化音量、频谱、EQ 与输出设备/模式偏好（`Initialize()` 调用 `InitializeOutputPreferences(settings)` 仅做纯内存同步，零硬件调用；`_isInitializing` 标志抑制初始化期写盘）。**不订阅 `TrackEnded`**（那是 PlaylistViewModel 的职责）。
 
-**Phase 31 输出设备同步与切换**：
+**Phase 31 / 32 输出设备与输出模式同步与切换（`PlayerViewModel.Output.cs`）**：
 - `GetAvailableOutputDevices()`：按需委托 `_deviceManager.EnumerateDevices()`；
-- `SelectOutputDeviceAsync(deviceId, deviceName)`：底栏菜单入口；`_deviceSelectVersion` 代际保护连续快速点击，同设备且输出健康时仅在必要时补齐名称快照，否则更新设备管理器、原子持久化 `PreferredDeviceId`/`PreferredDeviceName` 后在代际仍匹配时调用 `_player.SwitchOutputAsync()`；
-- `ApplyDialogOutputDeviceAsync(deviceId, deviceName)`：`SettingsDialog` 保存关窗后入口，不重复写盘，仅在设备 ID 变更时触发 `SwitchOutputAsync()`；
-- `HandleSelectedDeviceChanged()`：若从后台线程（如工厂内在线名称刷新）触发，先通过捕获的 UI `SynchronizationContext.Post` 封送再写观察属性；`_disposed` 守卫拦截 `CleanupAsync()` 之后的晚到投递。
+- `SelectOutputDeviceAsync(deviceId, deviceName)` / `SelectOutputModeAsync(mode)`：底栏菜单双入口，**共用 `_deviceSelectVersion` 代际计数器**防止短时间内跨设备与模式快速交错点击触发过期切流；同选择且输出健康时跳过冗余切流，输出不可用时允许重试；
+- `ApplyDialogOutputDeviceAsync(deviceId, deviceName, outputMode = WasapiShared)`：`SettingsDialog` 保存关窗后入口，不重复写盘，仅在设备 ID 或输出模式变更时触发 `SwitchOutputAsync()`；
+- `HandleSelectedDeviceChanged()`：若从后台线程触发，先通过捕获的 UI `SynchronizationContext.Post` 封送再同步 `SelectedDeviceId`、`SelectedDeviceName` 与 `OutputMode`；`_disposed` 守卫拦截 `CleanupAsync()` 之后的晚到投递。
 
 `[RelayCommand]`：`SeekStarted / SeekCompleted(normalized) / PlayPause / ToggleMute` / **`ToggleSpectrum`（Phase 13）**。
 
@@ -1132,26 +1137,28 @@ AppWindow.Closing → _cleanupCompleted ? 放行自家 Close() : args.Cancel = t
 刻意不：同步 Dispose ServiceProvider（MainViewModel 现在用无操作 IDisposable 标记让容器继续释放单例；清理仍由 MainWindow.Closing 驱动）
 ```
 
-### 7.9 输出设备切换、无输出待命与防误外放（Phase 31）
+### 7.9 输出设备切换、WASAPI 独占直通与启动无输出待命（Phase 31 / 32）
 
 ```
-启动断点续播（或离线切歌）：
-  PlayerViewModel.Initialize() → ApplyDeviceSelection(settings.PreferredDeviceId/Name) → IAudioDeviceManager（零硬件调用）
-  MainViewModel.RestoreLastPlayedAsync → LoadAsync(track) → BuildChain(..., allowHeadlessOnOutputUnavailable: true)
-    ├─ 设备在线：WasapiAudioOutputFactory 返回默认流路由或锁定设备包装器 → 正常挂载并 Seek 到断点位置（不播放）
-    └─ 指定设备离线：AudioOutputUnavailableException 被吞掉 → 安装 Output=null 无输出待命链 + Seek 就位（不弹打扰框、不跳过曲目）
+启动断点续播（Phase 32 起零硬件抢占）：
+  PlayerViewModel.Initialize() → InitializeOutputPreferences(settings) → 同步 DeviceId / DeviceName / OutputMode（零硬件调用）
+  MainViewModel.RestoreLastPlayedAsync → LoadAsync(track, attachOutput: false)
+    → BuildChain(..., attachOutput: false) 跳过 _outputFactory.CreateOutput()，直接安装 Output=null 无输出待命链 + Seek 到断点位置（不抢占系统声卡、不弹窗）
 
 用户点击 ▶（当前链 Output == null 或 OutputFaulted）：
   NAudioPlaybackService.Play() → _playIntentVersion++ → AttachOutputAndPlayAsync(targetChain, intent)
-    ├─ 设备仍离线：保持原链与当前进度不变（Paused/Stopped），触发 IPlaybackService.OutputDeviceError → MainWindow 弹 ConfirmDialog("音频输出", ...)
-    └─ 设备已通电：重建新链并 Seek 到当前进度 → Play() 续播，锁外释放旧待命链
+    ├─ WasapiAudioOutputFactory.CreateOutput() 按四象限返回 WasapiManagedWavePlayer
+    ├─ 独占模式 Init：ExclusiveWaveFormatNegotiator (32f→32i→24in32→24p→16i) → ExclusiveSilenceGateWaveProvider
+    │    → MMCSS "Pro Audio" 三档周期回退 (Event 20ms → Event DefaultDevicePeriod → Polling 60ms)
+    ├─ 离线/被占用/未允许独占/不支持采样率或 >2 声道：绝不降级共享、不触发歌单连跳 3 首，保持断点并触发 OutputDeviceError → ConfirmDialog("音频输出", ...)
+    └─ 成功：Seek 到断点位置 → Play() 起播；暂停时独占包装器开启软件静音门控（持续喂 0x00 帧保 DAC 时钟、零 DMA 残音）
 
 热切换（PlayerBar 快捷菜单 / SettingsDialog 关窗后）：
-  PlayerViewModel.SelectOutputDeviceAsync / ApplyDialogOutputDeviceAsync
+  PlayerViewModel.SelectOutputDeviceAsync / SelectOutputModeAsync / ApplyDialogOutputDeviceAsync
     → 更新 IAudioDeviceManager（+ 写 settings.json）→ NAudioPlaybackService.SwitchOutputAsync()
     → 锁内记录 wasPlaying/priorState/resumePos 摘下旧链（StopRequested=true 防误判播完）
-    → 线程池 old.Dispose() 释放旧设备 → BuildChain(..., resumePos, allowHeadlessOnOutputUnavailable: true)
-    → 在线则恢复 Playing/Paused；离线则安装 Output=null 链保进度并触发 OutputDeviceError（绝不回退系统默认外放）
+    → 线程池 old.Dispose() 释放旧设备/独占锁 → BuildChain(..., attachOutput: true, resumePos, allowHeadlessOnOutputUnavailable: true)
+    → 在线且兼容则恢复 Playing/Paused；失败则安装 Output=null 链保进度并触发 OutputDeviceError（绝不静默回退）
 ```
 
 ---
@@ -1172,7 +1179,7 @@ AppWindow.Closing → _cleanupCompleted ? 放行自家 Close() : args.Cancel = t
 ```bash
 dotnet restore D-player.slnf
 dotnet build   D-player.slnf -c Debug --nologo -v q      # 门禁 1：0 警告 0 错误
-dotnet test    D-player.slnf -c Debug -v q --filter "Category!=AudioDevice"   # 门禁 2：409 通过 / 0 失败（默认排除音频）
+dotnet test    D-player.slnf -c Debug -v q --filter "Category!=AudioDevice"   # 门禁 2：433 通过 / 0 失败（默认排除音频）
 dotnet test    D-player.slnf -c Debug -v q --filter "Category=AudioDevice"    # 5 条真实 WASAPI 集成测试（需音频设备）
 dotnet run     --project D-player.csproj                 # 跑 WPF 壳
 dotnet run     --project Tests/D-player.Tests.csproj -c Debug   # 跑测试（MTP，直接跑测试可执行程序）
@@ -1181,7 +1188,7 @@ dotnet run     --project Tests/D-player.Tests.csproj -c Debug   # 跑测试（MT
 **一次跑完（推荐，逐步 fail-fast，任一步非零退出即中止）**：
 
 ```bash
-powershell -File tools/verify-gates.ps1 -Fast   # = 门禁 1 + 门禁 2（409，默认排除音频）
+powershell -File tools/verify-gates.ps1 -Fast   # = 门禁 1 + 门禁 2（433，默认排除音频）
 powershell -File tools/verify-gates.ps1 -Full   # = 门禁 1 + 门禁 2 + 门禁 3（WinUI 单工程构建）
 powershell -File tools/verify-gates.ps1 -Full -Audio   # 再加 5 条真实音频集成（串行）
 ```
@@ -1203,9 +1210,9 @@ dotnet run   --project D-player.WinUI/D-player.WinUI.csproj -c Debug
 
 **`dotnet restore D-player.sln` 与 `dotnet build D-player.sln` 仍然存在，但不是门禁**：`.sln` 里四个工程全在，restore 会**首次**从 nuget.org 拉 Windows App SDK（当前 2.7.2；8.1 分钟是 2.5.1 时的实测），且 self-contained 输出目录很大。只有这两种情况才需要它：① 要构建/跑 WinUI；② 要确认 IDE 的「Build Solution」不被 WinUI 打挂（Phase 20 实测整解构建 0 警告 0 错误）。
 
-**测试栈（Phase 19 起；当前 xunit.v3 4.0.4）**：`xunit.v3` 4.0.4（测试工程是**可执行程序**，`OutputType=Exe`）。runner 只有一个 —— Microsoft.Testing.Platform（MTP）；上面两条测试命令是同一个 runner 的两个入口，不是"MTP + VSTest 双 runner"。**测试总数 414（409 默认 + 5 音频集成；Phase 31 验收 401 + 5，Phase 31.1 补充窄窗悬浮音量条 +8 条默认测试）**（逐文件分解见 §3 的 Tests 树）。
+**测试栈（Phase 19 起；当前 xunit.v3 4.0.4）**：`xunit.v3` 4.0.4（测试工程是**可执行程序**，`OutputType=Exe`）。runner 只有一个 —— Microsoft.Testing.Platform（MTP）；上面两条测试命令是同一个 runner 的两个入口，不是"MTP + VSTest 双 runner"。**测试总数 438（433 默认 + 5 音频集成；Phase 32 新增 24 条默认测试，Phase 31.1/31.2 基线 409 + 5）**（逐文件分解见 §3 的 Tests 树）。
 
-> **测试过滤实测（2026-12-16 Phase 31.1）**：`--filter "Category!=AudioDevice"` 实跑 **409** 通过、0 失败、0 跳过；`Category=AudioDevice` 实跑 **5** 通过、0 失败、0 跳过。Phase 31 的 401、Phase 30 的 363、Phase 29 的 337 与更早读数（Phase 27 310、Phase 26/25/24）保留为历史；需要真实输出路径时用 `verify-gates.ps1 -Audio` 追加。
+> **测试过滤实测（2026-12-17 Phase 32）**：`--filter "Category!=AudioDevice"` 实跑 **433** 通过、0 失败、0 跳过；`Category=AudioDevice` 实跑 **5** 通过、0 失败、0 跳过。Phase 31.1 的 409、Phase 31 的 401、Phase 30 的 363、Phase 29 的 337 与更早读数保留为历史；需要真实输出路径时用 `verify-gates.ps1 -Audio` 追加。
 
 > `dotnet test` 之所以还能跑，靠仓库根 `global.json` 的 `{"test":{"runner":"Microsoft.Testing.Platform"}}`（.NET 11 SDK 的原生 opt-in，机制不变、Phase 28 已实测有效）。csproj 现在只保留 `xunit.v3` + `NSubstitute`（2026-11-02 移除 `Microsoft.NET.Test.Sdk`、`xunit.runner.visualstudio`、`coverlet.collector` 与 `TestingPlatformDotnetTestSupport`；IDE 测试发现不再保证，需要时再加回）。**删除 `global.json` 会让 `dotnet test D-player.slnf` 失败**（Microsoft.Testing.Platform 2.x 在 .NET 11 SDK 上不再支持 VSTest 目标）。
 >
@@ -1247,7 +1254,8 @@ dotnet publish D-player.csproj -c Release -r win-x64 \
   - **快照契约**：每帧仍新建一份 `float[BarCount]` 快照（128 B）再发事件，订阅者不能篡改下一帧；这份分配属 FFT 线程，**不计入**"音频线程零分配"。`PlayerViewModel.HandleSpectrumData` 自 Phase 30 起**原地**乘灵敏度（快照归它所有，不再二次 `ToArray()`），只在发布给 WPF 绑定时复制一次；同一份数组被重复消费是破坏性契约。
   - **性能口径**：`tools/AudioBench` 是人工基线工具（不进 `D-player.slnf`、不进日常门禁），读数见 [PHASE30-AUDIO-BASELINE.md](./PHASE30-AUDIO-BASELINE.md)（改前）与 [PHASE30-AUDIO-AFTER.md](./PHASE30-AUDIO-AFTER.md)（改后）。改写后 `aggregator` 行只剩 producer `Read` 成本，**不能**与基线的 `aggregator` 行相减；`full-chain` 行才是音频线程总成本主对照。`thread alloc` 地板恒为 40 B/run（baseline 的 `eq-off` 也是 40），属 harness；`process alloc` 含 FFT 线程每帧快照。
 - **音频集成测试的并行度**（Phase 19）：仓库有 5 条测试真实占用 WASAPI 设备（`NAudioPlaybackServiceConcurrencyTests` 3 条 + `NAudioPlaybackServiceStopSemanticsTests` 2 条）。迁到 xunit v3 时在默认并行下实测：结论是 **level 0 —— 沿用 xunit v3 的默认并行，既没有加 `[Collection("AudioDevice")]`，也没有 `Tests/AssemblyInfo.cs` / `DisableTestParallelization`**。证据：10 次 MTP 运行 + 3 次 `dotnet test` 运行，每次都是 161 通过 / 0 失败 / 0 跳过（含那 5 条真设备用例），单次墙钟 5.875–6.249 s、runner 内 1.69–1.95 s。改这两个测试类或新增音频测试时沿用同一约束；若真出现设备争用/时序漂移，再按设计稿 §5.3 的顺序收紧（先给音频测试类加同一个 `[Collection("AudioDevice")]`，仍不稳才全局禁用并行）。
-- **音频集成测试已从默认门禁拆出（2026-11-02）**：5 条测试现在都带 `[Trait("Category","AudioDevice")]` + `[Collection("AudioDevice")]`；默认门禁用 `Category!=AudioDevice`（Phase 25 收尾 283、Phase 26 验收 294、Phase 27 实现 310、Phase 29 实现 337、Phase 30 实现 363、Phase 31 验收 401 为历史；Phase 31.1 验收实跑 **409**），`verify-gates.ps1 -Audio` 单独串行跑这 5 条。Phase 19 的默认并行结论保留为历史。**计数口径见 §8.2 的实测块**：总数 414 = 409 默认 + 5 音频（Phase 31 新增 38 条、Phase 31.1 新增 8 条默认测试）。
+- **音频集成测试已从默认门禁拆出（2026-11-02）**：5 条测试现在都带 `[Trait("Category","AudioDevice")]` + `[Collection("AudioDevice")]`；默认门禁用 `Category!=AudioDevice`（Phase 25 收尾 283、Phase 26 验收 294、Phase 27 实现 310、Phase 29 实现 337、Phase 30 实现 363、Phase 31 验收 401、Phase 31.1 验收 409 为历史；Phase 32 验收实跑 **433**），`verify-gates.ps1 -Audio` 单独串行跑这 5 条。Phase 19 的默认并行结论保留为历史。**计数口径见 §8.2 的实测块**：总数 438 = 433 默认 + 5 音频（Phase 32 新增 24 条默认测试）。
+- **WASAPI 独占模式关键陷阱（Phase 32）**：① `WithDefaultDeviceStreamRouting()` 不可与 `WithExclusiveMode()` 混用，「系统默认 + 独占」必须经 `TryGetDefaultAudioEndpoint` 获取当前默认 `MMDevice` 但绝不写回 `SelectedDeviceId`；② `MMDevice.AudioClient` 在 `NAudio.Wasapi 3.3.0` 已标记 Obsolete（`CS0618`），读取 `DefaultDevicePeriod` 必须改用 `using var ac = device.CreateAudioClient();`；③ `NAudio.Wasapi 3.3.0` 的 `WasapiPlayer.Pause()` 在独占下不写静音帧会导致硬件 DMA 复读残音，必须由 `ExclusiveSilenceGateWaveProvider` 输出全 `0x00` 帧并在 `Stop()` / 异常 `PlaybackStopped` 时立即复位；④ `NAudio.Core 3.3.0` 的 `IWaveProvider` / `ISampleProvider` 主路径为 `Read(Span<T>)`；⑤ 独占模式失败绝不静默降级共享模式，`IsOutputSetupException` 必须包含 `NotSupportedException` 与 `ArgumentException` 以免触发歌单坏文件连跳 3 首。
 - **库播放队列不得加入 `Playlists` 集合（Phase 24）**：`PlaylistsViewModel` 私有持有 `_libraryPlayback`（Id `__library-playback__`），只通过 `LibraryPlayback` 投影暴露。侧栏拖拽重排按 `ListBox` 索引调用 `MovePlaylistCommand`，把隐藏项塞进集合会让索引与歌单错位；同时它也不该出现在 `queue.json` 的可见歌单数组里（`QueueState.LibraryPlayback` 是独立字段）。只有 `CurrentPlaylistId` 能指向它。
 - **不可用库根必须与空根分开（Phase 24）**：`LibraryScannerService.ScanFolder` 会吞掉 Unauthorized/IO 异常并返回空集合；`LibraryViewModel` 必须走 `ScanFolderWithStatus` 的 `ScanUnavailable`，跳过该根的缓存写入，否则一次离线的移动硬盘会被当成"所有文件已删除"而清空 `library-cache.json`。手工刷新路径同理。
 - **库封面与网格的规模边界（Phase 24）**：封面只按专辑首曲惰性读取（`EnsureCoverAsync`），tile/详情头部 `Loaded` 才触发；专辑页是非虚拟化 `WrapPanel`。不要改成"扫描时读全部封面"（几千张字节数组常驻内存）或依赖虚拟化——后者是独立子系统，本阶段明确不做（设计 §9）。
@@ -1282,8 +1290,9 @@ dotnet publish D-player.csproj -c Release -r win-x64 \
 - PROJECT.md（本文）— 架构、模块、数据流
 - [COUPLING.md](./COUPLING.md) — 耦合分析与隐式契约
 - [README.md](./README.md) — 文档地图
-- [PHASE31-ACCEPTANCE.md](./PHASE31-ACCEPTANCE.md) — Phase 31 音频输出设备切换验收（当前；core + 实机 GUI 验收完成 2026-12-15）
-- [PHASE30-ACCEPTANCE.md](./PHASE30-ACCEPTANCE.md) — Phase 30 音频实时路径性能重写验收（上一阶段；core + GUI 验收完成 2026-11-13）
+- [PHASE32-ACCEPTANCE.md](./PHASE32-ACCEPTANCE.md) — Phase 32 WASAPI Exclusive 独占音频输出模式验收（当前；core + 实机 GUI 验收完成 2026-12-17）
+- [PHASE31-ACCEPTANCE.md](./PHASE31-ACCEPTANCE.md) — Phase 31 音频输出设备切换验收（上一阶段；含 31.1 / 31.2，2026-12-15 / 12-16 / 12-17）
+- [PHASE30-ACCEPTANCE.md](./PHASE30-ACCEPTANCE.md) — Phase 30 音频实时路径性能重写验收（历史；2026-11-13）
 - [PHASE30-AUDIO-BASELINE.md](./PHASE30-AUDIO-BASELINE.md) / [PHASE30-AUDIO-AFTER.md](./PHASE30-AUDIO-AFTER.md) — Phase 30 改写前/后 AudioBench 读数（含 `-RUN2` 复跑）
 - [PHASE29-ACCEPTANCE.md](./PHASE29-ACCEPTANCE.md) — Phase 29 非音频路径现代化验收（历史）
 - [PHASE28-ACCEPTANCE.md](./PHASE28-ACCEPTANCE.md) — Phase 28 升级到 .NET 11 验收（历史）
@@ -1298,8 +1307,9 @@ dotnet publish D-player.csproj -c Release -r win-x64 \
 - [PHASE21-ACCEPTANCE.md](./PHASE21-ACCEPTANCE.md)
 - [PHASE20-COMPARISON.md](./PHASE20-COMPARISON.md)
 
-**当前设计稿（Phase 14–31.2，按需查阅）**
-- `docs/superpowers/specs/` — Phase 14–31.2 的 D-player 设计稿；Phase 24/25 库视图与搜索/监听、Phase 26 库→歌单、Phase 28 net11 升级、Phase 29 非音频现代化、Phase 30 音频实时路径、Phase 31 音频输出设备切换、Phase 31.1 窄窗悬浮音量条与 Phase 31.2 工具栏自适应设计稿是当前实现的直接依据。
+**当前设计稿（Phase 14–32，按需查阅）**
+- `docs/superpowers/specs/` — Phase 14–32 的 D-player 设计稿；Phase 24/25 库视图与搜索/监听、Phase 26 库→歌单、Phase 28 net11 升级、Phase 29 非音频现代化、Phase 30 音频实时路径、Phase 31 音频输出设备切换、Phase 31.1 窄窗悬浮音量条、Phase 31.2 工具栏自适应与 Phase 32 WASAPI 独占模式设计稿是当前实现的直接依据。
+- [Phase 32 设计：WASAPI Exclusive 独占音频输出模式](./superpowers/specs/2026-12-17-d-player-phase32-wasapi-exclusive-design.md) — `AudioOutputMode`、`ExclusiveWaveFormatNegotiator` 5 档高位深零分配协商、软件静音门控暂停、MMCSS `"Pro Audio"` 三档同步周期回退、`LoadAsync(attachOutput: false)` 启动无输出待命、`PlayerViewModel.Output.cs` 拆分与 WPF 双入口同步。
 - [Phase 31.2 补充设计：曲目列表顶部工具栏窄窗自适应](./superpowers/specs/2026-12-17-d-player-playlist-toolbar-responsive-design.md) — 双列防撞结构、恒定阈值 `>= 456px` / `28×28` 纯图标紧凑单行 `>= 156px` / `< 156px` 右边距左对齐折行兜底、5 枚中文 `ToolTip` 与 `清空` `DangerHover`。
 - [Phase 31.1 补充设计：窄窗底部播放栏悬浮音量条](./superpowers/specs/2026-12-16-d-player-narrow-volume-popup-design.md) — `< 685px` 悬停 `MuteButton` 竖向音量胶囊、`Controls.xaml` 竖向触发器、防断触防幽灵弹窗生命周期与滚轮 `±5%` 步进。
 - [Phase 31 设计：音频输出设备切换](./superpowers/specs/2026-12-14-d-player-phase31-audio-device-switching-design.md) — `WasapiAudioDeviceManager` 与 `WasapiAudioOutputFactory`、无输出待命与 `SwitchOutputAsync` 热切、指定设备离线严防回退外放、WPF 底栏菜单与设置下拉交互、三档窄窗排版与验收计划。
@@ -1311,6 +1321,6 @@ dotnet publish D-player.csproj -c Release -r win-x64 \
 **归档（历史执行材料）**
 - `docs/archive/specs/` — UmaPlayer 时代（Phase 1–13）设计稿。
 - `docs/archive/plans/` — Phase 1–23 实现计划（执行清单，已被代码、验收记录与 git 历史覆盖）。
-- 九份 Phase 24–31.2 计划刻意未跟踪，保留在 `docs/superpowers/plans/` 本地工作区，不属于仓库发布面。
+- 十份 Phase 24–32 计划刻意未跟踪，保留在 `docs/superpowers/plans/` 本地工作区，不属于仓库发布面。
 
 **查历史提交**：`git log --oneline --all`；按阶段查用 `git log --grep "phase24"` / `git log --grep "phase25"` / `git log --grep "phase26"`。细节不再复制到文档里。

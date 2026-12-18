@@ -1,0 +1,158 @@
+using DPlayer.Models;
+
+namespace DPlayer.Services;
+
+public sealed partial class NAudioPlaybackService
+{
+    /// <summary>调用方期望在当前链（或热切/补挂后的新链）上预装载的下一曲。</summary>
+    private Track? _desiredNextTrack;
+
+    /// <summary>预装载代际：SetNextTrackAsync / LoadAsync / Stop / Unload / Dispose / 重装均递增。</summary>
+    private long _nextTrackVersion;
+
+    /// <summary>最近一次已被音频线程消费切入的预装载代际，避免切槽后热切输出重复重装已播曲目。</summary>
+    private long _consumedNextTrackVersion;
+
+    /// <summary>最近一次后台预装载任务，供确定性单测无延时等待完成。</summary>
+    private Task _pendingNextTrackTask = Task.CompletedTask;
+
+    internal Task PendingNextTrackTask => Volatile.Read(ref _pendingNextTrackTask);
+
+    public event Action<Track>? GaplessTransitioned;
+
+    public Task SetNextTrackAsync(Track? track)
+    {
+        if (track is null)
+        {
+            PlaybackChain? chainToClear;
+            lock (_chainGate)
+            {
+                ResetDesiredNextTrackLocked();
+                chainToClear = _current;
+            }
+
+            chainToClear?.Gapless.ClearNext();
+            return Task.CompletedTask;
+        }
+
+        PlaybackChain? chain;
+        long version;
+        lock (_chainGate)
+        {
+            if (_disposed)
+                return Task.CompletedTask;
+
+            _desiredNextTrack = track;
+            version = ++_nextTrackVersion;
+            chain = _current;
+        }
+
+        if (chain is null || chain.StopRequested)
+            return Task.CompletedTask;
+
+        var task = PrepareNextOnChainAsync(chain, track, version);
+        Volatile.Write(ref _pendingNextTrackTask, task);
+        return task;
+    }
+
+    private Task PrepareNextOnChainAsync(PlaybackChain targetChain, Track track, long version) =>
+        Task.Run(() =>
+        {
+            IAudioSource? candidate = null;
+            try
+            {
+                candidate = _sourceFactory.Create(track.FilePath);
+                if (!GaplessSampleProvider.IsFormatCompatible(
+                        targetChain.Gapless.WaveFormat,
+                        candidate.ToSampleProvider().WaveFormat))
+                {
+                    candidate.Dispose();
+                    ClearNextIfVersionCurrent(targetChain, version);
+                    return;
+                }
+            }
+            catch
+            {
+                try { candidate?.Dispose(); } catch { }
+                ClearNextIfVersionCurrent(targetChain, version);
+                return;
+            }
+
+            bool armed = false;
+            lock (_chainGate)
+            {
+                if (!_disposed
+                    && version == _nextTrackVersion
+                    && ReferenceEquals(_current, targetChain)
+                    && !targetChain.StopRequested)
+                {
+                    armed = targetChain.Gapless.TryArmNext(track, candidate, version);
+                }
+            }
+
+            if (!armed)
+            {
+                try { candidate.Dispose(); } catch { }
+            }
+        });
+
+    private void ClearNextIfVersionCurrent(PlaybackChain targetChain, long version)
+    {
+        bool shouldClear;
+        lock (_chainGate)
+        {
+            shouldClear = !_disposed
+                && version == _nextTrackVersion
+                && ReferenceEquals(_current, targetChain);
+        }
+
+        if (shouldClear)
+            targetChain.Gapless.ClearNext();
+    }
+
+    private void ResetDesiredNextTrackLocked()
+    {
+        _desiredNextTrack = null;
+        _nextTrackVersion++;
+    }
+
+    private (Track Track, long Version)? ScheduleReArmNextTrackLocked(PlaybackChain newChain)
+    {
+        if (_desiredNextTrack is not { } desired || newChain.StopRequested)
+            return null;
+
+        if (Volatile.Read(ref _consumedNextTrackVersion) == _nextTrackVersion)
+            return null;
+
+        var version = ++_nextTrackVersion;
+        return (desired, version);
+    }
+
+    private void StartScheduledReArm(PlaybackChain newChain, (Track Track, long Version)? pendingReArm)
+    {
+        if (pendingReArm is not { } item)
+            return;
+
+        var task = PrepareNextOnChainAsync(newChain, item.Track, item.Version);
+        Volatile.Write(ref _pendingNextTrackTask, task);
+    }
+
+    private void OnChainGaplessTransitioned(PlaybackChain chain, Track actualNextTrack, long slotVersion)
+    {
+        Volatile.Write(ref _consumedNextTrackVersion, slotVersion);
+
+        // 在音频线程切槽瞬间直接 Post，确保按 FIFO 严格先于后续同线程 OnPlaybackStopped；
+        // UI 派发守卫刻意不过滤 StopRequested：若切槽后用户才调用 Stop()，活跃槽已切到新曲并归零，
+        // UI 与队列必须同步推进到新曲，避免再次 Play() 时画面与出声曲目错位。
+        _syncContext.Post(_ =>
+        {
+            if (_disposed || !ReferenceEquals(Volatile.Read(ref _current), chain))
+                return;
+
+            PositionChanged?.Invoke(TimeSpan.Zero);
+            DurationChanged?.Invoke(actualNextTrack.Duration);
+            TrackChanged?.Invoke(actualNextTrack);
+            GaplessTransitioned?.Invoke(actualNextTrack);
+        }, null);
+    }
+}

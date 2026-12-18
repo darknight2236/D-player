@@ -34,8 +34,7 @@ public sealed partial class NAudioPlaybackService
                 if (_disposed || old == null) return;
 
                 wasPlaying = _state == PlayState.Playing;
-                track = old.Track;
-                resumePos = TryGetPosition(old);
+                (track, resumePos) = old.Gapless.SnapshotActiveState();
                 priorNonPlayingState = (_state == PlayState.Stopped && resumePos == TimeSpan.Zero)
                     ? PlayState.Stopped
                     : PlayState.Paused;
@@ -87,6 +86,7 @@ public sealed partial class NAudioPlaybackService
             bool install;
             long session = 0;
             bool startPolling = false;
+            (Track Track, long Version)? pendingReArm = null;
             lock (_chainGate)
             {
                 install = !_disposed && cancelVersion == _loadCancelVersion && newChain != null;
@@ -116,6 +116,8 @@ public sealed partial class NAudioPlaybackService
                     {
                         SetState(wasPlaying || resumePos > TimeSpan.Zero ? PlayState.Paused : PlayState.Stopped);
                     }
+
+                    pendingReArm = ScheduleReArmNextTrackLocked(newChain);
                 }
             }
 
@@ -124,6 +126,8 @@ public sealed partial class NAudioPlaybackService
                 newChain?.Dispose();
                 return;
             }
+
+            StartScheduledReArm(newChain!, pendingReArm);
 
             if (startPolling)
                 _ = PollPositionAsync(session);
@@ -157,8 +161,7 @@ public sealed partial class NAudioPlaybackService
                 if (_disposed || !ReferenceEquals(_current, targetChain) || intentVersion != _playIntentVersion)
                     return;
 
-                track = targetChain.Track;
-                resumePos = TryGetPosition(targetChain);
+                (track, resumePos) = targetChain.Gapless.SnapshotActiveState();
                 config = SnapshotBuildConfigLocked();
             }
 
@@ -211,6 +214,7 @@ public sealed partial class NAudioPlaybackService
             long session = 0;
             TimeSpan finalResumePos = resumePos;
             AudioOutputUnavailableException? playFailed = null;
+            (Track Track, long Version)? pendingReArm = null;
 
             lock (_chainGate)
             {
@@ -220,15 +224,7 @@ public sealed partial class NAudioPlaybackService
                     // 补挂阻塞于 Init 期间用户可能拖过进度条：安装前同步一次最新位置
                     finalResumePos = TryGetPosition(targetChain);
                     if (finalResumePos != resumePos)
-                    {
-                        try
-                        {
-                            newChain.Source.CurrentTime = ClampToDuration(finalResumePos, newChain.Track.Duration);
-                        }
-                        catch (ObjectDisposedException)
-                        {
-                        }
-                    }
+                        newChain.Gapless.TrySeek(finalResumePos);
 
                     targetChain.StopRequested = true;
                     _current = newChain;
@@ -239,6 +235,8 @@ public sealed partial class NAudioPlaybackService
                         SetState(finalResumePos > TimeSpan.Zero ? PlayState.Paused : PlayState.Stopped);
                         playFailed = ToOutputUnavailableException(playEx!);
                     }
+
+                    pendingReArm = ScheduleReArmNextTrackLocked(newChain);
                 }
             }
 
@@ -249,6 +247,7 @@ public sealed partial class NAudioPlaybackService
             }
 
             targetChain.Dispose();
+            StartScheduledReArm(newChain, pendingReArm);
 
             if (playFailed != null)
             {
@@ -279,14 +278,14 @@ public sealed partial class NAudioPlaybackService
         out AudioOutputUnavailableException? outputUnavailable)
     {
         outputUnavailable = null;
-        IAudioSource? source = null;
+        GaplessSampleProvider? gapless = null;
         SampleAggregator? aggregator = null;
         IWavePlayer? output = null;
         PlaybackChain? chain = null;
 
         try
         {
-            (source, var equalizer, aggregator, var volumeProvider) = OpenSourceAndPipeline(track, initialPosition, config);
+            (gapless, var equalizer, aggregator, var volumeProvider) = OpenSourceAndPipeline(track, initialPosition, config);
 
             if (attachOutput)
             {
@@ -303,7 +302,7 @@ public sealed partial class NAudioPlaybackService
                 }
             }
 
-            chain = FinalizeChain(track, source, equalizer, aggregator, volumeProvider, output);
+            chain = FinalizeChain(gapless, equalizer, aggregator, volumeProvider, output);
             return chain;
         }
         catch
@@ -311,7 +310,7 @@ public sealed partial class NAudioPlaybackService
             if (chain != null)
                 chain.Dispose();
             else
-                DisposePartialResources(output, aggregator, source);
+                DisposePartialResources(output, aggregator, gapless);
             throw;
         }
     }
@@ -319,7 +318,7 @@ public sealed partial class NAudioPlaybackService
     private AttachBuildResult TryBuildAttachedChain(Track track, TimeSpan resumePos, ChainBuildConfig config)
     {
         IWavePlayer? output = null;
-        IAudioSource? source = null;
+        GaplessSampleProvider? gapless = null;
         SampleAggregator? aggregator = null;
 
         try
@@ -334,7 +333,7 @@ public sealed partial class NAudioPlaybackService
                 return AttachBuildResult.FromOutputError(ToOutputUnavailableException(ex));
             }
 
-            (source, var equalizer, aggregator, var volumeProvider) = OpenSourceAndPipeline(track, resumePos, config);
+            (gapless, var equalizer, aggregator, var volumeProvider) = OpenSourceAndPipeline(track, resumePos, config);
 
             try
             {
@@ -342,40 +341,41 @@ public sealed partial class NAudioPlaybackService
             }
             catch (Exception ex) when (IsOutputSetupException(ex))
             {
-                DisposePartialResources(output, aggregator, source);
+                DisposePartialResources(output, aggregator, gapless);
                 return AttachBuildResult.FromOutputError(ToOutputUnavailableException(ex));
             }
 
-            var chain = FinalizeChain(track, source, equalizer, aggregator, volumeProvider, output);
+            var chain = FinalizeChain(gapless, equalizer, aggregator, volumeProvider, output);
             return AttachBuildResult.FromChain(chain);
         }
         catch (Exception ex)
         {
-            DisposePartialResources(output, aggregator, source);
+            DisposePartialResources(output, aggregator, gapless);
             return AttachBuildResult.FromSourceError(ex);
         }
     }
 
-    private (IAudioSource Source, EqualizerSampleProvider Equalizer, SampleAggregator Aggregator, VolumeSampleProvider Volume)
+    private (GaplessSampleProvider Gapless, EqualizerSampleProvider Equalizer, SampleAggregator Aggregator, VolumeSampleProvider Volume)
         OpenSourceAndPipeline(Track track, TimeSpan? initialPosition, ChainBuildConfig config)
     {
         var source = _sourceFactory.Create(track.FilePath);
+        GaplessSampleProvider? gapless = null;
         SampleAggregator? aggregator = null;
         try
         {
             if (initialPosition is { } pos && pos > TimeSpan.Zero)
                 source.CurrentTime = ClampToDuration(pos, source.TotalTime);
 
-            // Phase 13/14: ToSample → EqualizerSampleProvider → SampleAggregator
-            // EQ 置于 SampleAggregator 之前 → 频谱可视化反映 EQ 处理后的信号
-            var equalizer = new EqualizerSampleProvider(source.ToSampleProvider(), config.EqConfig);
+            // Phase 34: GaplessSampleProvider → EqualizerSampleProvider → SampleAggregator → VolumeSampleProvider
+            gapless = new GaplessSampleProvider(track, source);
+            var equalizer = new EqualizerSampleProvider(gapless, config.EqConfig);
             aggregator = new SampleAggregator(equalizer, config.SpectrumConfig);
             var volumeProvider = new VolumeSampleProvider(aggregator) { Volume = config.Volume };
-            return (source, equalizer, aggregator, volumeProvider);
+            return (gapless, equalizer, aggregator, volumeProvider);
         }
         catch
         {
-            DisposePartialResources(null, aggregator, source);
+            DisposePartialResources(null, aggregator, (IDisposable?)gapless ?? source);
             throw;
         }
     }
@@ -387,28 +387,22 @@ public sealed partial class NAudioPlaybackService
         float Volume, EqualizerConfig EqConfig, SpectrumConfig SpectrumConfig);
 
     private PlaybackChain FinalizeChain(
-        Track track,
-        IAudioSource source,
+        GaplessSampleProvider gapless,
         EqualizerSampleProvider equalizer,
         SampleAggregator aggregator,
         VolumeSampleProvider volumeProvider,
         IWavePlayer? output)
     {
-        var actualTrack = track with
-        {
-            Duration = source.TotalTime,
-            SampleRate = source.WaveFormat.SampleRate
-        };
-
         var chain = new PlaybackChain
         {
-            Source = source,
+            Gapless = gapless,
             Equalizer = equalizer,
             Aggregator = aggregator,
             Volume = volumeProvider,
-            Output = output,
-            Track = actualTrack
+            Output = output
         };
+
+        gapless.SetTransitionCallback((nextTrack, ver) => OnChainGaplessTransitioned(chain, nextTrack, ver));
 
         chain.SpectrumHandler = data =>
         {
@@ -485,11 +479,8 @@ public sealed partial class NAudioPlaybackService
         }, null);
     }
 
-    private static TimeSpan TryGetPosition(PlaybackChain chain)
-    {
-        try { return ClampToDuration(chain.Source.CurrentTime, chain.Track.Duration); }
-        catch (ObjectDisposedException) { return TimeSpan.Zero; }
-    }
+    private static TimeSpan TryGetPosition(PlaybackChain chain) =>
+        chain.Gapless.TryGetCurrentTime();
 
     private static bool IsOutputSetupException(Exception ex) =>
         ex is AudioOutputUnavailableException
@@ -503,11 +494,11 @@ public sealed partial class NAudioPlaybackService
         ?? new AudioOutputUnavailableException(null, DeviceOpenFailedMessage, ex);
 
     private static void DisposePartialResources(
-        IWavePlayer? output, SampleAggregator? aggregator, IAudioSource? source)
+        IWavePlayer? output, SampleAggregator? aggregator, IDisposable? headResource)
     {
         try { output?.Dispose(); } catch { }
         try { aggregator?.Dispose(); } catch { }
-        try { source?.Dispose(); } catch { }
+        try { headResource?.Dispose(); } catch { }
     }
 
     private readonly record struct AttachBuildResult(
@@ -529,12 +520,11 @@ public sealed partial class NAudioPlaybackService
     {
         private int _disposed;
 
-        public required IAudioSource Source { get; init; }
+        public required GaplessSampleProvider Gapless { get; init; }
         public required EqualizerSampleProvider Equalizer { get; init; }
         public required SampleAggregator Aggregator { get; init; }
         public required VolumeSampleProvider Volume { get; init; }
         public required IWavePlayer? Output { get; init; }
-        public required Track Track { get; init; }
         public volatile bool StopRequested;
         public volatile bool OutputFaulted;
         public Action<float[]>? SpectrumHandler;
@@ -554,7 +544,7 @@ public sealed partial class NAudioPlaybackService
                 try { Output.Dispose(); } catch { }
             }
             try { Aggregator.Dispose(); } catch { }
-            try { Source.Dispose(); } catch { }
+            try { Gapless.Dispose(); } catch { }
         }
     }
 }

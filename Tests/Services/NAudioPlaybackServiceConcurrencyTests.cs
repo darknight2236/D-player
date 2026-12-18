@@ -188,4 +188,104 @@ public sealed class NAudioPlaybackServiceConcurrencyTests : IDisposable
             service.Dispose();
         }
     }
+
+    [Fact]
+    public async Task GaplessTransition_SharedMode_TwoSameFormatWavs_AdvancesWithoutOutputErrorAndEndsOnSecondTrack()
+    {
+        var wav1 = Path.Combine(_tempDir, "gapless-shared-1.wav");
+        var wav2 = Path.Combine(_tempDir, "gapless-shared-2.wav");
+        TestAudio.WriteWav(wav1, seconds: 1, amplitude: 0, sampleRate: 48000, channels: 2);
+        TestAudio.WriteWav(wav2, seconds: 1, amplitude: 0, sampleRate: 48000, channels: 2);
+
+        using var service = new NAudioPlaybackService();
+        var transitioned = new TaskCompletionSource<Track>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        string? outputError = null;
+
+        service.GaplessTransitioned += track => transitioned.TrySetResult(track);
+        service.TrackEnded += () => ended.TrySetResult();
+        service.OutputDeviceError += msg =>
+        {
+            outputError = msg;
+            transitioned.TrySetException(new InvalidOperationException($"Unexpected OutputDeviceError: {msg}"));
+            ended.TrySetException(new InvalidOperationException($"Unexpected OutputDeviceError: {msg}"));
+        };
+
+        await service.LoadAsync(TrackFor(wav1));
+        service.Play();
+        await service.SetNextTrackAsync(TrackFor(wav2));
+
+        var transitionFinished = await Task.WhenAny(
+            transitioned.Task,
+            Task.Delay(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken));
+        Assert.Same(transitioned.Task, transitionFinished);
+        var activeAfterTransition = await transitioned.Task;
+        Assert.Equal(wav2, activeAfterTransition.FilePath);
+
+        var endFinished = await Task.WhenAny(
+            ended.Task,
+            Task.Delay(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken));
+        Assert.Same(ended.Task, endFinished);
+        await ended.Task;
+        Assert.Null(outputError);
+    }
+
+    [Fact]
+    public async Task GaplessTransition_ExclusiveMode_TwoSameFormatWavs_AdvancesWithoutOutputErrorAndEndsOnSecondTrack()
+    {
+        var wav1 = Path.Combine(_tempDir, "gapless-exclusive-1.wav");
+        var wav2 = Path.Combine(_tempDir, "gapless-exclusive-2.wav");
+        TestAudio.WriteWav(wav1, seconds: 1, amplitude: 0, sampleRate: 48000, channels: 2);
+        TestAudio.WriteWav(wav2, seconds: 1, amplitude: 0, sampleRate: 48000, channels: 2);
+
+        var deviceManager = new WasapiAudioDeviceManager();
+        deviceManager.SelectOutputMode(AudioOutputMode.WasapiExclusive);
+        using var service = new NAudioPlaybackService(new WasapiAudioOutputFactory(deviceManager));
+
+        await service.LoadAsync(TrackFor(wav1));
+        if (service.IsOutputUnavailable)
+        {
+            foreach (var dev in deviceManager.EnumerateDevices())
+            {
+                deviceManager.SelectDevice(dev.Id, dev.Name);
+                await service.LoadAsync(TrackFor(wav1));
+                if (!service.IsOutputUnavailable)
+                {
+                    break;
+                }
+            }
+        }
+
+        Assert.False(service.IsOutputUnavailable, "需要至少一台可独占打开的在线 WASAPI 输出设备");
+
+        var transitioned = new TaskCompletionSource<Track>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        string? outputError = null;
+
+        service.GaplessTransitioned += track => transitioned.TrySetResult(track);
+        service.TrackEnded += () => ended.TrySetResult();
+        service.OutputDeviceError += msg =>
+        {
+            outputError = msg;
+            transitioned.TrySetException(new InvalidOperationException($"Unexpected OutputDeviceError: {msg}"));
+            ended.TrySetException(new InvalidOperationException($"Unexpected OutputDeviceError: {msg}"));
+        };
+
+        service.Play();
+        await service.SetNextTrackAsync(TrackFor(wav2));
+
+        var transitionFinished = await Task.WhenAny(
+            transitioned.Task,
+            Task.Delay(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken));
+        Assert.Same(transitioned.Task, transitionFinished);
+        var activeAfterTransition = await transitioned.Task;
+        Assert.Equal(wav2, activeAfterTransition.FilePath);
+
+        var endFinished = await Task.WhenAny(
+            ended.Task,
+            Task.Delay(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken));
+        Assert.Same(ended.Task, endFinished);
+        await ended.Task;
+        Assert.Null(outputError);
+    }
 }

@@ -48,6 +48,13 @@ public interface IPlaybackService : IDisposable
     /// <summary>跳转到指定播放位置。</summary>
     void Seek(TimeSpan position);
 
+    /// <summary>
+    /// 预装载同规格下一曲以供曲尾采样级无缝衔接；传入 <c>null</c> 取消已预装槽位。
+    /// 若下一曲采样率/声道不兼容或解码源打开失败，静默放弃并正常返回，绝不抛异常也不触发 <see cref="PlaybackError"/>，
+    /// 当前曲自然播完后将回退到 <see cref="TrackEnded"/>。
+    /// </summary>
+    Task SetNextTrackAsync(Track? track);
+
     // —— 事件（所有事件保证在 UI 线程触发） ——
     event Action<PlayState> StateChanged;
     event Action<TimeSpan> PositionChanged;
@@ -67,6 +74,12 @@ public interface IPlaybackService : IDisposable
     /// 用于实现自动下一首：VM 订阅此事件计算并播放下一首。
     /// </summary>
     event Action? TrackEnded;
+
+    /// <summary>
+    /// 曲尾无缝衔接切入已预装载的下一曲时触发（已在 UI 线程），
+    /// 在同批次 <c>PositionChanged(Zero) → DurationChanged → TrackChanged</c> 之后派发。
+    /// </summary>
+    event Action<Track>? GaplessTransitioned;
 
     /// <summary>
     /// 频谱数据可用事件（每帧 FFT 计算后触发，已在 UI 线程）。

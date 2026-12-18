@@ -80,8 +80,8 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
     internal Task PendingAttachTask => Volatile.Read(ref _pendingAttachTask);
 
     public PlayState State => _state;
-    public Track? CurrentTrack => Volatile.Read(ref _current)?.Track;
-    public TimeSpan Duration => Volatile.Read(ref _current)?.Track.Duration ?? TimeSpan.Zero;
+    public Track? CurrentTrack => Volatile.Read(ref _current)?.Gapless.ActiveTrack;
+    public TimeSpan Duration => Volatile.Read(ref _current)?.Gapless.ActiveTrack.Duration ?? TimeSpan.Zero;
 
     public bool IsOutputUnavailable
     {
@@ -212,6 +212,7 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
                 old = _current;
                 _current = null;
                 _playIntentVersion++;
+                ResetDesiredNextTrackLocked();
                 if (old != null) old.StopRequested = true; // 拆除同样是我们发起的停止，别让它冒充"自然播完"
                 cancelVersion = _loadCancelVersion;
                 config = SnapshotBuildConfigLocked();
@@ -278,9 +279,10 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
             _syncContext.Post(_ =>
             {
                 if (!ReferenceEquals(Volatile.Read(ref _current), chain)) return;
+                var activeTrack = chain.Gapless.ActiveTrack;
                 PositionChanged?.Invoke(TimeSpan.Zero);
-                DurationChanged?.Invoke(chain.Track.Duration);
-                TrackChanged?.Invoke(chain.Track);
+                DurationChanged?.Invoke(activeTrack.Duration);
+                TrackChanged?.Invoke(activeTrack);
             }, null);
         }
         finally
@@ -340,22 +342,26 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
 
     public void Stop()
     {
-        bool stoppedChain = false;
+        PlaybackChain? stoppedChain = null;
         lock (_chainGate)
         {
             _playIntentVersion++;
+            ResetDesiredNextTrackLocked();
             var chain = _current;
             if (chain == null) return;
             chain.StopRequested = true; // 必须在调用输出类的停止之前置位：回调可能在其内部同步发生
             TryControlOutput(chain, static output => output.Stop());
-            // 同时将播放头归零，下次 Play 从头开始
-            try { chain.Source.CurrentTime = TimeSpan.Zero; } catch (ObjectDisposedException) { }
+            // 同时将当前活跃槽归零，下次 Play 从头开始
+            chain.Gapless.TrySeek(TimeSpan.Zero);
             SetState(PlayState.Stopped);
-            stoppedChain = true;
+            stoppedChain = chain;
         }
 
-        if (stoppedChain)
+        if (stoppedChain != null)
+        {
+            stoppedChain.Gapless.ClearNext();
             RaiseOnUIThread(PositionChanged, TimeSpan.Zero);
+        }
     }
 
     public void Seek(TimeSpan position)
@@ -365,9 +371,7 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
         {
             var chain = _current;
             if (chain == null) return;
-            chain.Source.CurrentTime = position;
-            // Clamp 到 [0, TotalTime]：解码器对 seek 到尾部允许越界几十毫秒。
-            clamped = ClampToDuration(chain.Source.CurrentTime, chain.Track.Duration);
+            clamped = chain.Gapless.TrySeek(position);
         }
 
         // 主动广播一次新位置：暂停态下轮询已退出，否则 VM.Position 不刷新，
@@ -390,6 +394,7 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
             _current = null;
             _loadCancelVersion++;
             _playIntentVersion++;
+            ResetDesiredNextTrackLocked();
             if (old != null) old.StopRequested = true;
             SetState(PlayState.Stopped);
         }
@@ -441,17 +446,8 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
             return;
         }
 
-        // 自然播完判定：播放头距 TotalTime 不超过容差，且时长大于 0（避免空 reader 误判）。
-        bool naturalEnd = false;
-        try
-        {
-            naturalEnd = chain.Track.Duration > TimeSpan.Zero
-                && (chain.Track.Duration - chain.Source.CurrentTime) <= NaturalEndTolerance;
-        }
-        catch
-        {
-            // 源已被并发释放 → 按"非自然结束"处理
-        }
+        // 自然播完判定：按当前活跃槽校验播放头距 TotalTime 不超过容差。
+        bool naturalEnd = chain.Gapless.IsAtNaturalEnd(NaturalEndTolerance);
 
         if (naturalEnd)
         {
@@ -479,16 +475,7 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
                 if (session != Volatile.Read(ref _playSession) || chain is null || _state != PlayState.Playing)
                     break;
 
-                TimeSpan position;
-                try
-                {
-                    position = ClampToDuration(chain.Source.CurrentTime, chain.Track.Duration);
-                }
-                catch (ObjectDisposedException)
-                {
-                    break;
-                }
-
+                var position = chain.Gapless.TryGetCurrentTime();
                 RaiseOnUIThread(PositionChanged, position);
             }
         }
@@ -529,6 +516,7 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
             _disposed = true;
             _loadCancelVersion++;
             _playIntentVersion++;
+            ResetDesiredNextTrackLocked();
             old = _current;
             _current = null;
             if (old != null) old.StopRequested = true;

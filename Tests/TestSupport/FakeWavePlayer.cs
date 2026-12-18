@@ -23,6 +23,7 @@ internal sealed class FakeWavePlayer : IWavePlayer
     public PlaybackState PlaybackState { get; private set; } = PlaybackState.Stopped;
     public float Volume { get; set; } = 1f;
     public WaveFormat OutputWaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(48000, 2);
+    public IWaveProvider? WaveProvider { get; private set; }
     public List<string> Log { get; } = new();
     public bool RaiseStoppedSynchronouslyOnStop { get; set; }
     public Exception? StopException { get; set; }
@@ -47,6 +48,7 @@ internal sealed class FakeWavePlayer : IWavePlayer
 
     public void Init(IWaveProvider waveProvider)
     {
+        WaveProvider = waveProvider;
         Log.Add("Init");
         _initEntered?.Set();
         _initGate?.Wait();

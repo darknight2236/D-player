@@ -121,14 +121,18 @@ public partial class PlaylistViewModel : ObservableObject
         SourceFolder = seed.SourceFolder;
 
         _player.TrackEnded += HandleTrackEnded;
+        _player.GaplessTransitioned += HandleGaplessTransitioned;
+        _player.StateChanged += HandlePlayerStateChangedForGapless;
 
-        // 队列变化时强制刷新 Next/Prev 命令可用性
+        // 队列变化时强制刷新 Next/Prev 命令可用性及无缝预装槽
         Queue.CollectionChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(HasCurrentTrack));
             NextTrackCommand.NotifyCanExecuteChanged();
             PrevTrackCommand.NotifyCanExecuteChanged();
             PlayCurrentCommand.NotifyCanExecuteChanged();
+            if (!_suppressCollectionRefresh && _queueBatchDepth == 0)
+                RefreshGaplessNextTrack();
         };
 
         // Port LoadFromDisk: 过滤不存在的文件, 重映射 CurrentIndex
@@ -171,7 +175,11 @@ public partial class PlaylistViewModel : ObservableObject
         var updated = track with { AlbumArt = meta.AlbumArt };
         var index = Queue.IndexOf(track);
         if (index >= 0)
-            Queue[index] = updated;
+        {
+            _suppressCollectionRefresh = true;
+            try { Queue[index] = updated; }
+            finally { _suppressCollectionRefresh = false; }
+        }
         return updated;
     }
 
@@ -196,13 +204,21 @@ public partial class PlaylistViewModel : ObservableObject
             ? Queue.OrderBy(t => GetSortKey(t, column)).ToList()
             : Queue.OrderByDescending(t => GetSortKey(t, column)).ToList();
 
-        Queue.Clear();
-        foreach (var item in sorted)
-            Queue.Add(item);
+        BeginQueueBatch();
+        try
+        {
+            Queue.Clear();
+            foreach (var item in sorted)
+                Queue.Add(item);
 
-        // 跟踪当前播放曲的新位置
-        if (currentTrack is not null)
-            CurrentIndex = Queue.IndexOf(currentTrack);
+            // 跟踪当前播放曲的新位置
+            if (currentTrack is not null)
+                CurrentIndex = Queue.IndexOf(currentTrack);
+        }
+        finally
+        {
+            EndQueueBatch();
+        }
     }
 
     private static object? GetSortKey(Track t, string column) => column switch
@@ -230,6 +246,9 @@ public partial class PlaylistViewModel : ObservableObject
 
         if (ShuffleEnabled)
         {
+            int planned = TryConsumePlannedShuffleTrack(failedIndex);
+            if (planned >= 0) return planned;
+
             // 候选 = 所有索引 - 已播过 - 失败过
             var candidates = Enumerable.Range(0, Queue.Count)
                 .Where(i => !_shuffleHistory.Contains(i) && i != failedIndex)
@@ -291,6 +310,8 @@ public partial class PlaylistViewModel : ObservableObject
     {
         if (index < 0 || index >= Queue.Count)
         {
+            _gaplessSessionToken++;
+            CancelArmedGaplessPlan(clearPlayer: false);
             _player.Stop();
             CurrentIndex = -1;
             return;
@@ -299,6 +320,8 @@ public partial class PlaylistViewModel : ObservableObject
         if (skipCount >= 3)
         {
             // 连续 3 个文件失败 → 停止，避免无限错误循环
+            _gaplessSessionToken++;
+            CancelArmedGaplessPlan(clearPlayer: false);
             _player.Stop();
             CurrentIndex = -1;
             return;
@@ -315,6 +338,10 @@ public partial class PlaylistViewModel : ObservableObject
         if (Container is { } container && container.CurrentPlaylistId != Id)
             container.CurrentPlaylistId = Id;
 
+        // 独立无缝会话代际递增并第一时间撤回旧预装，防止读标签 await 窗口内旧链 EOF 篡改新 CurrentIndex
+        _gaplessSessionToken++;
+        CancelArmedGaplessPlan(clearPlayer: IsActivePlaylist);
+
         CurrentIndex = index;
         _shuffleHistory.Add(index); // 不管是否 Shuffle 都登记，便于切换时无缝
 
@@ -323,11 +350,20 @@ public partial class PlaylistViewModel : ObservableObject
             // 读元数据并回写到 Queue[index]（占位 Track → 完整 Track）
             var meta = await _metadataReader.ReadAsync(Queue[index].FilePath);
             if (myToken != _playToken) return; // 被顶替, 静默退出
-            Queue[index] = meta; // ObservableCollection.set[i] 触发 Replace, UI 自动刷新
+            _suppressCollectionRefresh = true;
+            try
+            {
+                Queue[index] = meta; // ObservableCollection.set[i] 触发 Replace, UI 自动刷新
+            }
+            finally
+            {
+                _suppressCollectionRefresh = false;
+            }
 
             await _player.LoadAsync(meta);
             if (myToken != _playToken) return; // 被顶替, 不再 Play
             _player.Play();
+            RefreshGaplessNextTrack();
         }
         catch
         {
@@ -360,6 +396,8 @@ public partial class PlaylistViewModel : ObservableObject
     private void UnloadCurrentTrack()
     {
         _playToken++; // 顶替本 VM 任何 in-flight 的播放调用
+        _gaplessSessionToken++;
+        CancelArmedGaplessPlan(clearPlayer: false);
         if (IsActivePlaylist)
             _player.Unload(); // 仅播放中的歌单有权停全局播放器
         CurrentIndex = -1;
@@ -547,35 +585,43 @@ public partial class PlaylistViewModel : ObservableObject
         }
         if (adjustedTarget < 0) adjustedTarget = 0;
 
-        // 5. 倒序删源
-        foreach (var i in sources.OrderByDescending(x => x))
+        BeginQueueBatch();
+        try
         {
-            Queue.RemoveAt(i);
-        }
+            // 5. 倒序删源
+            foreach (var i in sources.OrderByDescending(x => x))
+            {
+                Queue.RemoveAt(i);
+            }
 
-        // 6. 在 adjustedTarget 处依次插入（保留块内顺序）
-        if (adjustedTarget > Queue.Count) adjustedTarget = Queue.Count; // 防御式
-        for (int k = 0; k < moving.Count; k++)
-        {
-            Queue.Insert(adjustedTarget + k, moving[k]);
-        }
+            // 6. 在 adjustedTarget 处依次插入（保留块内顺序）
+            if (adjustedTarget > Queue.Count) adjustedTarget = Queue.Count; // 防御式
+            for (int k = 0; k < moving.Count; k++)
+            {
+                Queue.Insert(adjustedTarget + k, moving[k]);
+            }
 
-        // 7. 重建 CurrentIndex（按引用身份回找；不能用 Queue.IndexOf —— Track 是 record，
-        //    结构相等会让重复 FilePath 占位 Track 的 IndexOf 返回错误首匹配）
-        CurrentIndex = -1;
-        if (currentTrackObj != null)
-        {
+            // 7. 重建 CurrentIndex（按引用身份回找；不能用 Queue.IndexOf —— Track 是 record，
+            //    结构相等会让重复 FilePath 占位 Track 的 IndexOf 返回错误首匹配）
+            CurrentIndex = -1;
+            if (currentTrackObj != null)
+            {
+                for (int i = 0; i < Queue.Count; i++)
+                {
+                    if (ReferenceEquals(Queue[i], currentTrackObj)) { CurrentIndex = i; break; }
+                }
+            }
+
+            // 8. 重建 _shuffleHistory(按对象身份回找)
+            _shuffleHistory.Clear();
             for (int i = 0; i < Queue.Count; i++)
             {
-                if (ReferenceEquals(Queue[i], currentTrackObj)) { CurrentIndex = i; break; }
+                if (historyObjs.Contains(Queue[i])) _shuffleHistory.Add(i);
             }
         }
-
-        // 8. 重建 _shuffleHistory(按对象身份回找)
-        _shuffleHistory.Clear();
-        for (int i = 0; i < Queue.Count; i++)
+        finally
         {
-            if (historyObjs.Contains(Queue[i])) _shuffleHistory.Add(i);
+            EndQueueBatch();
         }
     }
 
@@ -590,29 +636,37 @@ public partial class PlaylistViewModel : ObservableObject
         // (COUPLING.md §5 残留债)
         _playToken++;
 
-        bool isCurrent = (index == CurrentIndex);
-        Queue.RemoveAt(index);
+        BeginQueueBatch();
+        try
+        {
+            bool isCurrent = (index == CurrentIndex);
+            Queue.RemoveAt(index);
 
-        // 修正 CurrentIndex
-        if (isCurrent)
-        {
-            UnloadCurrentTrack();
-        }
-        else if (index < CurrentIndex)
-        {
-            CurrentIndex--; // 当前曲位置前的项被删，当前曲索引下移 1
-        }
+            // 修正 CurrentIndex
+            if (isCurrent)
+            {
+                UnloadCurrentTrack();
+            }
+            else if (index < CurrentIndex)
+            {
+                CurrentIndex--; // 当前曲位置前的项被删，当前曲索引下移 1
+            }
 
-        // 修正 _shuffleHistory：
-        // 1) 删除该索引本身  2) 大于该索引的全部 -1
-        var rebuilt = new HashSet<int>();
-        foreach (var i in _shuffleHistory)
-        {
-            if (i == index) continue;
-            rebuilt.Add(i > index ? i - 1 : i);
+            // 修正 _shuffleHistory：
+            // 1) 删除该索引本身  2) 大于该索引的全部 -1
+            var rebuilt = new HashSet<int>();
+            foreach (var i in _shuffleHistory)
+            {
+                if (i == index) continue;
+                rebuilt.Add(i > index ? i - 1 : i);
+            }
+            _shuffleHistory.Clear();
+            foreach (var i in rebuilt) _shuffleHistory.Add(i);
         }
-        _shuffleHistory.Clear();
-        foreach (var i in rebuilt) _shuffleHistory.Add(i);
+        finally
+        {
+            EndQueueBatch();
+        }
     }
 
     /// <summary>清空整个队列 → 停止播放，重置索引和历史。</summary>
@@ -654,6 +708,7 @@ public partial class PlaylistViewModel : ObservableObject
     internal void ClearShuffleHistory()
     {
         _shuffleHistory.Clear();
+        _plannedShuffleTrack = null;
         if (CurrentIndex >= 0) _shuffleHistory.Add(CurrentIndex);
     }
 
@@ -684,10 +739,12 @@ public partial class PlaylistViewModel : ObservableObject
         await PlayTrackAtAsync(next);
     }
 
-    /// <summary>由 MainViewModel.CleanupAsync / PlaylistsViewModel.UnhookPlaylistVm 调用 —— 解绑 TrackEnded 订阅。</summary>
+    /// <summary>由 MainViewModel.CleanupAsync / PlaylistsViewModel.UnhookPlaylistVm 调用 —— 解绑播放服务订阅。</summary>
     public void Cleanup()
     {
         _player.TrackEnded -= HandleTrackEnded;
+        _player.GaplessTransitioned -= HandleGaplessTransitioned;
+        _player.StateChanged -= HandlePlayerStateChangedForGapless;
     }
 
     /// <summary>

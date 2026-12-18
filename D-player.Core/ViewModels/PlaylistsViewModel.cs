@@ -32,6 +32,7 @@ public sealed partial class PlaylistsViewModel : ObservableObject
     private readonly HashSet<Task> _folderTasks = new();
     private readonly OneShotCleanup _cleanup = new();
     private bool _acceptingFolderTasks = true;
+    private bool _isHydrating;
 
     private PlaylistViewModel? _libraryPlayback;
 
@@ -230,9 +231,17 @@ public sealed partial class PlaylistsViewModel : ObservableObject
         // ViewedPlaylist 永远只指向可见歌单；库队列当前时回落到第一个可见歌单。
         ViewedPlaylist = Playlists.FirstOrDefault(p => p.Id == matchId) ?? Playlists.FirstOrDefault();
 
-        // 全局 Shuffle/Repeat
-        ShuffleEnabled = snapshot.ShuffleEnabled;
-        RepeatMode = snapshot.RepeatMode;
+        // 全局 Shuffle/Repeat（水化期间不触发运行期预装刷新）
+        _isHydrating = true;
+        try
+        {
+            ShuffleEnabled = snapshot.ShuffleEnabled;
+            RepeatMode = snapshot.RepeatMode;
+        }
+        finally
+        {
+            _isHydrating = false;
+        }
 
         RecomputeIsActiveFlags();
     }
@@ -293,9 +302,17 @@ public sealed partial class PlaylistsViewModel : ObservableObject
             ? "音乐库播放"
             : contextName;
 
-        _libraryPlayback.Queue.Clear();
-        foreach (var track in tracks)
-            _libraryPlayback.Queue.Add(track);
+        _libraryPlayback.BeginQueueBatch();
+        try
+        {
+            _libraryPlayback.Queue.Clear();
+            foreach (var track in tracks)
+                _libraryPlayback.Queue.Add(track);
+        }
+        finally
+        {
+            _libraryPlayback.EndQueueBatch();
+        }
 
         var index = Math.Clamp(startIndex, 0, tracks.Count - 1);
         await _libraryPlayback.PlayTrackAtCommand.ExecuteAsync(index).ConfigureAwait(true);
@@ -486,15 +503,28 @@ public sealed partial class PlaylistsViewModel : ObservableObject
         ViewedPlaylist = item;
     }
 
-    /// <summary>切换 Shuffle 开关。同时清空当前歌单的已播过历史。</summary>
+    /// <summary>切换 Shuffle 开关。同步清空查看歌单与当前出声歌单的已播过历史并刷新预装。</summary>
     [RelayCommand]
     private void ToggleShuffle()
     {
+        var current = CurrentPlaylist;
+        ViewedPlaylist?.ClearShuffleHistory();
+        if (current is not null && !ReferenceEquals(current, ViewedPlaylist))
+            current.ClearShuffleHistory();
+
         ShuffleEnabled = !ShuffleEnabled;
-        if (ViewedPlaylist is { } vp)
-        {
-            vp.ClearShuffleHistory();
-        }
+    }
+
+    partial void OnShuffleEnabledChanged(bool value)
+    {
+        if (!_isHydrating)
+            CurrentPlaylist?.RefreshGaplessNextTrack();
+    }
+
+    partial void OnRepeatModeChanged(RepeatMode value)
+    {
+        if (!_isHydrating)
+            CurrentPlaylist?.RefreshGaplessNextTrack();
     }
 
     /// <summary>循环模式三态循环：Off → List → One → Off。</summary>
@@ -797,36 +827,44 @@ public sealed partial class PlaylistsViewModel : ObservableObject
         var byPath = snapshot.Entries.ToDictionary(
             entry => Path.GetFullPath(entry.FilePath), StringComparer.OrdinalIgnoreCase);
 
-        for (var i = vm.Queue.Count - 1; i >= 0; i--)
+        vm.BeginQueueBatch();
+        try
         {
-            if (byPath.ContainsKey(Path.GetFullPath(vm.Queue[i].FilePath))) continue;
+            for (var i = vm.Queue.Count - 1; i >= 0; i--)
+            {
+                if (byPath.ContainsKey(Path.GetFullPath(vm.Queue[i].FilePath))) continue;
 
-            vm.Queue.RemoveAt(i);
-            if (i == vm.CurrentIndex)
-                vm.CurrentIndex = -1;
-            else if (i < vm.CurrentIndex)
-                vm.CurrentIndex--;
+                vm.Queue.RemoveAt(i);
+                if (i == vm.CurrentIndex)
+                    vm.CurrentIndex = -1;
+                else if (i < vm.CurrentIndex)
+                    vm.CurrentIndex--;
+            }
+
+            for (var i = 0; i < vm.Queue.Count; i++)
+            {
+                var path = Path.GetFullPath(vm.Queue[i].FilePath);
+                if (!byPath.TryGetValue(path, out var entry)) continue;
+
+                var old = vm.Queue[i];
+                var updated = TrackFromEntry(entry) with { AlbumArt = old.AlbumArt };
+                if (updated != old)
+                    vm.Queue[i] = updated;
+            }
+
+            var present = new HashSet<string>(
+                vm.Queue.Select(track => Path.GetFullPath(track.FilePath)),
+                StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in snapshot.Entries)
+            {
+                var path = Path.GetFullPath(entry.FilePath);
+                if (present.Add(path))
+                    vm.Queue.Add(TrackFromEntry(entry));
+            }
         }
-
-        for (var i = 0; i < vm.Queue.Count; i++)
+        finally
         {
-            var path = Path.GetFullPath(vm.Queue[i].FilePath);
-            if (!byPath.TryGetValue(path, out var entry)) continue;
-
-            var old = vm.Queue[i];
-            var updated = TrackFromEntry(entry) with { AlbumArt = old.AlbumArt };
-            if (updated != old)
-                vm.Queue[i] = updated;
-        }
-
-        var present = new HashSet<string>(
-            vm.Queue.Select(track => Path.GetFullPath(track.FilePath)),
-            StringComparer.OrdinalIgnoreCase);
-        foreach (var entry in snapshot.Entries)
-        {
-            var path = Path.GetFullPath(entry.FilePath);
-            if (present.Add(path))
-                vm.Queue.Add(TrackFromEntry(entry));
+            vm.EndQueueBatch();
         }
     }
 

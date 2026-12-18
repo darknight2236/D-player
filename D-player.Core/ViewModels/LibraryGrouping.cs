@@ -47,7 +47,7 @@ internal static class LibraryGrouping
             .Select(kv =>
             {
                 var displayAlbum = kv.Value
-                    .Select(t => Normalize(t.Album))
+                    .Select(t => LibraryIdentity.NormalizeAlbumTitle(t.Album))
                     .FirstOrDefault(s => s.Length > 0) ?? UnknownAlbum;
 
                 var artistNames = kv.Value
@@ -115,7 +115,7 @@ internal static class LibraryGrouping
                     .ThenBy(a => a.Artist, StringComparer.CurrentCultureIgnoreCase)
                     .ToArray(),
                 b.Tracks
-                    .OrderBy(t => Normalize(t.Album), StringComparer.CurrentCultureIgnoreCase)
+                    .OrderBy(t => LibraryIdentity.NormalizeAlbumTitle(t.Album), StringComparer.CurrentCultureIgnoreCase)
                     .ThenBy(t => LibraryIdentity.DiscOrderOf(t))
                     .ThenBy(t => t.TrackNumber ?? int.MaxValue)
                     .ThenBy(t => t.Title, StringComparer.CurrentCultureIgnoreCase)

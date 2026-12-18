@@ -113,4 +113,26 @@ public sealed class LibrarySearchTests
         Assert.Throws<OperationCanceledException>(
             () => LibrarySearch.Match(snapshot, "Song", cts.Token));
     }
+
+    [Fact]
+    public void Search_MultiDiscWithSuffixTags_FindsSingleCleanAlbum()
+    {
+        var tracks = new[]
+        {
+            new Track(@"C:\Music\834.194\Disc 2\2-01.flac", "D2T1", "サカナクション",
+                "834.194 [Disc 2]", null, 2019, 44100, null,
+                TimeSpan.FromMinutes(4), 1, DiscNumber: 2),
+            new Track(@"C:\Music\834.194\Disc 1\1-01.flac", "D1T1", "サカナクション",
+                "834.194 [Disc 1]", null, 2019, 44100, null,
+                TimeSpan.FromMinutes(4), 1, DiscNumber: 1),
+        };
+        var groups = LibraryGrouping.Build(tracks);
+        var snapshot = new LibrarySearchSnapshot(1, groups.Artists, groups.Albums, tracks);
+
+        var result = LibrarySearch.Match(snapshot, "834.194", CancellationToken.None);
+
+        var album = Assert.Single(result.Albums);
+        Assert.Equal("834.194", album.Title);
+        Assert.Equal(new[] { "D1T1", "D2T1" }, result.Tracks.Select(t => t.Title));
+    }
 }

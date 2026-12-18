@@ -73,6 +73,7 @@ public sealed partial class LibraryAlbum : ObservableObject
         IsUnknown = isUnknown;
         Year = year;
         Tracks = tracks;
+        IsMultiDisc = HasMultipleDiscGroups(tracks);
     }
 
     public string Title { get; }
@@ -80,8 +81,23 @@ public sealed partial class LibraryAlbum : ObservableObject
     public bool IsUnknown { get; }
     public int? Year { get; }
     public IReadOnlyList<Track> Tracks { get; }
+    public bool IsMultiDisc { get; }
 
     public string Subtitle => Year is { } year ? $"{Artist} · {year}" : Artist;
+
+    private static bool HasMultipleDiscGroups(IReadOnlyList<Track> tracks)
+    {
+        if (tracks.Count < 2)
+            return false;
+
+        var firstDisc = LibraryIdentity.DiscOrderOf(tracks[0]);
+        for (var i = 1; i < tracks.Count; i++)
+        {
+            if (LibraryIdentity.DiscOrderOf(tracks[i]) != firstDisc)
+                return true;
+        }
+        return false;
+    }
 
     [ObservableProperty]
     private byte[]? _coverArt;

@@ -9,9 +9,10 @@ namespace DPlayer.Tests.ViewModels;
 public sealed class LibraryGroupingTests
 {
     private static Track T(
-        string path, string title, string? artist, string? album, int? number = null)
+        string path, string title, string? artist, string? album,
+        int? number = null, int? discNumber = null)
         => new(path, title, artist, album, null, null, null, null,
-            TimeSpan.FromMinutes(3), number);
+            TimeSpan.FromMinutes(3), number, discNumber);
 
     [Fact]
     public void Build_GroupsByAlbumFolder_AndOrdersTracksByNumber()
@@ -238,5 +239,119 @@ public sealed class LibraryGroupingTests
 
         var album = Assert.Single(result.Albums);
         Assert.Equal(new[] { "Root", "D2T1" }, album.Tracks.Select(t => t.Title));
+    }
+
+    [Fact]
+    public void NormalizeAlbumTitle_AndDiscOrderOf_HandleSuffixVariantsAndPreserveNonDiscTitles()
+    {
+        // 括号型与分隔符型后缀（含全角与前导零）
+        Assert.Equal("834.194", LibraryIdentity.NormalizeAlbumTitle("834.194 [Disc 1]"));
+        Assert.Equal("Album", LibraryIdentity.NormalizeAlbumTitle("Album (CD 02)"));
+        Assert.Equal("专辑", LibraryIdentity.NormalizeAlbumTitle("专辑【碟1】"));
+        Assert.Equal("Album", LibraryIdentity.NormalizeAlbumTitle("Album（ディスク 2）"));
+        Assert.Equal("Album", LibraryIdentity.NormalizeAlbumTitle("Album - Disc 2"));
+        Assert.Equal("Album", LibraryIdentity.NormalizeAlbumTitle("Album / CD2"));
+
+        // 防误剥守卫：易混淆词与剥离后前缀为空的标题必须原样保留
+        Assert.Equal("Album One", LibraryIdentity.NormalizeAlbumTitle("Album One"));
+        Assert.Equal("Album Two", LibraryIdentity.NormalizeAlbumTitle("Album Two"));
+        Assert.Equal("Discography", LibraryIdentity.NormalizeAlbumTitle("Discography"));
+        Assert.Equal("CD", LibraryIdentity.NormalizeAlbumTitle("CD"));
+        Assert.Equal("Disc 1", LibraryIdentity.NormalizeAlbumTitle("Disc 1"));
+        Assert.Equal("[Disc 1]", LibraryIdentity.NormalizeAlbumTitle("[Disc 1]"));
+
+        // DiscOrderOf 三级优先级：标签 > 子文件夹 > 专辑名后缀 > 0
+        var tagWins = T(@"C:\Music\Album\Disc 1\01.flac", "T", "A", "Album [Disc 2]", 1, discNumber: 3);
+        Assert.Equal(3, LibraryIdentity.DiscOrderOf(tagWins));
+
+        var folderFallback = T(@"C:\Music\Album\Disc 2\01.flac", "T", "A", "Album [Disc 4]", 1, discNumber: null);
+        Assert.Equal(2, LibraryIdentity.DiscOrderOf(folderFallback));
+
+        var bracketSuffix = T(@"C:\Music\Album\01.flac", "T", "A", "Album [Disc 02]", 1, discNumber: null);
+        Assert.Equal(2, LibraryIdentity.DiscOrderOf(bracketSuffix));
+
+        var sepSuffix = T(@"C:\Music\Album\02.flac", "T", "A", "Album - CD 02", 2, discNumber: null);
+        Assert.Equal(2, LibraryIdentity.DiscOrderOf(sepSuffix));
+
+        var bareTitle = T(@"C:\Music\Album\03.flac", "T", "A", "[Disc 2]", 3, discNumber: null);
+        Assert.Equal(0, LibraryIdentity.DiscOrderOf(bareTitle));
+
+        var plain = T(@"C:\Music\Album\04.flac", "T", "A", "Album One", 4, discNumber: null);
+        Assert.Equal(0, LibraryIdentity.DiscOrderOf(plain));
+    }
+
+    [Fact]
+    public void Build_FlatDirectoryWithDiscNumberTags_MergesAndOrdersByDiscThenTrack()
+    {
+        var result = LibraryGrouping.Build(new[]
+        {
+            T(@"C:\Music\Yorushika\Gentou\16.flac", "D2T1", "ヨルシカ", "幻燈", 1, discNumber: 2),
+            T(@"C:\Music\Yorushika\Gentou\02.flac", "D1T2", "ヨルシカ", "幻燈", 2, discNumber: 1),
+            T(@"C:\Music\Yorushika\Gentou\17.flac", "D2T2", "ヨルシカ", "幻燈", 2, discNumber: 2),
+            T(@"C:\Music\Yorushika\Gentou\01.flac", "D1T1", "ヨルシカ", "幻燈", 1, discNumber: 1),
+        });
+
+        var album = Assert.Single(result.Albums);
+        Assert.Equal("幻燈", album.Title);
+        Assert.True(album.IsMultiDisc);
+        Assert.Equal(new[] { "D1T1", "D1T2", "D2T1", "D2T2" },
+            album.Tracks.Select(t => t.Title));
+
+        var artist = Assert.Single(result.Artists);
+        Assert.Equal(new[] { "D1T1", "D1T2", "D2T1", "D2T2" },
+            artist.Tracks.Select(t => t.Title));
+    }
+
+    [Fact]
+    public void Build_AlbumTagDiscSuffixes_MergeIntoCleanTitleAndPreserveAlbumKeyInvariant()
+    {
+        var result = LibraryGrouping.Build(new[]
+        {
+            T(@"C:\Music\Sakanaction\834.194\Disc 2\2-01.flac", "D2T1", "サカナクション", "834.194 [Disc 2]", 1, discNumber: 2),
+            T(@"C:\Music\Sakanaction\834.194\Disc 1\1-01.flac", "D1T1", "サカナクション", "834.194 [Disc 1]", 1, discNumber: 1),
+            T(@"C:\Music\Flat\02.flac", "F2", "Artist", "Flat [CD 2]", 1, discNumber: null),
+            T(@"C:\Music\Flat\01.flac", "F1", "Artist", "Flat [CD 1]", 1, discNumber: null),
+        });
+
+        Assert.Equal(2, result.Albums.Count);
+
+        var album834 = Assert.Single(result.Albums, a => a.Title == "834.194");
+        Assert.True(album834.IsMultiDisc);
+        Assert.Equal(new[] { "D1T1", "D2T1" }, album834.Tracks.Select(t => t.Title));
+        var key834 = LibraryIdentity.AlbumOf(album834);
+        Assert.Equal(new LibraryAlbumKey("834.194", @"C:\Music\Sakanaction\834.194"), key834);
+        Assert.All(album834.Tracks, t => Assert.Equal(key834, LibraryIdentity.AlbumOf(t)));
+
+        var albumFlat = Assert.Single(result.Albums, a => a.Title == "Flat");
+        Assert.True(albumFlat.IsMultiDisc);
+        Assert.Equal(new[] { "F1", "F2" }, albumFlat.Tracks.Select(t => t.Title));
+        var keyFlat = LibraryIdentity.AlbumOf(albumFlat);
+        Assert.Equal(new LibraryAlbumKey("Flat", @"C:\Music\Flat"), keyFlat);
+        Assert.All(albumFlat.Tracks, t => Assert.Equal(keyFlat, LibraryIdentity.AlbumOf(t)));
+    }
+
+    [Fact]
+    public void Build_IsMultiDisc_FalseForSingleDiscWithDiscOneTag_TrueWhenSpanningMultipleDiscGroups()
+    {
+        var singleUntagged = Assert.Single(LibraryGrouping.Build(new[]
+        {
+            T(@"C:\Music\Single0\01.flac", "T1", "A", "Single0", 1, discNumber: null),
+            T(@"C:\Music\Single0\02.flac", "T2", "A", "Single0", 2, discNumber: null),
+        }).Albums);
+        Assert.False(singleUntagged.IsMultiDisc);
+
+        var singleDiscOne = Assert.Single(LibraryGrouping.Build(new[]
+        {
+            T(@"C:\Music\Single1\01.flac", "T1", "A", "Single1", 1, discNumber: 1),
+            T(@"C:\Music\Single1\02.flac", "T2", "A", "Single1", 2, discNumber: 1),
+        }).Albums);
+        Assert.False(singleDiscOne.IsMultiDisc);
+
+        var mixedRootAndDiscTwo = Assert.Single(LibraryGrouping.Build(new[]
+        {
+            T(@"C:\Music\Mixed\01.flac", "Root", "A", "Mixed", 1, discNumber: null),
+            T(@"C:\Music\Mixed\Disc 2\01.flac", "D2", "A", "Mixed", 1, discNumber: null),
+        }).Albums);
+        Assert.True(mixedRootAndDiscTwo.IsMultiDisc);
     }
 }

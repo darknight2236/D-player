@@ -5,7 +5,7 @@
 - 本阶段代码提交区间：`12723bd..c74455f`（3 条：`c7db65b` `DiscNumber` 读取/缓存与老缓存按根升级 / `e2a277e` 分碟后缀归一化与三级 `DiscOrderOf`、`IsMultiDisc` / `c74455f` WPF 专辑详情页 `Disc 1 / Disc 2` 动态分组头与行映射；Task 4 验收与现状文档提交另计）
 - 本轮验收测量点：**`c74455f`（干净已提交工作树，无产品/测试代码改动）**；本文档自身的提交另计
 - 设计：[2026-12-18-d-player-phase33-multidisc-album-grouping-design.md](./superpowers/specs/2026-12-18-d-player-phase33-multidisc-album-grouping-design.md)
-- 范围：`D-player.Core`（`Track` / `LibraryCacheEntry` 可选 `int? DiscNumber = null`、`AtlMetadataReader` 读取、扫描/歌单透传、`JsonLibraryCache` 按根目录检测缺失 `"DiscNumber"` 键一次性无感升级、`LibraryIdentity.NormalizeAlbumTitle` + 三级 `DiscOrderOf`、`LibraryAlbum.IsMultiDisc`、`LibraryGrouping` 统一标题与排序）+ WPF 主壳（`Views/Controls/LibraryView.xaml(.cs)` 复用 `CollectionViewSource` + `LibraryAlbumTrackRow` + `ListBox.GroupStyle`）+ 8 条新增默认单元测试 + `JsonContractParityTests` 扩充；`D-player.WinUI` 壳冻结，零文件改动（仅门禁 3 零警告编译通过）
+- 范围：`D-player.Core`（`Track` / `LibraryCacheEntry` 可选 `int? DiscNumber = null`、`AtlMetadataReader` 读取、扫描/歌单透传、`JsonLibraryCache` 按根目录检测缺失 `"DiscNumber"` 键一次性无感升级、`LibraryIdentity.NormalizeAlbumTitle` + 三级 `DiscOrderOf`、`LibraryAlbum.IsMultiDisc`、`LibraryGrouping` 统一标题与排序）+ WPF 主壳（`Views/Controls/LibraryView.xaml(.cs)` 复用 `CollectionViewSource` + `LibraryAlbumTrackRow` + `ListBox.GroupStyle`）+ 9 条新增默认单元测试（含 `pro` 终审补齐的 `PlaylistsViewModel.TrackFromEntry` 回归）+ `JsonContractParityTests` 扩充；`D-player.WinUI` 壳冻结，零文件改动（仅门禁 3 零警告编译通过）
 - **本文档覆盖全量门禁、独立静态核对、Release 单文件发布自检与本机实机 GUI 走查（§5）。GUI 于 2026-12-18 在 `bin\Debug\net11.0-windows\D-player.exe` 上针对真实本地曲库 `D:\Music`（含 `834.194`、`ヨルシカ - 幻燈` 与单碟专辑 `雲を抜け風下へ私だけ`）实测，三份用户数据已按字节还原并完成 SHA-256 核对。**
 
 ---
@@ -21,17 +21,17 @@ all requested steps passed.
 | 关 | 命令 | 实测（2026-12-18，`c74455f`） |
 |---|---|---|
 | 门禁 1 | `dotnet build D-player.slnf -c Debug --nologo -v q` | **0 个警告 / 0 个错误**（3.86 s） |
-| 门禁 2 | `dotnet test D-player.slnf -c Debug -v q --filter Category!=AudioDevice` | **444 通过 / 0 失败 / 0 跳过** |
+| 门禁 2 | `dotnet test D-player.slnf -c Debug -v q --filter Category!=AudioDevice` | **445 通过 / 0 失败 / 0 跳过**（含终审 `PlaylistsViewModel.TrackFromEntry` 回归单测） |
 | 音频 | `dotnet test D-player.slnf -c Debug -v q --filter Category=AudioDevice` | **6 通过 / 0 失败 / 0 跳过** |
 | 门禁 3 | `dotnet build D-player.WinUI/D-player.WinUI.csproj -c Debug --nologo -v q` | **0 个警告 / 0 个错误**（11.55 s） |
 
-- 全量测试口径：**450 = 444 默认 + 6 真实音频**。Phase 32 验收基线为 `442 = 436 + 6`，本阶段默认测试 **+8**（逐条见 §2），真实音频集成测试保持 **6** 条不变。
+- 全量测试口径：**451 = 445 默认 + 6 真实音频**。Phase 32 验收基线为 `442 = 436 + 6`，本阶段默认测试 **+9**（逐条见 §2），真实音频集成测试保持 **6** 条不变。
 - 测试命令未加 `--nologo`（MTP 不识别 `--nologo`，会导致零测试运行并返回退出码 8）。
 - 门禁 1/3 的 0 警告是在全仓零 `#pragma warning disable` / `NoWarn` 前提下取得的（§3 核对）。
 
 ---
 
-## 2. 新增与扩充测试清单（+8 条默认测试）
+## 2. 新增与扩充测试清单（+9 条默认测试）
 
 | 文件 | 新增 | 用例 / 变更 |
 |---|---|---|
@@ -41,8 +41,9 @@ all requested steps passed.
 | `Tests/Services/JsonContractParityTests.cs`（扩充，3 条不变） | 0 | `LibraryCacheDictionary_SourceGenMatchesReflection` 增加含 `DiscNumber: 2` 的样本条目，校验源生成与反射逐字节一致 |
 | `Tests/ViewModels/LibraryGroupingTests.cs`（扩充，22 → 26） | +4 | `NormalizeAlbumTitle_AndDiscOrderOf_HandleSuffixVariantsAndPreserveNonDiscTitles`、`Build_FlatDirectoryWithDiscNumberTags_MergesAndOrdersByDiscThenTrack`、`Build_AlbumTagDiscSuffixes_MergeIntoCleanTitleAndPreserveAlbumKeyInvariant`、`Build_IsMultiDisc_FalseForSingleDiscWithDiscOneTag_TrueWhenSpanningMultipleDiscGroups` |
 | `Tests/ViewModels/LibrarySearchTests.cs`（扩充，9 → 10） | +1 | `Search_MultiDiscWithSuffixTags_FindsSingleCleanAlbum`（含 `[Disc 1]` / `[Disc 2]` 后缀的多碟专辑搜索仅命中 1 张干净标题专辑） |
+| `Tests/ViewModels/PlaylistsViewModelTests.cs`（扩充，54 → 55） | +1 | `RefreshPlaylist_PreservesDiscNumber_WithoutSpuriousReplaceOrStateChanged`（终审回归：文件夹绑定歌单刷新未变更条目时保持 `DiscNumber` 且零冗余集合替换，新增条目同步透传 `DiscNumber`） |
 
-- 合计默认测试 1 + 1 + 1 + 4 + 1 = **8**（与 `444 − 436 = 8` 一致）。
+- 合计默认测试 1 + 1 + 1 + 4 + 1 + 1 = **9**（与 `445 − 436 = 9` 一致）。
 
 ---
 
@@ -66,7 +67,7 @@ all requested steps passed.
 | `D-player.Core/Services/JsonLibraryCache.cs` | 140 |
 | `D-player.Core/Services/LibraryRootScanner.cs` | 152 |
 | `D-player.Core/ViewModels/LibraryViewModel.cs` | 431 |
-| `D-player.Core/ViewModels/PlaylistsViewModel.cs`（既有 >600 LOC 观察项，仅透传 +4 行） | 836 |
+| `D-player.Core/ViewModels/PlaylistsViewModel.cs`（既有 >600 LOC 观察项，仅透传 +5 行） | 837 |
 | `D-player.Core/ViewModels/LibraryIdentity.cs` | 125 |
 | `D-player.Core/ViewModels/LibraryModels.cs` | 107 |
 | `D-player.Core/ViewModels/LibraryGrouping.cs` | 139 |
@@ -122,5 +123,5 @@ all requested steps passed.
 ## 7. 结论
 
 - Phase 33 音乐库多碟专辑统一归并与详情页分碟展示**完整达成设计目标**：内嵌 `DiscNumber` 读取与按根老缓存升级、分碟后缀归一化与防误剥守卫、三级 `DiscOrderOf`、`LibraryAlbum.IsMultiDisc` 与 WPF `GroupStyle` 详情分碟视图均已落地并验收。
-- `verify-gates.ps1 -Full -Audio` 全关通过（0/0、**444 默认 + 6 真实音频 = 450**、0/0），耦合审计 `0 cycles / 0 violations / M4 IPlaybackService = 23 / M6 = none`，`LibraryView.xaml.cs = 523 LOC (< 600)`，Core 100% WPF-free，全仓零抑制项，Release 单文件发布自检通过（`D-player.exe` **3,317,339 bytes**，4 文件）。
+- `verify-gates.ps1 -Full -Audio` 全关通过（0/0、**445 默认 + 6 真实音频 = 451**、0/0），耦合审计 `0 cycles / 0 violations / M4 IPlaybackService = 23 / M6 = none`，`LibraryView.xaml.cs = 523 LOC (< 600)`，Core 100% WPF-free，全仓零抑制项，Release 单文件发布自检通过（`D-player.exe` **3,317,339 bytes**，4 文件）。
 - 本机实机 GUI 5 项全链路走查全部通过（覆盖老缓存自动升级、`834.194`、`幻燈` 与单碟专辑），用户 `%LOCALAPPDATA%\D-player\` 三份 JSON 已按字节还原且 SHA-256 100% 一致，残留进程为 `0`。

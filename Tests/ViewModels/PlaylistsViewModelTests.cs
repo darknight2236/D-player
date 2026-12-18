@@ -986,6 +986,80 @@ public class PlaylistsViewModelTests
     }
 
     [Fact]
+    public async Task RefreshPlaylist_PreservesDiscNumber_WithoutSpuriousReplaceOrStateChanged()
+    {
+        var tempDir = System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(), $"dplayer-disc-refresh-{Guid.NewGuid():N}");
+        System.IO.Directory.CreateDirectory(tempDir);
+        try
+        {
+            var keepPath = System.IO.Path.Combine(tempDir, "disc2-01.flac");
+            var addedPath = System.IO.Path.Combine(tempDir, "disc3-01.flac");
+            System.IO.File.WriteAllBytes(keepPath, Array.Empty<byte>());
+            System.IO.File.WriteAllBytes(addedPath, Array.Empty<byte>());
+
+            var rootScanner = Substitute.For<ILibraryRootScanner>();
+            _metadataReader.CreateFallback(Arg.Any<string>())
+                .Returns(ci => new Track(ci.ArgAt<string>(0), ci.ArgAt<string>(0),
+                    null, null, null, null, null, null, TimeSpan.Zero, null));
+            var container = new PlaylistsViewModel(
+                seed => new PlaylistViewModel(seed, _player, _fileDialog, _metadataReader, _playlistFiles),
+                _player, _fileDialog, _scanner, _cache, _metadataReader, _playlistFiles, rootScanner);
+            var keepEntry = new LibraryCacheEntry(keepPath, "D2T1", "A", "Album",
+                null, 2024, TimeSpan.FromMinutes(3), 44100, 1, DiscNumber: 2);
+            var addedEntry = new LibraryCacheEntry(addedPath, "D3T1", "A", "Album",
+                null, 2024, TimeSpan.FromMinutes(4), 44100, 1, DiscNumber: 3);
+
+            _cache.LoadAsync(Arg.Any<string>())
+                .Returns(Task.FromResult<IReadOnlyList<LibraryCacheEntry>>(new[] { keepEntry }));
+
+            container.Hydrate(new QueueState
+            {
+                Playlists = new[]
+                {
+                    new Playlist("bound", "Bound", new[] { keepPath }, 0, false,
+                        RepeatMode.Off, SourceFolder: tempDir),
+                },
+                CurrentPlaylistId = "bound",
+            });
+
+            var bound = Assert.Single(container.Playlists);
+            var initialTrack = Assert.Single(bound.Queue);
+            Assert.Equal(2, initialTrack.DiscNumber);
+
+            var collectionChanges = 0;
+            bound.Queue.CollectionChanged += (_, _) => collectionChanges++;
+
+            rootScanner.ScanAsync(Arg.Any<string>(), Arg.Any<LibraryScanLease>())
+                .Returns(Task.FromResult(new LibraryRootSnapshot(tempDir,
+                    new[] { keepEntry }, false, false,
+                    Array.Empty<string>(), Array.Empty<string>())));
+
+            await container.RefreshPlaylistCommand.ExecuteAsync(bound);
+
+            Assert.Same(initialTrack, Assert.Single(bound.Queue));
+            Assert.Equal(2, bound.Queue[0].DiscNumber);
+            Assert.Equal(0, collectionChanges);
+
+            rootScanner.ScanAsync(Arg.Any<string>(), Arg.Any<LibraryScanLease>())
+                .Returns(Task.FromResult(new LibraryRootSnapshot(tempDir,
+                    new[] { keepEntry, addedEntry }, false, false,
+                    Array.Empty<string>(), Array.Empty<string>())));
+
+            await container.RefreshPlaylistCommand.ExecuteAsync(bound);
+
+            Assert.Equal(2, bound.Queue.Count);
+            Assert.Equal(3, bound.Queue[1].DiscNumber);
+            await container.CleanupAsync();
+        }
+        finally
+        {
+            try { System.IO.Directory.Delete(tempDir, recursive: true); }
+            catch { /* best effort */ }
+        }
+    }
+
+    [Fact]
     public async Task RefreshPlaylist_UnavailableRoot_KeepsQueueAndMarksError()
     {
         var rootScanner = Substitute.For<ILibraryRootScanner>();

@@ -832,5 +832,6 @@ public sealed partial class PlaylistsViewModel : ObservableObject
 
     private static Track TrackFromEntry(LibraryCacheEntry entry) => new(
         entry.FilePath, entry.Title, entry.Artist, entry.Album, entry.Genre,
-        entry.Year, entry.SampleRate, null, entry.Duration, entry.TrackNumber);
+        entry.Year, entry.SampleRate, null, entry.Duration, entry.TrackNumber,
+        entry.DiscNumber);
 }

@@ -25,6 +25,7 @@ public partial class PlaylistViewModel
     private string? _armedFilePath;
     private int _armedAtSessionToken = -1;
     private Track? _plannedShuffleTrack;
+    private bool _needsRearmOnPlay;
     private Task _pendingGaplessPreloadTask = Task.CompletedTask;
 
     internal Task PendingGaplessPreloadTask => _pendingGaplessPreloadTask;
@@ -40,22 +41,32 @@ public partial class PlaylistViewModel
             RefreshGaplessNextTrack();
     }
 
+    internal void RunWithSuppressedCollectionRefresh(Action action)
+    {
+        bool previous = _suppressCollectionRefresh;
+        _suppressCollectionRefresh = true;
+        try
+        {
+            action();
+        }
+        finally
+        {
+            _suppressCollectionRefresh = previous;
+        }
+    }
+
     partial void OnIsActivePlaylistChanged(bool value)
     {
         if (!value)
         {
             // 失活仅清理本 VM 的本地预装跟踪，绝不触碰全局 _player（可能已属于新活跃歌单）。
             ClearLocalGaplessTracking();
-            return;
         }
-
-        if (_player.State == PlayState.Playing && HasCurrentTrack && _armedQueueTrack is null)
-            RefreshGaplessNextTrack();
     }
 
     internal void RefreshGaplessNextTrack()
     {
-        if (!IsActivePlaylist || _queueBatchDepth > 0)
+        if (!IsActivePlaylist || _queueBatchDepth > 0 || _player.State == PlayState.Stopped)
             return;
 
         if (!HasCurrentTrack)
@@ -85,6 +96,7 @@ public partial class PlaylistViewModel
         _armedQueueTrack = candidate;
         _armedFilePath = candidate.FilePath;
         _armedAtSessionToken = _gaplessSessionToken;
+        _needsRearmOnPlay = false;
         var sessionToken = _gaplessSessionToken;
         var refreshVersion = ++_gaplessRefreshVersion;
 
@@ -98,6 +110,7 @@ public partial class PlaylistViewModel
         _armedFilePath = null;
         _armedAtSessionToken = -1;
         _plannedShuffleTrack = null;
+        _needsRearmOnPlay = false;
     }
 
     private void CancelArmedGaplessPlan(bool clearPlayer)
@@ -255,15 +268,25 @@ public partial class PlaylistViewModel
     {
         if (state == PlayState.Playing)
         {
-            if (IsActivePlaylist && HasCurrentTrack && _armedQueueTrack is null)
+            if (IsActivePlaylist && HasCurrentTrack && (_armedQueueTrack is null || _needsRearmOnPlay))
+            {
+                if (_needsRearmOnPlay)
+                {
+                    _needsRearmOnPlay = false;
+                    _armedFilePath = null;
+                }
+
                 RefreshGaplessNextTrack();
+            }
             return;
         }
 
-        if (state == PlayState.Stopped && _armedFilePath is not null)
+        if (state == PlayState.Stopped)
         {
-            // 服务端在 Stop / Unload 时已清空预装槽，同步清理本地跟踪确保下次 Play 重新预装。
-            ClearLocalGaplessTracking();
+            // 保留 _armedQueueTrack 与 _armedAtSessionToken，使 Stop() 抢占窗口内晚到的
+            // GaplessTransitioned 仍能推进 CurrentIndex；仅标记下次进入 Playing 强制重装。
+            _gaplessRefreshVersion++;
+            _needsRearmOnPlay = true;
         }
     }
 

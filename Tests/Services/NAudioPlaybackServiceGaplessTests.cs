@@ -356,4 +356,97 @@ public sealed class NAudioPlaybackServiceGaplessTests
         Assert.Equal(trackC.FilePath, service.CurrentTrack?.FilePath);
         Assert.NotSame(output1, lastOutput);
     }
+
+    [Fact]
+    public async Task SwitchOutputAsync_AfterAudioThreadSlotHandoffBeforeUiDrain_StillPublishesTransitionedTrackOnce()
+    {
+        var trackA = TrackFor(@"C:\music\a.flac");
+        var trackB = TrackFor(@"C:\music\b.flac");
+        var outputs = new Queue<FakeWavePlayer>([new FakeWavePlayer(), new FakeWavePlayer()]);
+        FakeWavePlayer? currentOutput = null;
+
+        using var sync = new QueuedSynchronizationContext();
+        using var service = new NAudioPlaybackService(
+            new FakeAudioSourceFactory(path =>
+                path == trackA.FilePath
+                    ? new FakeAudioSource(TimeSpan.FromSeconds(2), [1f, 2f, 3f, 4f])
+                    : new FakeAudioSource(TimeSpan.FromSeconds(5), [10f, 20f, 30f, 40f, 50f, 60f, 70f, 80f])),
+            new FakeAudioOutputFactory(() => currentOutput = outputs.Dequeue()),
+            sync);
+
+        await service.LoadAsync(trackA);
+        var output1 = currentOutput!;
+        service.Play();
+        await service.SetNextTrackAsync(trackB);
+        DrainQueued(sync);
+
+        var trackEvents = new List<Track?>();
+        var gaplessEvents = new List<Track>();
+        var durationEvents = new List<TimeSpan>();
+        service.TrackChanged += t => trackEvents.Add(t);
+        service.GaplessTransitioned += t => gaplessEvents.Add(t);
+        service.DurationChanged += d => durationEvents.Add(d);
+
+        // 音频线程在 output1 上完成 A → B 切槽，刻意尚未排空 UI 同步上下文
+        Assert.Equal(6, PullFloats(output1, 6));
+
+        // 切槽后、UI 排空前立刻热切输出设备
+        await service.SwitchOutputAsync();
+        var output2 = currentOutput!;
+        Assert.NotSame(output1, output2);
+        await service.PendingNextTrackTask;
+        DrainQueued(sync);
+
+        // B 的切槽通知必须精确发布 1 次（不能因换链被静默丢弃），且 B 不能把自己重装成下一曲
+        var publishedGapless = Assert.Single(gaplessEvents);
+        Assert.Equal(trackB.FilePath, publishedGapless.FilePath);
+        Assert.Contains(trackEvents, t => t?.FilePath == trackB.FilePath);
+        Assert.Contains(TimeSpan.FromSeconds(5), durationEvents);
+        Assert.Equal(trackB.FilePath, service.CurrentTrack?.FilePath);
+
+        // 将新链上的 B 播到 EOF，应正常结束（不循环重播 B）
+        while (PullFloats(output2, 8) > 0) { }
+        DrainQueued(sync);
+        Assert.Single(gaplessEvents);
+    }
+
+    [Fact]
+    public async Task Play_AfterStopAndQueuedSetNextTrack_ReArmsDesiredNextTrackAndTransitionsGaplessly()
+    {
+        var trackA = TrackFor(@"C:\music\a.flac");
+        var trackB = TrackFor(@"C:\music\b.flac");
+        var sourceA = new FakeAudioSource(TimeSpan.FromSeconds(2), [1f, 2f, 3f, 4f]);
+        var sourceB = new FakeAudioSource(TimeSpan.FromSeconds(3), [10f, 20f, 30f, 40f]);
+        var output = new FakeWavePlayer();
+
+        using var sync = new QueuedSynchronizationContext();
+        using var service = new NAudioPlaybackService(
+            new FakeAudioSourceFactory(path => path == trackA.FilePath ? sourceA : sourceB),
+            new FakeAudioOutputFactory(() => output),
+            sync);
+
+        await service.LoadAsync(trackA);
+        service.Play();
+        service.Stop();
+        DrainQueued(sync);
+
+        // 停机态下调用 SetNextTrackAsync(B)，随后再次直接 Play()（复用已有输出）
+        await service.SetNextTrackAsync(trackB);
+
+        Track? transitioned = null;
+        int trackEndedCount = 0;
+        service.GaplessTransitioned += t => transitioned = t;
+        service.TrackEnded += () => trackEndedCount++;
+
+        service.Play();
+        await service.PendingNextTrackTask;
+        DrainQueued(sync);
+
+        Assert.Equal(6, PullFloats(output, 6));
+        DrainQueued(sync);
+
+        Assert.NotNull(transitioned);
+        Assert.Equal(trackB.FilePath, transitioned!.FilePath);
+        Assert.Equal(0, trackEndedCount);
+    }
 }

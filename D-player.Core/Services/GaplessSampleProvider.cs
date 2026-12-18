@@ -15,9 +15,11 @@ namespace DPlayer.Services;
 /// </summary>
 internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
 {
+    private static long s_transitionSeq;
+
     private readonly int _channels;
     private Action<Track>? _onTransitioned;
-    private Action<Track, long>? _onSlotTransitioned;
+    private Action<Track, long, long>? _onSlotTransitioned;
 
     private GaplessSlot? _activeSlot;
     private GaplessSlot? _nextSlot;
@@ -27,7 +29,8 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
     public GaplessSampleProvider(
         Track initialTrack,
         IAudioSource initialSource,
-        Action<Track>? onTransitioned = null)
+        Action<Track>? onTransitioned = null,
+        long initialTransitionSeq = 0)
     {
         ArgumentNullException.ThrowIfNull(initialTrack);
         ArgumentNullException.ThrowIfNull(initialSource);
@@ -37,7 +40,7 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
         _channels = Math.Max(1, WaveFormat.Channels);
         _onTransitioned = onTransitioned;
 
-        var initialSlot = new GaplessSlot(initialTrack, initialSource, initialProvider, version: 0);
+        var initialSlot = new GaplessSlot(initialTrack, initialSource, initialProvider, version: 0, initialTransitionSeq);
         _activeSlot = initialSlot;
         _lastKnownTrack = initialSlot.ActualTrack;
     }
@@ -57,7 +60,7 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
             && activeFormat.Channels == candidateFormat.Channels;
     }
 
-    public void SetTransitionCallback(Action<Track, long>? onSlotTransitioned) =>
+    public void SetTransitionCallback(Action<Track, long, long>? onSlotTransitioned) =>
         Volatile.Write(ref _onSlotTransitioned, onSlotTransitioned);
 
     /// <summary>
@@ -76,7 +79,7 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
         if (!IsFormatCompatible(WaveFormat, candidateProvider.WaveFormat))
             return false;
 
-        var slot = new GaplessSlot(candidateTrack, candidateSource, candidateProvider, version);
+        var slot = new GaplessSlot(candidateTrack, candidateSource, candidateProvider, version, transitionSeq: 0);
         var replaced = Interlocked.Exchange(ref _nextSlot, slot);
         replaced?.ReleasePin();
 
@@ -88,8 +91,12 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
         return true;
     }
 
+    /// <summary>原子摘下尚未被消费的预备槽位但不立即释放底层资源，供调用方在锁外释放以避免 TOCTOU。</summary>
+    public IDisposable? DetachNext() =>
+        Interlocked.Exchange(ref _nextSlot, null);
+
     public void ClearNext() =>
-        Interlocked.Exchange(ref _nextSlot, null)?.ReleasePin();
+        DetachNext()?.Dispose();
 
     public TimeSpan TryGetCurrentTime()
     {
@@ -112,17 +119,23 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
 
     public (Track Track, TimeSpan Position) SnapshotActiveState()
     {
+        var (track, pos, _) = SnapshotActiveStateWithSeq();
+        return (track, pos);
+    }
+
+    public (Track Track, TimeSpan Position, long TransitionSeq) SnapshotActiveStateWithSeq()
+    {
         if (!TryAcquireActivePin(out var slot))
-            return (ActiveTrack, TimeSpan.Zero);
+            return (ActiveTrack, TimeSpan.Zero, 0);
 
         try
         {
             var pos = ClampToDuration(slot.Source.CurrentTime, slot.ActualTrack.Duration);
-            return (slot.ActualTrack, pos);
+            return (slot.ActualTrack, pos, slot.TransitionSeq);
         }
         catch (ObjectDisposedException)
         {
-            return (slot.ActualTrack, TimeSpan.Zero);
+            return (slot.ActualTrack, TimeSpan.Zero, slot.TransitionSeq);
         }
         finally
         {
@@ -212,6 +225,9 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
                 break;
             }
 
+            long transitionSeq = Interlocked.Increment(ref s_transitionSeq);
+            next.SetTransitionSeq(transitionSeq);
+
             var retired = Interlocked.Exchange(ref _activeSlot, next);
             if (retired is null)
             {
@@ -224,7 +240,7 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
             // 切槽回调在音频线程同步执行，确保 _syncContext.Post 按 FIFO 严格先于后续同线程 OnPlaybackStopped；
             // 仅将可能阻塞的底层 COM 解码器释放卸载到线程池异步执行。
             Volatile.Read(ref _onTransitioned)?.Invoke(next.ActualTrack);
-            Volatile.Read(ref _onSlotTransitioned)?.Invoke(next.ActualTrack, next.Version);
+            Volatile.Read(ref _onSlotTransitioned)?.Invoke(next.ActualTrack, next.Version, transitionSeq);
             ThreadPool.UnsafeQueueUserWorkItem(static s => s.ReleasePin(), retired, preferLocal: false);
         }
 
@@ -266,11 +282,16 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
         return pos;
     }
 
-    private sealed class GaplessSlot
+    private sealed class GaplessSlot : IDisposable
     {
         private int _pinCount = 1;
 
-        public GaplessSlot(Track track, IAudioSource source, ISampleProvider sampleProvider, long version)
+        public GaplessSlot(
+            Track track,
+            IAudioSource source,
+            ISampleProvider sampleProvider,
+            long version,
+            long transitionSeq)
         {
             ActualTrack = track with
             {
@@ -280,12 +301,16 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
             Source = source;
             SampleProvider = sampleProvider;
             Version = version;
+            TransitionSeq = transitionSeq;
         }
 
         public Track ActualTrack { get; }
         public IAudioSource Source { get; }
         public ISampleProvider SampleProvider { get; }
         public long Version { get; }
+        public long TransitionSeq { get; private set; }
+
+        public void SetTransitionSeq(long seq) => TransitionSeq = seq;
 
         public bool TryAcquirePin()
         {
@@ -307,5 +332,7 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
                 try { Source.Dispose(); } catch { }
             }
         }
+
+        void IDisposable.Dispose() => ReleasePin();
     }
 }

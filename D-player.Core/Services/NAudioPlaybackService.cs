@@ -296,6 +296,8 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
         long session = 0;
         long attachIntent = 0;
         PlaybackChain? chainToAttach = null;
+        PlaybackChain? startedChain = null;
+        (Track Track, long Version)? pendingReArm = null;
 
         lock (_chainGate)
         {
@@ -305,7 +307,12 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
             if (chain.Output != null && !chain.OutputFaulted)
             {
                 _playIntentVersion++;
-                if (!TryStartOutputLocked(chain, out session, out _))
+                if (TryStartOutputLocked(chain, out session, out _))
+                {
+                    startedChain = chain;
+                    pendingReArm = ScheduleReArmNextTrackLocked(chain);
+                }
+                else
                 {
                     attachIntent = ++_playIntentVersion;
                     chainToAttach = chain;
@@ -323,6 +330,9 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
             Volatile.Write(ref _pendingAttachTask, AttachOutputAndPlayAsync(chainToAttach, attachIntent));
             return;
         }
+
+        if (startedChain != null)
+            StartScheduledReArm(startedChain, pendingReArm);
 
         _ = PollPositionAsync(session); // fire-and-forget：会话代际/无链/非 Playing 时自然退出
     }
@@ -342,7 +352,8 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
 
     public void Stop()
     {
-        PlaybackChain? stoppedChain = null;
+        bool stoppedChain = false;
+        IDisposable? detachedNext = null;
         lock (_chainGate)
         {
             _playIntentVersion++;
@@ -350,18 +361,17 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
             var chain = _current;
             if (chain == null) return;
             chain.StopRequested = true; // 必须在调用输出类的停止之前置位：回调可能在其内部同步发生
+            detachedNext = chain.Gapless.DetachNext();
             TryControlOutput(chain, static output => output.Stop());
             // 同时将当前活跃槽归零，下次 Play 从头开始
             chain.Gapless.TrySeek(TimeSpan.Zero);
             SetState(PlayState.Stopped);
-            stoppedChain = chain;
+            stoppedChain = true;
         }
 
-        if (stoppedChain != null)
-        {
-            stoppedChain.Gapless.ClearNext();
+        detachedNext?.Dispose();
+        if (stoppedChain)
             RaiseOnUIThread(PositionChanged, TimeSpan.Zero);
-        }
     }
 
     public void Seek(TimeSpan position)

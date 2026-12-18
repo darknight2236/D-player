@@ -305,6 +305,7 @@ public sealed partial class PlaylistsViewModel : ObservableObject
         _libraryPlayback.BeginQueueBatch();
         try
         {
+            _libraryPlayback.CurrentIndex = -1;
             _libraryPlayback.Queue.Clear();
             foreach (var track in tracks)
                 _libraryPlayback.Queue.Add(track);
@@ -326,15 +327,18 @@ public sealed partial class PlaylistsViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(entries);
         if (_libraryPlayback is null || entries.Count == 0) return;
 
-        for (int i = 0; i < _libraryPlayback.Queue.Count; i++)
+        _libraryPlayback.RunWithSuppressedCollectionRefresh(() =>
         {
-            var old = _libraryPlayback.Queue[i];
-            if (!entries.TryGetValue(old.FilePath, out var entry)) continue;
-            _libraryPlayback.Queue[i] = new Track(
-                entry.FilePath, entry.Title, entry.Artist, entry.Album, entry.Genre,
-                entry.Year, entry.SampleRate, null, entry.Duration, entry.TrackNumber,
-                entry.DiscNumber);
-        }
+            for (int i = 0; i < _libraryPlayback.Queue.Count; i++)
+            {
+                var old = _libraryPlayback.Queue[i];
+                if (!entries.TryGetValue(old.FilePath, out var entry)) continue;
+                _libraryPlayback.Queue[i] = new Track(
+                    entry.FilePath, entry.Title, entry.Artist, entry.Album, entry.Genre,
+                    entry.Year, entry.SampleRate, null, entry.Duration, entry.TrackNumber,
+                    entry.DiscNumber);
+            }
+        });
     }
 
     /// <summary>

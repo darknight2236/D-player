@@ -13,6 +13,9 @@ public sealed partial class NAudioPlaybackService
     /// <summary>最近一次已被音频线程消费切入的预装载代际，避免切槽后热切输出重复重装已播曲目。</summary>
     private long _consumedNextTrackVersion;
 
+    /// <summary>最近一次已向 UI 线程发布完成的无缝切槽序号，保证跨热切输出精确发布 1 次。</summary>
+    private long _publishedTransitionSeq;
+
     /// <summary>最近一次后台预装载任务，供确定性单测无延时等待完成。</summary>
     private Task _pendingNextTrackTask = Task.CompletedTask;
 
@@ -24,14 +27,14 @@ public sealed partial class NAudioPlaybackService
     {
         if (track is null)
         {
-            PlaybackChain? chainToClear;
+            IDisposable? detached;
             lock (_chainGate)
             {
                 ResetDesiredNextTrackLocked();
-                chainToClear = _current;
+                detached = _current?.Gapless.DetachNext();
             }
 
-            chainToClear?.Gapless.ClearNext();
+            detached?.Dispose();
             return Task.CompletedTask;
         }
 
@@ -98,16 +101,18 @@ public sealed partial class NAudioPlaybackService
 
     private void ClearNextIfVersionCurrent(PlaybackChain targetChain, long version)
     {
-        bool shouldClear;
+        IDisposable? detached = null;
         lock (_chainGate)
         {
-            shouldClear = !_disposed
+            if (!_disposed
                 && version == _nextTrackVersion
-                && ReferenceEquals(_current, targetChain);
+                && ReferenceEquals(_current, targetChain))
+            {
+                detached = targetChain.Gapless.DetachNext();
+            }
         }
 
-        if (shouldClear)
-            targetChain.Gapless.ClearNext();
+        detached?.Dispose();
     }
 
     private void ResetDesiredNextTrackLocked()
@@ -137,7 +142,8 @@ public sealed partial class NAudioPlaybackService
         Volatile.Write(ref _pendingNextTrackTask, task);
     }
 
-    private void OnChainGaplessTransitioned(PlaybackChain chain, Track actualNextTrack, long slotVersion)
+    private void OnChainGaplessTransitioned(
+        PlaybackChain chain, Track actualNextTrack, long slotVersion, long transitionSeq)
     {
         Volatile.Write(ref _consumedNextTrackVersion, slotVersion);
 
@@ -145,14 +151,55 @@ public sealed partial class NAudioPlaybackService
         // UI 派发守卫刻意不过滤 StopRequested：若切槽后用户才调用 Stop()，活跃槽已切到新曲并归零，
         // UI 与队列必须同步推进到新曲，避免再次 Play() 时画面与出声曲目错位。
         _syncContext.Post(_ =>
-        {
-            if (_disposed || !ReferenceEquals(Volatile.Read(ref _current), chain))
-                return;
+            PublishTransitionOnUiThread(
+                chain,
+                transitionSeq,
+                actualNextTrack,
+                TimeSpan.Zero,
+                postPositionEvenIfAlreadyPublished: false),
+            null);
+    }
 
-            PositionChanged?.Invoke(TimeSpan.Zero);
-            DurationChanged?.Invoke(actualNextTrack.Duration);
-            TrackChanged?.Invoke(actualNextTrack);
-            GaplessTransitioned?.Invoke(actualNextTrack);
-        }, null);
+    private void PostChainResumedOnUiThread(
+        PlaybackChain chain, long activeTransitionSeq, TimeSpan resumePos)
+    {
+        if (activeTransitionSeq <= 0)
+        {
+            PostPositionOnCurrentChain(chain, resumePos);
+            return;
+        }
+
+        _syncContext.Post(_ =>
+            PublishTransitionOnUiThread(
+                chain,
+                activeTransitionSeq,
+                chain.Gapless.ActiveTrack,
+                resumePos,
+                postPositionEvenIfAlreadyPublished: true),
+            null);
+    }
+
+    private void PublishTransitionOnUiThread(
+        PlaybackChain expectedChain,
+        long transitionSeq,
+        Track actualTrack,
+        TimeSpan position,
+        bool postPositionEvenIfAlreadyPublished)
+    {
+        if (_disposed || !ReferenceEquals(Volatile.Read(ref _current), expectedChain))
+            return;
+
+        if (transitionSeq > 0 && transitionSeq > Volatile.Read(ref _publishedTransitionSeq))
+        {
+            Volatile.Write(ref _publishedTransitionSeq, transitionSeq);
+            PositionChanged?.Invoke(position);
+            DurationChanged?.Invoke(actualTrack.Duration);
+            TrackChanged?.Invoke(actualTrack);
+            GaplessTransitioned?.Invoke(actualTrack);
+            return;
+        }
+
+        if (postPositionEvenIfAlreadyPublished)
+            PositionChanged?.Invoke(position);
     }
 }

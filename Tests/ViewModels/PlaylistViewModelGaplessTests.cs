@@ -34,6 +34,11 @@ public sealed class PlaylistViewModelGaplessTests
                 _setNextCalls.Add(ci.ArgAt<Track?>(0));
                 return Task.CompletedTask;
             });
+        _player.State.Returns(PlayState.Stopped);
+        _player.When(p => p.Play()).Do(_ => _player.State.Returns(PlayState.Playing));
+        _player.When(p => p.Pause()).Do(_ => _player.State.Returns(PlayState.Paused));
+        _player.When(p => p.Stop()).Do(_ => _player.State.Returns(PlayState.Stopped));
+        _player.When(p => p.Unload()).Do(_ => _player.State.Returns(PlayState.Stopped));
     }
 
     private static Track MakeTrack(string path, string title, byte[]? art = null, TimeSpan? duration = null) => new(
@@ -356,6 +361,7 @@ public sealed class PlaylistViewModelGaplessTests
         _setNextCalls.Clear();
 
         // 模拟启动断点续播后首次按 ▶：未经过 PlayTrackAtAsync，直接收到 StateChanged(Playing)
+        _player.State.Returns(PlayState.Playing);
         _player.StateChanged += Raise.Event<Action<PlayState>>(PlayState.Playing);
         await vm.PendingGaplessPreloadTask;
 
@@ -451,5 +457,182 @@ public sealed class PlaylistViewModelGaplessTests
             await _player.Received(1).LoadAsync(Arg.Is<Track>(t => t.FilePath == planned!.FilePath));
             _player.Received(1).Play();
         }
+    }
+
+    [Fact]
+    public async Task StartupLibraryResume_ApplyCachedMetadataBeforeRestoreAndPlay_StillArmsSecondTrack()
+    {
+        var tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"DPlayerGaplessLib_{Guid.NewGuid():N}");
+        System.IO.Directory.CreateDirectory(tempDir);
+        try
+        {
+            var path0 = System.IO.Path.Combine(tempDir, "01.flac");
+            var path1 = System.IO.Path.Combine(tempDir, "02.flac");
+            System.IO.File.WriteAllBytes(path0, [0]);
+            System.IO.File.WriteAllBytes(path1, [0]);
+
+            var container = new PlaylistsViewModel(
+                seed => new PlaylistViewModel(seed, _player, _fileDialog, _metadataReader, _playlistFiles),
+                _player,
+                _fileDialog,
+                _scanner,
+                _cache,
+                _metadataReader,
+                _playlistFiles,
+                _rootScanner);
+
+            var libPlaylist = new Playlist(
+                Id: PlaylistsViewModel.LibraryPlaybackId,
+                Name: "Album",
+                Items: [path0, path1],
+                CurrentIndex: 0,
+                ShuffleEnabled: false,
+                RepeatMode: RepeatMode.Off);
+
+            container.Hydrate(new QueueState
+            {
+                Playlists = Array.Empty<Playlist>(),
+                CurrentPlaylistId = PlaylistsViewModel.LibraryPlaybackId,
+                LibraryPlayback = libPlaylist
+            });
+
+            _metadataReader.ClearReceivedCalls();
+            _setNextCalls.Clear();
+
+            var entries = new Dictionary<string, LibraryCacheEntry>(StringComparer.OrdinalIgnoreCase)
+            {
+                [path0] = new(path0, "Song 1", "Artist", "Album", null, null, TimeSpan.FromSeconds(180), 48000, 1),
+                [path1] = new(path1, "Song 2", "Artist", "Album", null, null, TimeSpan.FromSeconds(190), 48000, 2)
+            };
+
+            // 启动水化后用库缓存回填：此时播放器仍为 Stopped，不得提前读盘或写入过期 _armedQueueTrack
+            container.ApplyCachedMetadataToLibraryPlayback(entries);
+            await container.LibraryPlayback!.PendingGaplessPreloadTask;
+
+            Assert.Empty(_setNextCalls);
+            await _metadataReader.DidNotReceive().ReadAsync(path1);
+
+            // 模拟 RestoreLastPlayedAsync 无输出待命加载后，用户首次按 ▶ 进入 Playing
+            _player.State.Returns(PlayState.Playing);
+            _player.StateChanged += Raise.Event<Action<PlayState>>(PlayState.Playing);
+            await container.LibraryPlayback.PendingGaplessPreloadTask;
+
+            var armed = Assert.Single(_setNextCalls);
+            Assert.Equal(path1, armed?.FilePath);
+        }
+        finally
+        {
+            try { System.IO.Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task StopPreemptingGaplessTransition_StateChangedStoppedBeforeGaplessTransitioned_StillAdvancesIndexWithoutSpuriousPreload()
+    {
+        var trackA = MakeTrack(@"C:\a.flac", "A");
+        var trackB = MakeTrack(@"C:\b.flac", "B");
+        var trackC = MakeTrack(@"C:\c.flac", "C");
+        _ = CreateContainer(out var vm);
+        vm.Queue.Add(trackA);
+        vm.Queue.Add(trackB);
+        vm.Queue.Add(trackC);
+
+        await vm.PlayTrackAtCommand.ExecuteAsync(0);
+        await vm.PendingGaplessPreloadTask;
+        Assert.Equal(trackB.FilePath, _setNextCalls.Last()?.FilePath);
+
+        // 模拟抢占窗口：Stop() 的 StateChanged(Stopped) 先于在途的 GaplessTransitioned(B) 到达 UI
+        _setNextCalls.Clear();
+        _player.State.Returns(PlayState.Stopped);
+        _player.StateChanged += Raise.Event<Action<PlayState>>(PlayState.Stopped);
+        _player.GaplessTransitioned += Raise.Event<Action<Track>>(trackB);
+        await vm.PendingGaplessPreloadTask;
+
+        // CurrentIndex 必须对齐到 B，且停机状态下不得误预装 C
+        Assert.Equal(1, vm.CurrentIndex);
+        Assert.Empty(_setNextCalls);
+
+        // 用户在 B 上重新按 ▶ 后，必须正常预装 C
+        _player.State.Returns(PlayState.Playing);
+        _player.StateChanged += Raise.Event<Action<PlayState>>(PlayState.Playing);
+        await vm.PendingGaplessPreloadTask;
+
+        var armedC = Assert.Single(_setNextCalls);
+        Assert.Equal(trackC.FilePath, armedC?.FilePath);
+    }
+
+    [Fact]
+    public async Task Stop_ThenQueueEditAndPlay_ArmsUpdatedNextTrackWithoutStaleSkip()
+    {
+        var trackA = MakeTrack(@"C:\a.flac", "A");
+        var trackB = MakeTrack(@"C:\b.flac", "B");
+        var trackC = MakeTrack(@"C:\c.flac", "C");
+        _ = CreateContainer(out var vm);
+        vm.Queue.Add(trackA);
+        vm.Queue.Add(trackB);
+        vm.Queue.Add(trackC);
+
+        await vm.PlayTrackAtCommand.ExecuteAsync(0);
+        await vm.PendingGaplessPreloadTask;
+
+        // 用户 Stop() 后停机期间删掉下一曲 B
+        _setNextCalls.Clear();
+        _player.State.Returns(PlayState.Stopped);
+        _player.StateChanged += Raise.Event<Action<PlayState>>(PlayState.Stopped);
+        vm.RemoveTrackCommand.Execute(1);
+        await vm.PendingGaplessPreloadTask;
+
+        Assert.Empty(_setNextCalls);
+
+        // 重新按 ▶，必须为最新队列预装 C（不能被停机期脏标记跳过）
+        _player.State.Returns(PlayState.Playing);
+        _player.StateChanged += Raise.Event<Action<PlayState>>(PlayState.Playing);
+        await vm.PendingGaplessPreloadTask;
+
+        var armedC = Assert.Single(_setNextCalls);
+        Assert.Equal(trackC.FilePath, armedC?.FilePath);
+    }
+
+    [Fact]
+    public async Task PlayLibraryTracksAsync_AndCrossPlaylistSwitch_DoNotSpuriouslyPreloadStaleCurrentIndex()
+    {
+        var p2 = CreateVm("p2", "歌单 2");
+        p2.Queue.Add(MakeTrack(@"C:\p2-0.flac", "P2-0"));
+        p2.Queue.Add(MakeTrack(@"C:\p2-1.flac", "P2-1"));
+        p2.CurrentIndex = 0;
+
+        var container = CreateContainer(out var p1, p2);
+        p1.Queue.Add(MakeTrack(@"C:\p1-0.flac", "P1-0"));
+        p1.Queue.Add(MakeTrack(@"C:\p1-1.flac", "P1-1"));
+
+        await p1.PlayTrackAtCommand.ExecuteAsync(0);
+        await p1.PendingGaplessPreloadTask;
+
+        // 1) 正在播 P1 时切 CurrentPlaylistId 到保留旧 CurrentIndex=0 的 P2，不得为旧索引误预装 P2-1
+        _setNextCalls.Clear();
+        container.CurrentPlaylistId = p2.Id;
+        await p2.PendingGaplessPreloadTask;
+        Assert.Empty(_setNextCalls);
+
+        // 2) 库播放队列已在播专辑 A，切播专辑 B 时，在 B1 读标签挂起窗口内不得为旧索引误预装 B2
+        var a1 = MakeTrack(@"C:\a1.flac", "A1");
+        var a2 = MakeTrack(@"C:\a2.flac", "A2");
+        var b1 = MakeTrack(@"C:\b1.flac", "B1");
+        var b2 = MakeTrack(@"C:\b2.flac", "B2");
+        await container.PlayLibraryTracksAsync([a1, a2], 0, "Album A");
+        await container.LibraryPlayback!.PendingGaplessPreloadTask;
+
+        var b1Gate = new TaskCompletionSource<Track>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _metadataReader.ReadAsync(b1.FilePath).Returns(b1Gate.Task);
+        _setNextCalls.Clear();
+
+        var switchTask = container.PlayLibraryTracksAsync([b1, b2], 0, "Album B");
+        Assert.DoesNotContain(_setNextCalls, t => t?.FilePath == b2.FilePath);
+
+        b1Gate.SetResult(b1);
+        await switchTask;
+        await container.LibraryPlayback.PendingGaplessPreloadTask;
+
+        Assert.Equal(b2.FilePath, _setNextCalls.Last()?.FilePath);
     }
 }

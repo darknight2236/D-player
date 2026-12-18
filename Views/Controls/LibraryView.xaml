@@ -235,18 +235,18 @@
                       Visibility="Collapsed"
                       VerticalAlignment="Center"/>
                 <TextBlock Grid.Column="1"
-                           Text="{Binding TrackNumber}"
+                           Text="{Binding Track.TrackNumber}"
                            Foreground="{StaticResource ForegroundSecondary}"
                            HorizontalAlignment="Right"
                            Margin="0,0,8,0"
                            VerticalAlignment="Center"/>
                 <TextBlock Grid.Column="2"
-                           Text="{Binding Title}"
+                           Text="{Binding Track.Title}"
                            Foreground="{StaticResource ForegroundPrimary}"
                            TextTrimming="CharacterEllipsis"
                            VerticalAlignment="Center"/>
                 <TextBlock Grid.Column="3"
-                           Text="{Binding Duration, Converter={StaticResource TimeSpanToString}}"
+                           Text="{Binding Track.Duration, Converter={StaticResource TimeSpanToString}}"
                            Foreground="{StaticResource ForegroundSecondary}"
                            HorizontalAlignment="Right"
                            VerticalAlignment="Center"/>
@@ -585,7 +585,7 @@
                         Background="{StaticResource BackgroundSecondary}"
                         CornerRadius="4">
                     <ListBox x:Name="AlbumTracksList"
-                             ItemsSource="{Binding SelectedAlbum.Tracks}"
+                             ItemsSource="{Binding AlbumTracksView, RelativeSource={RelativeSource AncestorType=UserControl}}"
                              ItemTemplate="{StaticResource TrackRowTemplate}"
                              BorderThickness="0"
                              Background="Transparent"
@@ -593,7 +593,21 @@
                              ItemContainerStyle="{StaticResource LibraryRowItemStyle}"
                              MouseDoubleClick="AlbumTracksList_MouseDoubleClick"
                              KeyDown="AlbumTracksList_KeyDown"
-                             PreviewMouseLeftButtonDown="LibraryList_PreviewMouseLeftButtonDown"/>
+                             PreviewMouseLeftButtonDown="LibraryList_PreviewMouseLeftButtonDown">
+                        <ListBox.GroupStyle>
+                            <GroupStyle>
+                                <GroupStyle.HeaderTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Name, Mode=OneWay}"
+                                                   Foreground="{StaticResource ForegroundSecondary}"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Margin="8,10,8,4"/>
+                                    </DataTemplate>
+                                </GroupStyle.HeaderTemplate>
+                            </GroupStyle>
+                        </ListBox.GroupStyle>
+                    </ListBox>
                 </Border>
             </Grid>
 

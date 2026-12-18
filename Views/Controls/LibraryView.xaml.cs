@@ -19,6 +19,8 @@ namespace DPlayer.Views.Controls;
 
 internal sealed record LibrarySearchRow(string Group, object Item);
 
+internal sealed record LibraryAlbumTrackRow(int Index, string DiscGroup, MediaTrack Track);
+
 /// <summary>
 /// Phase 24 音乐库主面板: 艺术家列表 / 专辑网格 / 艺术家详情 / 专辑详情 + 空态与状态行。
 /// 结构由 LibraryViewModel.Page 驱动，本类只做手势（双击 / Enter）与封面惰性加载的转接。
@@ -26,6 +28,7 @@ internal sealed record LibrarySearchRow(string Group, object Item);
 public partial class LibraryView : UserControl
 {
     private readonly ObservableCollection<LibrarySearchRow> _searchRows = new();
+    private readonly ObservableCollection<LibraryAlbumTrackRow> _albumTrackRows = new();
     private LibraryViewModel? _vm;
     private MainViewModel? _shell;
     private PlayerViewModel? _player;
@@ -34,12 +37,14 @@ public partial class LibraryView : UserControl
     private bool _isComposing;
 
     public ICollectionView SearchRowsView { get; }
+    public ICollectionView AlbumTracksView { get; }
 
     public LibraryView()
     {
         SearchRowsView = CollectionViewSource.GetDefaultView(_searchRows);
         SearchRowsView.GroupDescriptions.Add(
             new PropertyGroupDescription(nameof(LibrarySearchRow.Group)));
+        AlbumTracksView = CollectionViewSource.GetDefaultView(_albumTrackRows);
 
         InitializeComponent();
 
@@ -67,6 +72,7 @@ public partial class LibraryView : UserControl
             _vm.PropertyChanged += OnVmPropertyChanged;
 
         RebuildSearchRows();
+        RebuildAlbumTrackRows();
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -79,6 +85,7 @@ public partial class LibraryView : UserControl
             _trackGeneratorHooked = true;
         }
         RebuildSearchRows();
+        RebuildAlbumTrackRows();
         RefreshTrackIndicator();
     }
 
@@ -146,10 +153,11 @@ public partial class LibraryView : UserControl
 
     private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(LibraryViewModel.SelectedAlbum) &&
-            _vm?.SelectedAlbum is { } album)
+        if (e.PropertyName == nameof(LibraryViewModel.SelectedAlbum))
         {
-            _ = _vm.EnsureCoverAsync(album);
+            if (_vm?.SelectedAlbum is { } album)
+                _ = _vm.EnsureCoverAsync(album);
+            RebuildAlbumTrackRows();
         }
 
         if (e.PropertyName == nameof(LibraryViewModel.SearchResults))
@@ -162,6 +170,43 @@ public partial class LibraryView : UserControl
         {
             Dispatcher.BeginInvoke(new Action(RefreshTrackIndicator), DispatcherPriority.Background);
         }
+    }
+
+    private static string FormatDiscGroup(MediaTrack track) =>
+        LibraryIdentity.DiscOrderOf(track) is > 0 and var disc
+            ? $"Disc {disc}"
+            : "未标碟";
+
+    private void RebuildAlbumTrackRows()
+    {
+        _albumTrackRows.Clear();
+        if (_vm?.SelectedAlbum is not { } album)
+        {
+            if (AlbumTracksView.GroupDescriptions.Count > 0)
+                AlbumTracksView.GroupDescriptions.Clear();
+            return;
+        }
+
+        if (album.IsMultiDisc)
+        {
+            if (AlbumTracksView.GroupDescriptions.Count == 0)
+            {
+                AlbumTracksView.GroupDescriptions.Add(
+                    new PropertyGroupDescription(nameof(LibraryAlbumTrackRow.DiscGroup)));
+            }
+        }
+        else if (AlbumTracksView.GroupDescriptions.Count > 0)
+        {
+            AlbumTracksView.GroupDescriptions.Clear();
+        }
+
+        for (var i = 0; i < album.Tracks.Count; i++)
+        {
+            var track = album.Tracks[i];
+            _albumTrackRows.Add(new LibraryAlbumTrackRow(i, FormatDiscGroup(track), track));
+        }
+
+        Dispatcher.BeginInvoke(new Action(RefreshTrackIndicator), DispatcherPriority.Background);
     }
 
     private void RebuildSearchRows()
@@ -187,9 +232,10 @@ public partial class LibraryView : UserControl
         var isLibraryActive = _playlists.IsLibraryPlaybackActive;
         AlbumTracksList.UpdateLayout();
 
-        for (var i = 0; i < AlbumTracksList.Items.Count; i++)
+        foreach (var row in _albumTrackRows)
         {
-            if (AlbumTracksList.ItemContainerGenerator.ContainerFromIndex(i) is not ListBoxItem container)
+            if (AlbumTracksList.ItemContainerGenerator.ContainerFromItem(row)
+                is not ListBoxItem container)
                 continue;
 
             var marker = VisualTreeHelpers.FindChildByName<Path>(container, "PART_Marker");
@@ -197,8 +243,7 @@ public partial class LibraryView : UserControl
 
             var isCurrent = isLibraryActive
                 && currentPath is not null
-                && AlbumTracksList.Items[i] is MediaTrack track
-                && string.Equals(track.FilePath, currentPath, StringComparison.OrdinalIgnoreCase);
+                && string.Equals(row.Track.FilePath, currentPath, StringComparison.OrdinalIgnoreCase);
             marker.Visibility = isCurrent ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -397,20 +442,16 @@ public partial class LibraryView : UserControl
     private async void AlbumTracksList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
         if (_vm?.SelectedAlbum is not { } album) return;
-        var item = VisualTreeHelpers.FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
-        if (item is null) return;
-        var index = AlbumTracksList.ItemContainerGenerator.IndexFromContainer(item);
-        if (index >= 0)
-            await _vm.PlayAlbumTrackAsync(album, index);
+        if (FindItemDataContext<LibraryAlbumTrackRow>(e) is { } row)
+            await _vm.PlayAlbumTrackAsync(album, row.Index);
     }
 
     private async void AlbumTracksList_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter) return;
         if (_vm?.SelectedAlbum is not { } album) return;
-        var index = AlbumTracksList.SelectedIndex;
-        if (index >= 0)
-            await _vm.PlayAlbumTrackAsync(album, index);
+        if (AlbumTracksList.SelectedItem is LibraryAlbumTrackRow row)
+            await _vm.PlayAlbumTrackAsync(album, row.Index);
     }
 
     private void AddAlbumToPlaylist_Click(object sender, RoutedEventArgs e)
@@ -423,7 +464,13 @@ public partial class LibraryView : UserControl
 
     private void AddTrackToPlaylist_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is not MediaTrack track) return;
+        var track = (sender as FrameworkElement)?.DataContext switch
+        {
+            MediaTrack t => t,
+            LibraryAlbumTrackRow row => row.Track,
+            _ => null,
+        };
+        if (track is null) return;
         ShowAddToPlaylistDialog(new[] { track });
     }
 

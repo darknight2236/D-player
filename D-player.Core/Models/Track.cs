@@ -12,6 +12,8 @@ namespace DPlayer.Models;
 /// <param name="SampleRate">采样率 Hz（可空）；加载完成后由播放服务回填。</param>
 /// <param name="AlbumArt">内嵌封面原始字节；VM 中会转 BitmapImage 并缩放到 200px。</param>
 /// <param name="Duration">总时长；构造时通常为 Zero，加载完成后由播放服务回填。</param>
+/// <param name="TrackNumber">音轨号（可空，&lt;=0 视为未标曲号）。</param>
+/// <param name="DiscNumber">碟号（可空，&lt;=0 视为未标碟）。</param>
 public sealed record Track(
     string FilePath,
     string Title,
@@ -22,4 +24,5 @@ public sealed record Track(
     int? SampleRate,
     byte[]? AlbumArt,
     TimeSpan Duration,
-    int? TrackNumber);
+    int? TrackNumber,
+    int? DiscNumber = null);

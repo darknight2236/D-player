@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json.Nodes;
 using DPlayer.Configuration;
 using DPlayer.Models;
 using DPlayer.Services;
@@ -135,5 +136,62 @@ public sealed class JsonLibraryCacheTests : IDisposable
         Assert.Equal(2, loaded.Count);
         Assert.Equal("New One", loaded[0].Title);
         Assert.Equal("New Two", loaded[1].Title);
+    }
+
+    [Fact]
+    public async Task LoadAsync_LegacyEntryMissingDiscNumberProperty_InvalidatesPerFolderAndRoundTripsAfterSave()
+    {
+        var cache = new JsonLibraryCache(new DPlayerDataPaths { Root = _tempDir });
+        var folderA = Path.Combine(_tempDir, "FolderA");
+        var folderB = Path.Combine(_tempDir, "FolderB");
+
+        await cache.SaveAsync(folderA, new[]
+        {
+            new LibraryCacheEntry(
+                FilePath: @"C:\A\1.flac", Title: "Track A", Artist: "Artist A",
+                Album: "Album A", Genre: null, Year: 2023,
+                Duration: TimeSpan.FromSeconds(10), SampleRate: 44100,
+                TrackNumber: 1, DiscNumber: 2),
+        });
+
+        var cacheFile = Path.Combine(_tempDir, "library-cache.json");
+        var raw = await File.ReadAllTextAsync(cacheFile, TestContext.Current.CancellationToken);
+        var rootObj = JsonNode.Parse(raw)!.AsObject();
+        var keyB = Path.GetFullPath(folderB)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            .ToUpperInvariant();
+        rootObj[keyB] = new JsonArray(new JsonObject
+        {
+            ["FilePath"] = @"C:\B\1.flac",
+            ["Title"] = "Legacy Track B",
+            ["Artist"] = "Artist B",
+            ["Album"] = "Album B",
+            ["Genre"] = null,
+            ["Year"] = 2023,
+            ["Duration"] = "00:00:10",
+            ["SampleRate"] = 44100,
+            ["TrackNumber"] = 1,
+        });
+        await File.WriteAllTextAsync(cacheFile, rootObj.ToJsonString(), TestContext.Current.CancellationToken);
+
+        var loadedA = await cache.LoadAsync(folderA);
+        Assert.Single(loadedA);
+        Assert.Equal(2, loadedA[0].DiscNumber);
+
+        var loadedB = await cache.LoadAsync(folderB);
+        Assert.Empty(loadedB);
+
+        await cache.SaveAsync(folderB, new[]
+        {
+            new LibraryCacheEntry(
+                FilePath: @"C:\B\1.flac", Title: "Single Disc B", Artist: "Artist B",
+                Album: "Album B", Genre: null, Year: 2023,
+                Duration: TimeSpan.FromSeconds(10), SampleRate: 44100,
+                TrackNumber: 1, DiscNumber: null),
+        });
+
+        var reloadedB = await cache.LoadAsync(folderB);
+        Assert.Single(reloadedB);
+        Assert.Null(reloadedB[0].DiscNumber);
     }
 }

@@ -81,6 +81,9 @@ public sealed class JsonContractParityTests
                 new LibraryCacheEntry(@"C:\Music\a.mp3", "A", "Artist",
                     "Album", null, 2024, System.TimeSpan.FromMinutes(3),
                     44100, 1),
+                new LibraryCacheEntry(@"C:\Music\b.flac", "B", "Artist",
+                    "Album", null, 2024, System.TimeSpan.FromMinutes(4),
+                    96000, 1, DiscNumber: 2),
             },
         };
 

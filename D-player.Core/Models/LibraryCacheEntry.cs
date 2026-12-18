@@ -14,4 +14,5 @@ public sealed record LibraryCacheEntry(
     int? Year,
     TimeSpan Duration,
     int? SampleRate,
-    int? TrackNumber);
+    int? TrackNumber,
+    int? DiscNumber = null);

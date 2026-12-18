@@ -315,7 +315,8 @@ public sealed partial class PlaylistsViewModel : ObservableObject
             if (!entries.TryGetValue(old.FilePath, out var entry)) continue;
             _libraryPlayback.Queue[i] = new Track(
                 entry.FilePath, entry.Title, entry.Artist, entry.Album, entry.Genre,
-                entry.Year, entry.SampleRate, null, entry.Duration, entry.TrackNumber);
+                entry.Year, entry.SampleRate, null, entry.Duration, entry.TrackNumber,
+                entry.DiscNumber);
         }
     }
 
@@ -679,6 +680,7 @@ public sealed partial class PlaylistsViewModel : ObservableObject
                 if (cacheDict.TryGetValue(vm.Queue[i].FilePath, out var entry))
                 {
                     var trackNumber = entry.TrackNumber;
+                    var discNumber = entry.DiscNumber;
                     // 旧缓存无 TrackNumber 时回读文件补全
                     if (trackNumber is null)
                     {
@@ -686,6 +688,7 @@ public sealed partial class PlaylistsViewModel : ObservableObject
                         {
                             var full = _metadataReader.ReadAsync(entry.FilePath).GetAwaiter().GetResult();
                             trackNumber = full.TrackNumber;
+                            discNumber ??= full.DiscNumber;
                         }
                         catch { /* 回读失败保持 null */ }
                     }
@@ -699,7 +702,8 @@ public sealed partial class PlaylistsViewModel : ObservableObject
                         SampleRate: entry.SampleRate,
                         AlbumArt: null,
                         Duration: entry.Duration,
-                        TrackNumber: trackNumber);
+                        TrackNumber: trackNumber,
+                        DiscNumber: discNumber);
                 }
             }
         }

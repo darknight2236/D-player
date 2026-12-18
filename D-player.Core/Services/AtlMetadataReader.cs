@@ -47,7 +47,8 @@ public sealed class AtlMetadataReader : ITrackMetadataReader
                     SampleRate: atlTrack.SampleRate > 0 ? (int?)atlTrack.SampleRate : null,
                     AlbumArt: albumArt,
                     Duration: TimeSpan.FromMilliseconds(atlTrack.DurationMs),
-                    TrackNumber: atlTrack.TrackNumber > 0 ? atlTrack.TrackNumber : null);
+                    TrackNumber: atlTrack.TrackNumber > 0 ? atlTrack.TrackNumber : null,
+                    DiscNumber: atlTrack.DiscNumber > 0 ? atlTrack.DiscNumber : null);
             }
             catch
             {
@@ -69,6 +70,7 @@ public sealed class AtlMetadataReader : ITrackMetadataReader
             SampleRate: null,
             AlbumArt: null,
             Duration: TimeSpan.Zero,
-            TrackNumber: null);
+            TrackNumber: null,
+            DiscNumber: null);
     }
 }

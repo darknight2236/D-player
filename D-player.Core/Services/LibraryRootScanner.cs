@@ -136,7 +136,7 @@ public sealed class LibraryRootScanner : ILibraryRootScanner
 
     private static LibraryCacheEntry ToEntry(Track track, string filePath) => new(
         filePath, track.Title, track.Artist, track.Album, track.Genre, track.Year,
-        track.Duration, track.SampleRate, track.TrackNumber);
+        track.Duration, track.SampleRate, track.TrackNumber, track.DiscNumber);
 
     private static bool IsInvalid(LibraryCacheEntry entry) =>
         entry.Duration == TimeSpan.Zero && (entry.SampleRate is null or 0);

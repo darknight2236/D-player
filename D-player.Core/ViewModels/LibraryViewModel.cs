@@ -387,7 +387,8 @@ public sealed partial class LibraryViewModel : ObservableObject
                 !string.Equals(current.Album, updated.Album, StringComparison.Ordinal) ||
                 current.Duration != updated.Duration ||
                 current.SampleRate != updated.SampleRate ||
-                current.TrackNumber != updated.TrackNumber)
+                current.TrackNumber != updated.TrackNumber ||
+                current.DiscNumber != updated.DiscNumber)
                 return false;
         }
         return true;
@@ -425,5 +426,6 @@ public sealed partial class LibraryViewModel : ObservableObject
 
     private static Track TrackFromEntry(LibraryCacheEntry entry) =>
         new(entry.FilePath, entry.Title, entry.Artist, entry.Album, entry.Genre,
-            entry.Year, entry.SampleRate, null, entry.Duration, entry.TrackNumber);
+            entry.Year, entry.SampleRate, null, entry.Duration, entry.TrackNumber,
+            entry.DiscNumber);
 }

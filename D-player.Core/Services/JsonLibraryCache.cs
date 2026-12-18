@@ -60,6 +60,10 @@ public sealed class JsonLibraryCache : ILibraryCache, IDisposable
             if (cache is null || !cache.TryGetValue(key, out var entries))
                 return Array.Empty<LibraryCacheEntry>();
 
+            // Phase 33 缓存升级：旧版条目未序列化 "DiscNumber" 属性键，按根目录独立触发一次性重扫。
+            if (entries.Count > 0 && !HasDiscNumberProperty(text, key))
+                return Array.Empty<LibraryCacheEntry>();
+
             return entries;
         }
         catch
@@ -111,6 +115,21 @@ public sealed class JsonLibraryCache : ILibraryCache, IDisposable
         {
             _lock.Release();
         }
+    }
+
+    private static bool HasDiscNumberProperty(string json, string normalizedKey)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            return false;
+        if (!doc.RootElement.TryGetProperty(normalizedKey, out var arr))
+            return false;
+        if (arr.ValueKind != JsonValueKind.Array || arr.GetArrayLength() == 0)
+            return false;
+
+        var first = arr[0];
+        return first.ValueKind == JsonValueKind.Object
+            && first.TryGetProperty(nameof(LibraryCacheEntry.DiscNumber), out _);
     }
 
     private static string NormalizePath(string path)

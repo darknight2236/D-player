@@ -495,4 +495,45 @@ public sealed class LibraryRootScannerTests
             TestContext.Current.CancellationToken);
         Assert.Equal(0, service.ActiveRootGates);
     }
+
+    [Fact]
+    public async Task ScanAsync_PreservesDiscNumberInCacheEntries()
+    {
+        const string file = @"C:\Library\disc2-01.flac";
+        var scanner = Substitute.For<ILibraryScannerService>();
+        var cache = Substitute.For<ILibraryCache>();
+        var metadata = Substitute.For<ITrackMetadataReader>();
+        scanner.ScanFolderWithStatus(Root, Arg.Any<CancellationToken>())
+            .Returns(new ScanAvailable(new[] { file }));
+        cache.LoadAsync(Root)
+            .Returns(Task.FromResult<IReadOnlyList<LibraryCacheEntry>>(
+                Array.Empty<LibraryCacheEntry>()));
+        scanner.ComputeDiff(Arg.Any<IReadOnlyList<string>>(),
+                Arg.Any<IReadOnlyList<LibraryCacheEntry>>())
+            .Returns(new LibraryDiff(new[] { file }, Array.Empty<string>(),
+                Array.Empty<LibraryCacheEntry>()));
+        scanner.ReadMetadataBatchAsync(Arg.Any<IReadOnlyList<string>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Track>>(new[]
+            {
+                new Track(file, "Disc 2 Track 1", "Artist", "Album", null, 2024,
+                    44100, null, TimeSpan.FromMinutes(3), 1, DiscNumber: 2),
+            }));
+
+        IReadOnlyList<LibraryCacheEntry>? savedEntries = null;
+        cache.SaveAsync(Root, Arg.Any<IReadOnlyList<LibraryCacheEntry>>())
+            .Returns(call =>
+            {
+                savedEntries = call.ArgAt<IReadOnlyList<LibraryCacheEntry>>(1);
+                return Task.CompletedTask;
+            });
+
+        var service = new LibraryRootScanner(scanner, cache, metadata);
+        using var lease = new LibraryScanLease(CancellationToken.None);
+        var result = await service.ScanAsync(Root, lease);
+
+        Assert.Equal(2, Assert.Single(result.Entries).DiscNumber);
+        Assert.NotNull(savedEntries);
+        Assert.Equal(2, Assert.Single(savedEntries!).DiscNumber);
+    }
 }

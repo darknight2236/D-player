@@ -331,4 +331,29 @@ public class LibraryScannerServiceTests : IDisposable
         Assert.Single(result);
         Assert.Equal("Good", result[0].Title);
     }
+
+    [Fact]
+    public async Task AtlMetadataReader_ReadsDiscNumberFromAudioTags_AndNormalizesZeroToNull()
+    {
+        var wavWithDisc = Path.Combine(_tempRoot, "disc2.wav");
+        TestAudio.WriteWav(wavWithDisc, seconds: 1, amplitude: 0);
+        var atl = new ATL.Track(wavWithDisc)
+        {
+            Title = "T",
+            Album = "A",
+            TrackNumber = 1,
+            DiscNumber = 2,
+        };
+        Assert.True(atl.Save());
+
+        var wavNoDisc = Path.Combine(_tempRoot, "nodisc.wav");
+        TestAudio.WriteWav(wavNoDisc, seconds: 1, amplitude: 0);
+
+        var reader = new AtlMetadataReader();
+        var withDisc = await reader.ReadAsync(wavWithDisc);
+        var withoutDisc = await reader.ReadAsync(wavNoDisc);
+
+        Assert.Equal(2, withDisc.DiscNumber);
+        Assert.Null(withoutDisc.DiscNumber);
+    }
 }

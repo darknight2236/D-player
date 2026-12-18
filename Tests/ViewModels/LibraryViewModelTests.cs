@@ -1004,4 +1004,97 @@ public sealed class LibraryViewModelTests : IAsyncDisposable
         Assert.Same(viewed, playlists.ViewedPlaylist);
         Assert.Equal(current, playlists.CurrentPlaylistId);
     }
+
+    [Fact]
+    public async Task StatusText_ShowsTotalsOnlyOnOverviewPages_AndCollapsesOnDetailAndSearchWhenHealthy()
+    {
+        var file = Path.Combine(_root, "song.flac");
+        var vm = CreateVm(_root);
+        _cache.LoadAsync(_root).Returns(Task.FromResult<IReadOnlyList<LibraryCacheEntry>>(
+            new[] { Entry(file, "Title", "Artist", "Album") }));
+
+        // 初始化完成前切页不应提前生成 "0 位艺术家 · 0 张专辑 · 0 首"
+        Assert.Equal(string.Empty, vm.StatusText);
+        Assert.False(vm.HasStatusText);
+        vm.ShowAlbums();
+        Assert.Equal(string.Empty, vm.StatusText);
+        Assert.False(vm.HasStatusText);
+        vm.ShowArtists();
+
+        await vm.InitializeAsync();
+
+        Assert.Equal(LibraryPage.Artists, vm.Page);
+        Assert.Equal("1 位艺术家 · 1 张专辑 · 1 首", vm.StatusText);
+        Assert.True(vm.HasStatusText);
+
+        vm.ShowAlbums();
+        Assert.Equal("1 位艺术家 · 1 张专辑 · 1 首", vm.StatusText);
+        Assert.True(vm.HasStatusText);
+
+        vm.OpenAlbum(vm.Albums[0], fromArtist: false);
+        Assert.Equal(LibraryPage.AlbumDetail, vm.Page);
+        Assert.Equal(string.Empty, vm.StatusText);
+        Assert.False(vm.HasStatusText);
+
+        vm.Back();
+        Assert.Equal(LibraryPage.Albums, vm.Page);
+        Assert.Equal("1 位艺术家 · 1 张专辑 · 1 首", vm.StatusText);
+        Assert.True(vm.HasStatusText);
+
+        vm.OpenArtist(vm.Artists[0]);
+        Assert.Equal(LibraryPage.ArtistDetail, vm.Page);
+        Assert.Equal(string.Empty, vm.StatusText);
+        Assert.False(vm.HasStatusText);
+
+        _ = vm.UpdateSearchAsync("Title");
+        Assert.Equal(LibraryPage.Search, vm.Page);
+        Assert.Equal(string.Empty, vm.StatusText);
+        Assert.False(vm.HasStatusText);
+
+        vm.ClearSearch();
+        Assert.Equal(LibraryPage.ArtistDetail, vm.Page);
+        Assert.Equal(string.Empty, vm.StatusText);
+        Assert.False(vm.HasStatusText);
+
+        vm.Back();
+        Assert.Equal(LibraryPage.Artists, vm.Page);
+        Assert.Equal("1 位艺术家 · 1 张专辑 · 1 首", vm.StatusText);
+        Assert.True(vm.HasStatusText);
+
+        await vm.CleanupAsync();
+    }
+
+    [Fact]
+    public async Task StatusText_OnDetailAndSearchPages_StillDisplaysErrorDiagnosticsWithoutLeadingSeparator()
+    {
+        var file = Path.Combine(_root, "song.flac");
+        var vm = CreateVm(_root);
+        _cache.LoadAsync(_root).Returns(Task.FromResult<IReadOnlyList<LibraryCacheEntry>>(
+            Array.Empty<LibraryCacheEntry>()));
+        _rootScanner.ScanAsync(_root, Arg.Any<LibraryScanLease>())
+            .Returns(Task.FromResult(new LibraryRootSnapshot(
+                _root, new[] { Entry(file, "Title", "Artist", "Album") },
+                IsUnavailable: false, CacheWriteFailed: true,
+                Array.Empty<string>(), Array.Empty<string>())));
+
+        await vm.InitializeAsync();
+        await vm.ScanInBackgroundAsync();
+
+        Assert.Equal("1 位艺术家 · 1 张专辑 · 1 首 · 1 个缓存未保存", vm.StatusText);
+        Assert.True(vm.HasStatusText);
+
+        vm.OpenAlbum(vm.Albums[0], fromArtist: false);
+        Assert.Equal("1 个缓存未保存", vm.StatusText);
+        Assert.True(vm.HasStatusText);
+
+        vm.OpenArtist(vm.Artists[0]);
+        Assert.Equal("1 个缓存未保存", vm.StatusText);
+        Assert.True(vm.HasStatusText);
+
+        _ = vm.UpdateSearchAsync("Title");
+        Assert.Equal("1 个缓存未保存", vm.StatusText);
+        Assert.True(vm.HasStatusText);
+
+        await vm.CleanupAsync();
+    }
 }

@@ -35,6 +35,7 @@ public sealed partial class LibraryViewModel : ObservableObject
     private IReadOnlyList<string> _roots = Array.Empty<string>();
     private long _libraryVersion;
     private bool _albumOpenedFromArtist;
+    private bool _statusReady;
     private volatile bool _cleaned;
 
     public ObservableCollection<LibraryArtist> Artists { get; } = new();
@@ -63,6 +64,7 @@ public sealed partial class LibraryViewModel : ObservableObject
     private bool _isScanning;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasStatusText))]
     private string _statusText = string.Empty;
 
     [ObservableProperty]
@@ -80,6 +82,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         or LibraryPage.AlbumDetail or LibraryPage.Search;
     public bool IsEmpty => Artists.Count == 0;
     public bool ShowLibraryEmptyState => IsEmpty && !IsSearchPage;
+    public bool HasStatusText => StatusText.Length > 0;
     public string EmptyStateText =>
         !HasLibraryRoots ? "还没有音乐库文件夹"
         : IsScanning ? "正在扫描音乐库…"
@@ -396,6 +399,12 @@ public sealed partial class LibraryViewModel : ObservableObject
 
     private string BuildStatus()
     {
+        _statusReady = true;
+        return FormatStatusForCurrentPage();
+    }
+
+    private string FormatStatusForCurrentPage()
+    {
         int watchUnavailable;
         int cacheWriteFailed;
         int refreshErrors;
@@ -406,16 +415,25 @@ public sealed partial class LibraryViewModel : ObservableObject
             refreshErrors = _refreshErrorCount;
         }
 
-        var text = $"{Artists.Count} 位艺术家 · {Albums.Count} 张专辑 · {_tracksByPath.Count} 首";
+        var parts = new List<string>(5);
+        if (Page is LibraryPage.Artists or LibraryPage.Albums)
+            parts.Add($"{Artists.Count} 位艺术家 · {Albums.Count} 张专辑 · {_tracksByPath.Count} 首");
         if (UnavailableRootCount > 0)
-            text += $" · {UnavailableRootCount} 个文件夹不可用";
+            parts.Add($"{UnavailableRootCount} 个文件夹不可用");
         if (watchUnavailable > 0)
-            text += " · 部分文件夹未能自动监控，请手动刷新";
+            parts.Add("部分文件夹未能自动监控，请手动刷新");
         if (cacheWriteFailed > 0)
-            text += $" · {cacheWriteFailed} 个缓存未保存";
+            parts.Add($"{cacheWriteFailed} 个缓存未保存");
         if (refreshErrors > 0)
-            text += " · 刷新失败";
-        return text;
+            parts.Add("刷新失败");
+
+        return string.Join(" · ", parts);
+    }
+
+    partial void OnPageChanged(LibraryPage value)
+    {
+        if (_statusReady)
+            StatusText = FormatStatusForCurrentPage();
     }
 
     partial void OnIsScanningChanged(bool value)

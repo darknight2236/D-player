@@ -686,6 +686,7 @@
 
         <TextBlock Grid.Row="2"
                    Text="{Binding StatusText}"
+                   Visibility="{Binding HasStatusText, Converter={StaticResource BoolToVisibility}}"
                    Foreground="{StaticResource ForegroundSecondary}"
                    FontSize="11"
                    Margin="0,6,0,0"/>

@@ -1,7 +1,7 @@
 # Phase 33 设计：音乐库多碟专辑统一归并与详情页分碟展示（Core + WPF）
 
 - 日期：2026-12-18
-- 状态：待评审（小范围增强设计）
+- 状态：已交付并验收（见 [PHASE33-ACCEPTANCE.md](../../PHASE33-ACCEPTANCE.md)）
 - 代码基线：`master` / `f67158c`（Phase 32 已合入；`D-player.WinUI` 壳继续冻结）
 - 规格尺度：小范围增强（Small Change）
 - 关联：[Phase 27 验收](../../PHASE27-ACCEPTANCE.md) · [Phase 24 音乐库设计](2026-11-02-d-player-phase24-library-view-design.md)

@@ -2,15 +2,15 @@
 
 > 一个轻量级、本地优先的 Windows 音乐播放器（.NET 11 + NAudio，WPF / WinUI 两套壳；共享层 `D-player.Core` 是 WPF-free 的）。
 >
-> 文档日期：2026-12-17 · 分支：`master` · 当前阶段：**Phase 32 WASAPI Exclusive 独占音频输出模式（Core + WPF，实现与验收完成——core + 实机 GUI，2026-12-17，三份用户数据已按字节还原）**。落地 `AudioOutputMode`、`ExclusiveWaveFormatNegotiator`（5 档高位深零分配协商，补齐 `32-bit Int` / `24-in-32`）、`ExclusiveSilenceGateWaveProvider` 软件静音门控暂停、`WasapiManagedWavePlayer` 四象限独占与 MMCSS `"Pro Audio"` 三档同步周期回退、`LoadAsync(attachOutput: false)` 启动断点无输出待命、`PlayerViewModel.Output.cs` 拆分，以及 WPF 底栏输出模式单选区与 `SettingsDialog` 双行同步。**2026-11-02 路线决策：WinUI 壳开发搁置（Phase 23 是最后一个 WinUI 功能阶段），后续回归 Core + WPF；Avalonia 重构仅保留为未来可能（未排期）。** 测试 **442 = 436 默认 + 6 真实音频**（Phase 32 新增 27 条默认测试 + 1 条独占自然播完真实音频回归测试）。WinUI 只由 `verify-gates.ps1 -Full` 门禁 3 编译，行为仍需真机验收。最近验收见 [Phase 32](./PHASE32-ACCEPTANCE.md)；上一阶段见 [Phase 31（含 31.1 / 31.2）](./PHASE31-ACCEPTANCE.md)；历史验收见 [Phase 30](./PHASE30-ACCEPTANCE.md) / [Phase 29](./PHASE29-ACCEPTANCE.md) / [Phase 28](./PHASE28-ACCEPTANCE.md) / [Phase 27](./PHASE27-ACCEPTANCE.md) / [Phase 26](./PHASE26-ACCEPTANCE.md) / [Phase 25](./PHASE25-ACCEPTANCE.md) / [24](./PHASE24-ACCEPTANCE.md) / [23](./PHASE23-ACCEPTANCE.md) / [22](./PHASE22-ACCEPTANCE.md) / [21](./PHASE21-ACCEPTANCE.md) / [20 对比](./PHASE20-COMPARISON.md)；历史结论不回改。**项目名：D-player（原 UmaPlayer；C# 命名空间 DPlayer）**
+> 文档日期：2026-12-18 · 分支：`master` · 当前阶段：**Phase 33 音乐库多碟专辑统一归并与详情页分碟展示（Core + WPF，实现与验收完成——core + 实机 GUI，2026-12-18，三份用户数据已按字节还原）**。扩展 `Track` / `LibraryCacheEntry` 的可选 `DiscNumber` 并补齐 `AtlMetadataReader` 读取与 `JsonLibraryCache` 按根无感老缓存升级；`LibraryIdentity.NormalizeAlbumTitle` 剥离显式 `[Disc N]` / `(CD N)` / `- Disc N` 等后缀（含防误剥守卫）并提供三级 `DiscOrderOf`（标签 > 碟子文件夹 > 专辑名后缀）；`LibraryAlbum.IsMultiDisc` 与 WPF `LibraryView`（`CollectionViewSource` + `LibraryAlbumTrackRow` + `GroupStyle`）在多碟专辑详情页渲染 `Disc 1 / Disc 2` 分组头且单碟无冗余头。**2026-11-02 路线决策：WinUI 壳开发搁置（Phase 23 是最后一个 WinUI 功能阶段），后续回归 Core + WPF；Avalonia 重构仅保留为未来可能（未排期）。** 测试 **450 = 444 默认 + 6 真实音频**（Phase 33 新增 8 条默认测试）。WinUI 只由 `verify-gates.ps1 -Full` 门禁 3 编译，行为仍需真机验收。最近验收见 [Phase 33](./PHASE33-ACCEPTANCE.md)；上一阶段见 [Phase 32](./PHASE32-ACCEPTANCE.md)；历史验收见 [Phase 31（含 31.1 / 31.2）](./PHASE31-ACCEPTANCE.md) / [Phase 30](./PHASE30-ACCEPTANCE.md) / [Phase 29](./PHASE29-ACCEPTANCE.md) / [Phase 28](./PHASE28-ACCEPTANCE.md) / [Phase 27](./PHASE27-ACCEPTANCE.md) / [Phase 26](./PHASE26-ACCEPTANCE.md) / [Phase 25](./PHASE25-ACCEPTANCE.md) / [24](./PHASE24-ACCEPTANCE.md) / [23](./PHASE23-ACCEPTANCE.md) / [22](./PHASE22-ACCEPTANCE.md) / [21](./PHASE21-ACCEPTANCE.md) / [20 对比](./PHASE20-COMPARISON.md)；历史结论不回改。**项目名：D-player（原 UmaPlayer；C# 命名空间 DPlayer）**
 
 ---
 
 ## 1. 项目简介
 
-**当前范围**：Phase 32 已交付 WASAPI Exclusive 独占音频输出模式（`AudioOutputMode` 强类型模型与持久化映射、`ExclusiveWaveFormatNegotiator` 5 档高位深零分配协商含 `32-bit Int` / `24-in-32`、`ExclusiveSilenceGateWaveProvider` 软件静音门控暂停、`WasapiManagedWavePlayer` 四象限构建 + MMCSS `"Pro Audio"` 三档同步周期回退 + 6 类中文诊断异常、`LoadAsync(attachOutput: false)` 启动断点无输出待命、`PlayerViewModel.Output.cs` 拆分与 WPF 底栏模式菜单/`SettingsDialog` 双行同步；验收完成 2026-12-17，含实机 GUI 走查与 SHA-256 数据还原）；Phase 31 已交付音频输出设备切换（`WasapiAudioDeviceManager` 按需枚举、`WasapiAudioOutputFactory` 默认流路由与指定设备严防误外放、`NAudioPlaybackService` 无输出待命/按需补挂/`SwitchOutputAsync` 热切、WPF `PlayerBar` 一键菜单/三档窄窗防重叠 + `SettingsDialog` 下拉同步与离线保留；Phase 31.1 补充窄窗 `< 685px` 悬停喇叭浮出竖向音量胶囊及滚轮 `±5%` 步进微调；Phase 31.2 补充 `PlaylistView` 顶部工具栏双列防撞与宽窗展开/窄窗 `28×28` 纯图标/极限折行兜底；验收完成 2026-12-15 / 12-16 / 12-17，含实机 GUI 走查与 SHA-256 数据还原）；Phase 30 已交付音频实时路径性能重写（频谱 FFT 离音频线程 + 重叠帧用真实时域样本、EQ 无锁配置下发 + 单位增益频段跳过、`PlaybackChain` 装载/回调重构、`PeriodicTimer` 位置轮询；`tools/AudioBench` 可复现基线；core + GUI 验收完成 2026-11-13，含 Task 13b GUI 走查、数据已按字节还原）；Phase 29 已交付非音频路径现代化（RootGates 回收、壳侧树查找 helper 合并、JsonFileStore/JSON 源生成、union/closed 模型、OneShotCleanup 与生命周期释放；验收完成 2026-11-12）；Phase 28 已交付升级到 .NET 11（四工程 TFM 抬 net11.0、`CommunityToolkit.Mvvm` 钉 8.4.2；零行为变更意图）；Phase 27 已交付多碟专辑归并（Disc N / CD N 等碟子文件夹上提一层作专辑边界，曲目按碟序 + 曲号排序）；Phase 26 已交付 Core + WPF 主壳的库 → 歌单互通（库内右键把单曲 / 专辑加入普通歌单，或新建歌单并加入；文件夹歌单不可选）；上一阶段 Phase 25 交付音乐库搜索与实时监听（三组搜索、按根 watcher、共享根扫描事务、可等待清理）；Phase 24 交付音乐库视图与隐藏库播放队列。WinUI 壳自 2026-11-02 冻结，不启动 watcher，只由门禁 3 编译。验收见 [PHASE32-ACCEPTANCE.md](./PHASE32-ACCEPTANCE.md)（当前）/ [PHASE31-ACCEPTANCE.md](./PHASE31-ACCEPTANCE.md) / [PHASE30-ACCEPTANCE.md](./PHASE30-ACCEPTANCE.md) / [PHASE29-ACCEPTANCE.md](./PHASE29-ACCEPTANCE.md) / [PHASE28-ACCEPTANCE.md](./PHASE28-ACCEPTANCE.md) / [PHASE27-ACCEPTANCE.md](./PHASE27-ACCEPTANCE.md) / [PHASE26-ACCEPTANCE.md](./PHASE26-ACCEPTANCE.md) / [PHASE25-ACCEPTANCE.md](./PHASE25-ACCEPTANCE.md) / [PHASE24-ACCEPTANCE.md](./PHASE24-ACCEPTANCE.md)。
+**当前范围**：Phase 33 已交付音乐库多碟专辑统一归并与详情页分碟展示（`Track` / `LibraryCacheEntry` 扩展 `DiscNumber`、`AtlMetadataReader` 标签读取、`JsonLibraryCache` 按根检测缺失 `"DiscNumber"` 键一次性无感升级、`LibraryIdentity.NormalizeAlbumTitle` + 三级 `DiscOrderOf`、`LibraryAlbum.IsMultiDisc` 与 WPF `LibraryView` 动态 `Disc 1 / Disc 2` 分组头；验收完成 2026-12-18，含真实曲库实机 GUI 走查与 SHA-256 数据还原）；Phase 32 已交付 WASAPI Exclusive 独占音频输出模式（`AudioOutputMode` 强类型模型与持久化映射、`ExclusiveWaveFormatNegotiator` 5 档高位深零分配协商含 `32-bit Int` / `24-in-32`、`ExclusiveSilenceGateWaveProvider` 软件静音门控暂停、`WasapiManagedWavePlayer` 四象限构建 + MMCSS `"Pro Audio"` 三档同步周期回退 + 6 类中文诊断异常、`LoadAsync(attachOutput: false)` 启动断点无输出待命、`PlayerViewModel.Output.cs` 拆分与 WPF 底栏模式菜单/`SettingsDialog` 双行同步；验收完成 2026-12-17，含实机 GUI 走查与 SHA-256 数据还原）；Phase 31 已交付音频输出设备切换（`WasapiAudioDeviceManager` 按需枚举、`WasapiAudioOutputFactory` 默认流路由与指定设备严防误外放、`NAudioPlaybackService` 无输出待命/按需补挂/`SwitchOutputAsync` 热切、WPF `PlayerBar` 一键菜单/三档窄窗防重叠 + `SettingsDialog` 下拉同步与离线保留；Phase 31.1 补充窄窗 `< 685px` 悬停喇叭浮出竖向音量胶囊及滚轮 `±5%` 步进微调；Phase 31.2 补充 `PlaylistView` 顶部工具栏双列防撞与宽窗展开/窄窗 `28×28` 纯图标/极限折行兜底；验收完成 2026-12-15 / 12-16 / 12-17，含实机 GUI 走查与 SHA-256 数据还原）；Phase 30 已交付音频实时路径性能重写（频谱 FFT 离音频线程 + 重叠帧用真实时域样本、EQ 无锁配置下发 + 单位增益频段跳过、`PlaybackChain` 装载/回调重构、`PeriodicTimer` 位置轮询；`tools/AudioBench` 可复现基线；core + GUI 验收完成 2026-11-13，含 Task 13b GUI 走查、数据已按字节还原）；Phase 29 已交付非音频路径现代化（RootGates 回收、壳侧树查找 helper 合并、JsonFileStore/JSON 源生成、union/closed 模型、OneShotCleanup 与生命周期释放；验收完成 2026-11-12）；Phase 28 已交付升级到 .NET 11（四工程 TFM 抬 net11.0、`CommunityToolkit.Mvvm` 钉 8.4.2；零行为变更意图）；Phase 27 已交付多碟专辑归并（Disc N / CD N 等碟子文件夹上提一层作专辑边界，曲目按碟序 + 曲号排序）；Phase 26 已交付 Core + WPF 主壳的库 → 歌单互通（库内右键把单曲 / 专辑加入普通歌单，或新建歌单并加入；文件夹歌单不可选）；上一阶段 Phase 25 交付音乐库搜索与实时监听（三组搜索、按根 watcher、共享根扫描事务、可等待清理）；Phase 24 交付音乐库视图与隐藏库播放队列。WinUI 壳自 2026-11-02 冻结，不启动 watcher，只由门禁 3 编译。验收见 [PHASE33-ACCEPTANCE.md](./PHASE33-ACCEPTANCE.md)（当前）/ [PHASE32-ACCEPTANCE.md](./PHASE32-ACCEPTANCE.md) / [PHASE31-ACCEPTANCE.md](./PHASE31-ACCEPTANCE.md) / [PHASE30-ACCEPTANCE.md](./PHASE30-ACCEPTANCE.md) / [PHASE29-ACCEPTANCE.md](./PHASE29-ACCEPTANCE.md) / [PHASE28-ACCEPTANCE.md](./PHASE28-ACCEPTANCE.md) / [PHASE27-ACCEPTANCE.md](./PHASE27-ACCEPTANCE.md) / [PHASE26-ACCEPTANCE.md](./PHASE26-ACCEPTANCE.md) / [PHASE25-ACCEPTANCE.md](./PHASE25-ACCEPTANCE.md) / [PHASE24-ACCEPTANCE.md](./PHASE24-ACCEPTANCE.md)。
 
-**D-player** 是一款面向 Windows 桌面的本地音乐播放器，灵感来源于 foobar2000 / Winamp。Phase 1–19 在 WPF 单壳内完成播放、队列、歌单、扫描、设置、UI/EQ 与依赖迁移；Phase 20–23 抽出 WPF-free 的 `D-player.Core` 并完成 WinUI 第二壳（后于 2026-11-02 冻结）；Phase 24–26 回归 Core + WPF，交付音乐库视图、搜索与实时监听以及库 → 歌单互通；Phase 27 交付多碟专辑归并，Phase 28 把四个工程抬到 net11.0，Phase 29 完成非音频路径现代化，Phase 30 完成音频实时路径性能重写，Phase 31 完成 WASAPI 输出设备切换与离线防误外放，Phase 32 完成 WASAPI Exclusive 独占音频输出模式。逐阶段一览见 [README 的开发阶段](../README.md#开发阶段)；当前状态与验收链接见页首。
+**D-player** 是一款面向 Windows 桌面的本地音乐播放器，灵感来源于 foobar2000 / Winamp。Phase 1–19 在 WPF 单壳内完成播放、队列、歌单、扫描、设置、UI/EQ 与依赖迁移；Phase 20–23 抽出 WPF-free 的 `D-player.Core` 并完成 WinUI 第二壳（后于 2026-11-02 冻结）；Phase 24–26 回归 Core + WPF，交付音乐库视图、搜索与实时监听以及库 → 歌单互通；Phase 27 交付多碟专辑归并，Phase 28 把四个工程抬到 net11.0，Phase 29 完成非音频路径现代化，Phase 30 完成音频实时路径性能重写，Phase 31 完成 WASAPI 输出设备切换与离线防误外放，Phase 32 完成 WASAPI Exclusive 独占音频输出模式，Phase 33 完成音乐库多碟专辑统一归并与详情页分碟展示。逐阶段一览见 [README 的开发阶段](../README.md#开发阶段)；当前状态与验收链接见页首。
 
 ### 1.1 关键特性（已实现）
 
@@ -23,7 +23,7 @@
 | 播放控制 | 播放 / 暂停 / 上一首 / 下一首 / 随机 / 循环                                  |
 | 进度控制 | 拖拽 + 单击跳转的进度条；位置实时更新（`PeriodicTimer` 33 ms 轮询 ≈30 Hz，无双层节流）                                |
 | 音量控制 | 0~1 线性滑块、一键静音/取消静音；通过 `VolumeSampleProvider` 实现                |
-| 元数据  | 标题 / 艺术家 / 专辑 / 流派 / 年份 / 采样率 / 曲目号 / 内嵌封面（z440.atl.core）     |
+| 元数据  | 标题 / 艺术家 / 专辑 / 流派 / 年份 / 采样率 / 曲目号 / 碟号（`DiscNumber`）/ 内嵌封面（z440.atl.core）     |
 | 主题   | 内置深色主题（深紫强调色）；Phase 17：无边框自定义标题栏 + ComboBox/CheckBox/ScrollBar/ToolTip/ContextMenu 深色隐式样式 |
 | 持久化  | 窗口几何、音量、输出设备与输出模式偏好（`PreferredDeviceId` / `PreferredDeviceName` / `OutputMode`）、频谱/EQ、库根与库导航、断点续播保存到 `%LocalAppData%\D-player\settings.json` |
 | 播放列表 | 内存队列：多选入队、单项删除、清空、上/下一首、自然播完自动推进、#列元数据 TrackNumber、表头点击排序 |
@@ -39,7 +39,7 @@
 | 图标 | 全量描边矢量图标集（Themes/Icons.xaml，25 个 `Icon.*`，Feather/Lucide 几何）；随机/循环/输出设备/EQ 活跃态 accent 着色；▶ 标记实心三角 (Phase 16/31) |
 | 窗口外观 | 无边框 WindowChrome + 自绘 TitleBar（最小化/最大化/关闭；对话框仅关闭按钮；最大化常量式工作区边距；OS 保留拖动/快照行为）(Phase 17) |
 | 播放列表文件 | 导入 .m3u / .m3u8 / .pls（相对路径按列表所在目录解析；UTF-8/UTF-16(BOM)/GBK 编码探测；URL/后缀/存在性严格过滤 + 跳过计数报告）；导出 .m3u8（绝对路径 + `#EXTINF`）；侧边栏入口新建歌单、歌单工具栏入口追加当前歌单、拖拽按落点分流 (Phase 18) |
-| 音乐库 | 多库根目录（设置里添加/移除，规范化 + 大小写不敏感去重，多根嵌套不重复计数）；侧栏固定「音乐库 / 艺术家 / 专辑」节点 + 中间面板四级钻取（艺术家列表 / 专辑封面网格 / 艺术家详情 / 专辑详情）；专辑封面按首曲惰性读取；`播放全部`/双击从当前上下文播放；库播放走隐藏的专用队列（`queue.json` 的 `LibraryPlayback`，支持上一首/下一首、Shuffle/Repeat、断点续播与重启恢复，不污染用户歌单）；不可用根目录跳过且不清缓存 (Phase 24)；全局搜索（艺术家/专辑/曲目三组、200ms 去抖、CJK 字面匹配、Ctrl+F、返回快照）与按根实时监听（800ms / 5s 窗口、共享根扫描事务、删除/改名不打断播放）(Phase 25)；库内右键将单曲 / 专辑加入普通歌单，或新建歌单并加入 (Phase 26)；多碟子文件夹（Disc N / CD N / Disk N / 碟N / ディスクN）归并为同一张专辑、按碟序 + 曲号排序 (Phase 27) |
+| 音乐库 | 多库根目录（设置里添加/移除，规范化 + 大小写不敏感去重，多根嵌套不重复计数）；侧栏固定「音乐库 / 艺术家 / 专辑」节点 + 中间面板四级钻取（艺术家列表 / 专辑封面网格 / 艺术家详情 / 专辑详情）；专辑封面按首曲惰性读取；`播放全部`/双击从当前上下文播放；库播放走隐藏的专用队列（`queue.json` 的 `LibraryPlayback`，支持上一首/下一首、Shuffle/Repeat、断点续播与重启恢复，不污染用户歌单）；不可用根目录跳过且不清缓存 (Phase 24)；全局搜索（艺术家/专辑/曲目三组、200ms 去抖、CJK 字面匹配、Ctrl+F、返回快照）与按根实时监听（800ms / 5s 窗口、共享根扫描事务、删除/改名不打断播放）(Phase 25)；库内右键将单曲 / 专辑加入普通歌单，或新建歌单并加入 (Phase 26)；多碟子文件夹（Disc N / CD N / Disk N / 碟N / ディスクN）、平铺 `DISCNUMBER` 标签与末尾显式 `[Disc N]` 等后缀统一归并为 1 张干净专辑卡片，多碟详情页按 `Disc 1 / Disc 2` 分组展示并按碟序 + 曲号排序，老版缓存按根自动补读升级 (Phase 27/33) |
 
 ### 1.2 已知边界与后续候选
 
@@ -86,14 +86,14 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
 │   │   └── DPlayerDataPaths.cs  # 用户数据目录（Root + FolderName → Directory），由 UI 壳注入 (Phase 20)
 │
 │   ├── Models/
-│   │   ├── Track.cs                 # 不可变 record：音轨信息（含封面字节数组）
+│   │   ├── Track.cs                 # 不可变 record：音轨信息（含封面字节数组、TrackNumber 与 Phase 33 可选 DiscNumber）
 │   │   ├── PlayState.cs             # enum: Stopped / Playing / Paused
 │   │   ├── RepeatMode.cs            # enum: Off / List / One  (Phase 2)
 │   │   ├── Playlist.cs              # 不可变 record: 歌单 (Id, Name, Items, CurrentIndex, ShuffleEnabled*, RepeatMode*, SourceFolder) (*=Phase 12 continued 写入时固定 false/Off, 实际全局状态在 QueueState 根级别) (Phase 6/10)
 │   │   ├── QueueState.cs            # 不可变 record: queue.json schema v3 (Playlists + CurrentPlaylistId + ShuffleEnabled + RepeatMode + SourceFolder) (Phase 4/6/10/12 continued)
 │   │   ├── MoveTracksArgs.cs        # 不可变 record: 队列内拖拽重排命令参数 (Phase 5)
 │   │   ├── AudioConstants.cs         # 音频后缀白名单 (Phase 10, 从 DragDropExtensions 提取)
-│   │   ├── LibraryCacheEntry.cs      # 缓存条目 record (Phase 10)
+│   │   ├── LibraryCacheEntry.cs      # 缓存条目 record (Phase 10；Phase 33 末尾追加可选 DiscNumber)
 │   │   ├── LibraryDiff.cs            # 扫描增量同步 record (Phase 10)
 │   │   ├── LibraryScanResult.cs      # 扫描结果 closed 层级：ScanAvailable(Files) / ScanUnavailable（区分"根不可用"与"根为空"，Phase 24；Phase 29 closed 化）
 │   │   ├── SpectrumConfig.cs        # 频谱分析配置 record (FftSize=8192/BarCount=32/Sensitivity/Smoothing) (Phase 13)
@@ -129,7 +129,7 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
 │   │   ├── LibraryRefreshScheduler.cs     # 单 worker：每根 800ms 静默 / 5s 上限、全刷优先、扫描中 pending、1s/3s 有界补扫 (Phase 25)
 │   │   ├── ILibraryWatcher.cs / FileSystemLibraryWatcher.cs # 惰性递归 watcher、AffectedRoots 路径边界、Overflow/Unavailable 分类 (Phase 25)
 │   │   ├── ILibraryCache.cs               # 元数据缓存抽象 (Phase 10)
-│   │   ├── JsonLibraryCache.cs            # JSON 缓存实现 (Phase 10)
+│   │   ├── JsonLibraryCache.cs            # JSON 缓存实现 (Phase 10；Phase 33 按根校验 "DiscNumber" 键触发旧缓存一次性升级)
 │   │   ├── ITrackMetadataReader.cs # 元数据读取抽象 (Phase 3)
 │   │   ├── AtlMetadataReader.cs    # 基于 z440.atl.core 的实现 (Phase 3)
 │   │   ├── IAudioDeviceManager.cs   # 设备枚举与输出偏好接口（SelectedDeviceId/SelectedDeviceName/OutputMode/EnumerateDevices/SelectDevice/SelectOutputMode/SelectedDeviceChanged）(Phase 31/32)
@@ -156,10 +156,10 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
 │   │   ├── PlaylistImportReport.cs # 一次导入的结构化报告 record（只带数据不带文案）(Phase 18)
 │   │   ├── PlaylistImportReportFormatter.cs # 导入报告 record → 中文文案（单个/多个/全跳过分支；四个入口共用的纯字符串函数）(Phase 18，Phase 20 从 Views/Controls 搬进 Core)
 │   │   ├── PlaylistsViewModel.cs   # 多歌单容器：ObservableCollection<PlaylistVM> + 全局 Shuffle/Repeat + Add/Remove/Rename + HandleDoubleClickPlay + ImportFolder/Rescan/Refresh + ImportPlaylistFileAsync；Phase 24 增隐藏库播放队列（LibraryPlayback/IsLibraryPlaybackActive/PlayLibraryTracksAsync）(Phase 6/10/12 continued/18/20/24)
-│   │   ├── LibraryModels.cs        # LibraryPage enum（Phase 25 尾部追加 Search）+ LibraryNavigationSnapshot + LibraryArtist（Name/IsUnknown/Albums/Tracks/Summary）+ LibraryAlbum（Title/Artist/Year/Tracks/CoverArt 惰性）(Phase 24/25)
-│   │   ├── LibraryIdentity.cs      # 公共专辑键 (Album, Directory) + AlbumComparer + AlbumOf(Track/LibraryAlbum) + DiscOrderOf，分组/选择/搜索共用；碟子文件夹上提一层 (Phase 25/27)
+│   │   ├── LibraryModels.cs        # LibraryPage enum（Phase 25 尾部追加 Search）+ LibraryNavigationSnapshot + LibraryArtist（Name/IsUnknown/Albums/Tracks/Summary）+ LibraryAlbum（Title/Artist/Year/Tracks/IsMultiDisc/CoverArt 惰性）(Phase 24/25/33)
+│   │   ├── LibraryIdentity.cs      # 公共专辑键 (NormalizedAlbum, Directory) + AlbumComparer + NormalizeAlbumTitle（剥离显式分碟后缀+防误剥守卫）+ AlbumOf(Track/LibraryAlbum) + 三级 DiscOrderOf（标签 > 子文件夹 > 后缀），分组/选择/搜索共用 (Phase 25/27/33)
 │   │   ├── LibrarySearch.cs        # 纯内存三组匹配、稳定排序、只读结果；无 IO (Phase 25)
-│   │   ├── LibraryGrouping.cs      # internal 分组算法：专辑 key 复用 LibraryIdentity；艺术家 key = 逐曲 Artist（合辑贡献者保留）；混合艺术家专辑显示「多位艺术家」；未知组排最后；曲目按碟序/号/标题/路径排序 (Phase 24，2026-11-02 合辑修订，Phase 25 复用键，Phase 27 碟序)
+│   │   ├── LibraryGrouping.cs      # internal 分组算法：专辑 key 与显示标题复用 LibraryIdentity；艺术家 key = 逐曲 Artist（合辑贡献者保留）；混合艺术家专辑显示「多位艺术家」；未知组排最后；曲目按碟序/号/标题/路径排序 (Phase 24/25/27/33)
 │   │   ├── LibraryViewModel.cs     # 多根库视图模型：初始化/导航/播放/封面/发布/状态行/清理；Phase 25 拆出 Scanning/Search 两个 partial (Phase 24/25)
 │   │   ├── LibraryViewModel.Scanning.cs # 每根快照、根变化、调度器 callback、watcher 接入、可等待 Cleanup (Phase 25)
 │   │   └── LibraryViewModel.Search.cs   # 查询版本/去抖、返回快照、结果导航、完整专辑播放、库更新重算 (Phase 25)
@@ -180,7 +180,7 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
 │       ├── PlayerBar.xaml(.cs)  # 播放栏（进度/控制/音量 + 随机/循环 + 输出模式/设备一键菜单与 HasCustomOutputSettings 高亮 + 均衡器/设置按钮 + 810/685 三档窄窗自适应 + 窄窗悬停竖向音量胶囊/滚轮步进；Phase 16 图标全部矢量 Path；Phase 31/31.1/32）
 │       ├── PlaylistView.xaml(.cs)    # 播放队列（Phase 2 + Phase 5 拖拽 + Phase 6 IsActivePlaylist guard + #列/表头排序/导入文件夹；Phase 16 ▶ 标记改 Path；Phase 18 导入列表/导出列表按钮 + 拖拽分流播放列表文件；Phase 31.2 双列防撞工具栏与三态宽窄自适应）
 │       ├── PlaylistsSidebarView.xaml(.cs) # 左侧栏（Phase 24 起三行：固定「音乐库/艺术家/专辑」节点 + 歌单工具栏 + 歌单 ListBox，库播放时 音乐库 旁显示 ▶；双击重命名、▶ 标记、文件夹/扫描图标；Phase 18 拖入播放列表文件新建歌单）(Phase 6/10/12 continued/18/24)
-│       ├── LibraryView.xaml(.cs)     # 音乐库视图（艺术家列表 / 专辑封面网格 / 艺术家详情 / 专辑详情 / 搜索页）+ 状态行 + 空态；双击/Enter 导航与按索引播放、封面 Loaded 惰性读取、返回/刷新；Phase 25 搜索框/清空、分组虚拟化结果、IME/手势与 Ctrl+F (Phase 24/25)
+│       ├── LibraryView.xaml(.cs)     # 音乐库视图（艺术家列表 / 专辑封面网格 / 艺术家详情 / 专辑详情 / 搜索页）+ 状态行 + 空态；双击/Enter 导航与按索引播放、封面 Loaded 惰性读取、返回/刷新；Phase 25 搜索框/清空、分组虚拟化结果、IME/手势与 Ctrl+F；Phase 33 多碟详情页 CollectionViewSource + GroupStyle 渲染 Disc 1 / Disc 2 分组头与真实 row.Index 映射 (Phase 24/25/33)
 │       ├── TrackInfoView.xaml(.cs)   # 右侧曲目信息面板（封面 ViewBox 缩放 + 标题/艺术家/专辑/采样率 + 底部 SpectrumView）(Phase 12 continued/13)
 │       ├── SpectrumView.xaml(.cs)    # 频谱可视化控件：32 柱 Canvas + CompositionTarget.Rendering 60fps + 4 色主题 (Phase 13)
 │       ├── DragDropExtensions.cs     # IsDragOver attached DP + 音频/播放列表后缀白名单与过滤（FilterAudioPaths / FilterPlaylistPaths）(Phase 5/18)
@@ -230,7 +230,7 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
 │       ├── WinUiAppPaths.cs          # D-player-winui 数据目录与 logs 子目录常量
 │       └── AppLog.cs                 # app.log 追加 + 1 MiB 轮转到 app.log.1；IO 失败静默
 │
-├── Tests/                       # xUnit v3 测试项目 (Phase 6+，共 **442** 个测试 = 436 默认 + 6 真实 WASAPI；下列逐文件括号计数按 `[Fact]`/`[InlineData]` 实测口径，以 2026-12-17 Phase 32 验收后为准，Phase 29 新增 27 条、Phase 30 新增 26 条、Phase 31 新增 38 条、Phase 31.1 新增 8 条、Phase 32 新增 27 条默认测试 + 1 条独占真机音频回归；Phase 20 起只引用 D-player.Core，不引用任何 UI 壳)
+├── Tests/                       # xUnit v3 测试项目 (Phase 6+，共 **450** 个测试 = 444 默认 + 6 真实 WASAPI；下列逐文件括号计数按 `[Fact]`/`[InlineData]` 实测口径，以 2026-12-18 Phase 33 验收后为准，Phase 29 新增 27 条、Phase 30 新增 26 条、Phase 31 新增 38 条、Phase 31.1 新增 8 条、Phase 32 新增 27 条默认测试 + 1 条独占真机音频回归、Phase 33 新增 8 条默认测试；Phase 20 起只引用 D-player.Core，不引用任何 UI 壳)
 │   ├── D-player.Tests.csproj   # 测试项目文件 (xUnit v3 + NSubstitute；CLI/MTP 路径，无 Coverlet/Test.Sdk/runner.visualstudio；OutputType=Exe)
 │   ├── Configuration/
 │   │   └── DPlayerDataPathsTests.cs      # 数据目录组合 + 两个壳各自注入的目录名钉桩 (2) (Phase 20)
@@ -241,15 +241,15 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
 │   │   ├── EqualizerPresetsTests.cs      # 均衡器预设 (5) (Phase 14)
 │   │   └── AudioConstantsTests.cs        # 音频后缀大小写/空后缀拒绝 + 对话框过滤器与 AudioExtensions 五项全量对齐 (9) (Phase 29)
 │   ├── Services/
-│   │   ├── LibraryScannerServiceTests.cs # 库扫描（ScanFolderWithStatus 不可用根/空根判定 + Phase 25 取消令牌）(23) (Phase 10/24/25)
-│   │   ├── LibraryRootScannerTests.cs    # 同根串行、保存准入、不可用根不写、有效缓存不读标签、fallback/InvalidPaths、写失败保留；Phase 29 加根闸门归零/异根并行/持有中撤销/预取消等待者 (13) (Phase 25/29)
+│   │   ├── LibraryScannerServiceTests.cs # 库扫描（ScanFolderWithStatus 不可用根/空根判定 + Phase 25 取消令牌 + Phase 33 AtlMetadataReader 读取 DiscNumber）(24) (Phase 10/24/25/33)
+│   │   ├── LibraryRootScannerTests.cs    # 同根串行、保存准入、不可用根不写、有效缓存不读标签、fallback/InvalidPaths、写失败保留；Phase 29 加根闸门归零/异根并行/持有中撤销/预取消等待者；Phase 33 加 DiscNumber 透传 (14) (Phase 25/29/33)
 │   │   ├── LibraryRefreshSchedulerTests.cs # 每根去抖/5s 上限、全刷优先、pending、旧 epoch、1s/3s 重试、Stop 排空 (9) (Phase 25)
 │   │   ├── FileSystemLibraryWatcherTests.cs # AffectedRoots 边界、错误分类、真实 Created、Dispose 停止 (3) (Phase 25)
-│   │   ├── JsonLibraryCacheTests.cs      # 元数据缓存 (5) (Phase 10)
+│   │   ├── JsonLibraryCacheTests.cs      # 元数据缓存（含 Phase 33 按根老缓存缺 DiscNumber 失效与新版往返）(6) (Phase 10/33)
 │   │   ├── JsonPlaylistServiceTests.cs   # queue 快照往返（含 Phase 24 的 LibraryPlayback 往返、旧 JSON 缺字段为 null、只有库队列时不回 Seed）+ Phase 29 v1 fixture → v3 迁移 (4) (Phase 24/29)
 │   │   ├── JsonSettingsPersistenceTests.cs # settings 往返（Phase 24 的 LibraryFolders 往返 + 缺文件空数组）+ Phase 29 写失败保留旧设置 (3) (Phase 24/29)
 │   │   ├── JsonFileStoreTests.cs         # 原子写替换 + tmp 清理；锁定目标失败保留旧文件 (2) (Phase 29)
-│   │   ├── JsonContractParityTests.cs    # QueueState / AppSettings（含 PreferredDeviceId/PreferredDeviceName/OutputMode="WasapiExclusive"）/ 缓存字典反射 vs 源生成全量输出对照 (3) (Phase 29/31/32)
+│   │   ├── JsonContractParityTests.cs    # QueueState / AppSettings（含 PreferredDeviceId/PreferredDeviceName/OutputMode="WasapiExclusive"）/ 缓存字典（含 DiscNumber）反射 vs 源生成全量输出对照 (3) (Phase 29/31/32/33)
 │   │   ├── DisposalTests.cs              # Json 服务与 watcher 双 Dispose 不抛 (2) (Phase 29)
 │   │   ├── LibraryPathNormalizerTests.cs # 库根目录规范化/去尾分隔符/大小写不敏感去重 (4) (Phase 24)
 │   │   ├── EqualizerSampleProviderTests.cs # 均衡器中间件（立体声独立 + Nyquist 旁路 + Phase 30 的 0 dB 旁路/缓冲边界生效/禁用期 pending/并发读）(11) (Phase 14/30)
@@ -274,12 +274,12 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
 │       ├── PlaylistViewModelTests.cs      # 队列 + 追加导入/导出 + 表头排序物理重排 + TrackEnded 归属守卫 (22) (Phase 8/18/20；2026-10-24 +1)
 │       ├── PlaylistImportReportFormatterTests.cs # 导入报告文案分支 (5) (Phase 18；Phase 20 随格式化器从 Tests/Views 搬来)
 │       ├── PlaylistsViewModelTests.cs     # 多歌单 + 双击入口/归属 + 隐藏库队列 + Phase 25 文件夹队列成员差分/共享根缓存/导入清理 + Phase 26 普通歌单追加/新建并加入规则 (54) (Phase 8/12/18/20/24/25/26)
-│       ├── LibraryGroupingTests.cs        # 分组：未知标签、合辑合并/同名不同目录拆分、贡献艺术家保留、排序、多根去重、Phase 27 多碟归并/碟序排序/命名变体/误并守卫 (22) (Phase 24/27)
-│       ├── LibrarySearchTests.cs          # 三组字面匹配、CJK/大小写/内部空格、未知占位、专辑键边界、稳定排序、取消 (9) (Phase 25)
+│       ├── LibraryGroupingTests.cs        # 分组：未知标签、合辑合并/同名不同目录拆分、贡献艺术家保留、排序、多根去重、Phase 27/33 多碟子目录/平铺 DiscNumber/后缀归一化与防误剥/IsMultiDisc 边界 (26) (Phase 24/27/33)
+│       ├── LibrarySearchTests.cs          # 三组字面匹配、CJK/大小写/内部空格、未知占位、专辑键边界、稳定排序、取消、Phase 33 多碟后缀单卡搜索 (10) (Phase 25/33)
 │       └── LibraryViewModelTests.cs       # 库 VM：缓存命中不读标签/初始化不扫盘、根快照合并/不可用根/空根/多根去重、无差异不重置、同名专辑选择、监听只刷受影响根、启动先订阅后校准、清理晚到结果、搜索/播放/导航、Phase 26 库 → 歌单转发 (32) (Phase 24/25/26)
 │
 ├── tools/
-│   ├── verify-gates.ps1         # 一键跑校验：`-Fast` = 门禁 1/2（`.slnf` 构建 + 测试，默认排除音频）；`-Full` = 再加门禁 3（WinUI 单工程构建，0 警告）；`-Audio` = 追加 5 条真实 WASAPI 集成测试。逐步 fail-fast：任一步非零退出、**或两个构建步骤在 MSBuild 安静日志里报出任一行警告**即中止（门禁口径是 0 警告 0 错误，而 `dotnet build` 只报警告时退出码仍是 0）；`dotnet test` 那一步不带 `--nologo`
+│   ├── verify-gates.ps1         # 一键跑校验：`-Fast` = 门禁 1/2（`.slnf` 构建 + 测试，默认排除音频）；`-Full` = 再加门禁 3（WinUI 单工程构建，0 警告）；`-Audio` = 追加 6 条真实 WASAPI 集成测试。逐步 fail-fast：任一步非零退出、**或两个构建步骤在 MSBuild 安静日志里报出任一行警告**即中止（门禁口径是 0 警告 0 错误，而 `dotnet build` 只报警告时退出码仍是 0）；`dotnet test` 那一步不带 `--nologo`
 │   ├── coupling-audit/          # Phase 15 耦合审计脚本（Invoke-CouplingAudit.ps1，M1–M6 度量；层目录按**四个 scan root** 收集：`D-player.Core/<层>`、`D-player.WinUI/<层>`、`D-player/<层>`、仓库根 `<层>`，外加仓库根自己的根级 `*.cs`；DI 注册表也从 Core 下解析。盲区与读数口径见 COUPLING §5 末尾的"Phase 20 审计复跑"块）
 │   └── AudioBench/              # Phase 30 音频实时路径合成链基准工具（AudioBench.csproj / Program.cs / Bench.cs；不进 .slnf）
 │
@@ -287,7 +287,9 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
     ├── PROJECT.md               # 本文档：架构、模块、数据流
     ├── COUPLING.md              # 耦合分析与隐式契约
     ├── README.md                # 文档地图
-    ├── PHASE31-ACCEPTANCE.md    # Phase 31 验收（当前）
+    ├── PHASE33-ACCEPTANCE.md    # Phase 33 验收（当前）
+    ├── PHASE32-ACCEPTANCE.md    # Phase 32 验收（上一阶段）
+    ├── PHASE31-ACCEPTANCE.md    # Phase 31 验收（历史）
     ├── PHASE30-ACCEPTANCE.md    # Phase 30 验收（上一阶段）
     ├── PHASE30-AUDIO-*.md(.json)# Phase 30 改前/改后 AudioBench 读数（BASELINE / AFTER / AFTER-RUN2）
     ├── PHASE29-ACCEPTANCE.md    # Phase 29 验收（上一阶段）
@@ -300,8 +302,8 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
     ├── PHASE22-ACCEPTANCE.md    # Phase 22 验收（历史）
     ├── PHASE21-ACCEPTANCE.md    # Phase 21 验收（历史）
     ├── PHASE20-COMPARISON.md    # Phase 20 两壳对比与决策门（历史）
-    ├── superpowers/specs/       # Phase 14–31.2 设计稿（Phase 1–13 已移入 archive）
-    ├── superpowers/plans/       # 九份刻意未跟踪的 Phase 24–31.2 本地计划（不属于发布面）
+    ├── superpowers/specs/       # Phase 14–33 设计稿（Phase 1–13 已移入 archive）
+    ├── superpowers/plans/       # 十一份刻意未跟踪的 Phase 24–33 本地计划（不属于发布面）
     └── archive/
         ├── README.md            # 归档说明
         ├── specs/               # UmaPlayer 时代设计稿（Phase 1–13）

@@ -193,45 +193,52 @@ public sealed class PlaylistViewModelGaplessTests
         for (int i = 0; i < 4; i++)
             vm.Queue.Add(MakeTrack($@"C:\t{i}.flac", $"T{i}"));
 
-        container.ShuffleEnabled = true;
-        _setNextCalls.Clear();
-
+        // 先顺序走到队尾索引 3（RepeatOff）：此时 _shuffleHistory = {0,1,2,3} 已全满，且队尾无下一曲
         await vm.PlayTrackAtCommand.ExecuteAsync(0);
+        await vm.NextTrackCommand.ExecuteAsync(null);
+        await vm.NextTrackCommand.ExecuteAsync(null);
+        await vm.NextTrackCommand.ExecuteAsync(null);
+        await vm.PendingGaplessPreloadTask;
+        Assert.Equal(3, vm.CurrentIndex);
+
+        // 切到查看其他歌单（模拟浏览非当前歌单/库视图），再切换 ToggleShuffle 与 CycleRepeat，
+        // 正在出声的 CurrentPlaylist(vm) 必须同步清理历史并刷新预装
+        container.ViewedPlaylist = otherPlaylist;
+
+        // 开随机：若未同步清理 CurrentPlaylist 历史，_shuffleHistory 已满会导致无法抽签；
+        // 清理后从 {0,1,2} 必然抽出一首非当前曲（0% 路径碰撞）
+        _setNextCalls.Clear();
+        container.ToggleShuffleCommand.Execute(null);
         await vm.PendingGaplessPreloadTask;
 
-        var firstRandomCandidate = _setNextCalls.Last();
-        Assert.NotNull(firstRandomCandidate);
-        Assert.NotEqual(vm.Queue[0].FilePath, firstRandomCandidate!.FilePath);
+        Assert.True(container.ShuffleEnabled);
+        var randomCandidate = Assert.Single(_setNextCalls);
+        Assert.NotNull(randomCandidate);
+        Assert.NotEqual(vm.Queue[3].FilePath, randomCandidate!.FilePath);
 
-        // 切关随机：立刻重算为顺序索引 1
+        // 关随机：索引 3 在顺序 + RepeatOff 下无下一曲，必然立刻清空为 null（0% 路径碰撞）
         _setNextCalls.Clear();
         container.ToggleShuffleCommand.Execute(null);
         await vm.PendingGaplessPreloadTask;
 
         Assert.False(container.ShuffleEnabled);
-        Assert.Equal(vm.Queue[1].FilePath, _setNextCalls.Last()?.FilePath);
+        Assert.Null(Assert.Single(_setNextCalls));
 
-        // 切到查看其他歌单（模拟浏览非当前歌单/库视图），再切换 ToggleShuffle 与 CycleRepeat，
-        // 正在出声的 CurrentPlaylist(vm) 必须同步清理历史并刷新预装
-        container.ViewedPlaylist = otherPlaylist;
+        // CycleRepeat: Off → List，在索引 3 下必然回环预装索引 0
         _setNextCalls.Clear();
-
-        container.ToggleShuffleCommand.Execute(null);
+        container.CycleRepeatCommand.Execute(null);
         await vm.PendingGaplessPreloadTask;
-        Assert.True(container.ShuffleEnabled);
-        var reRandomCandidate = _setNextCalls.Last();
-        Assert.NotNull(reRandomCandidate);
-        Assert.NotEqual(vm.Queue[0].FilePath, reRandomCandidate!.FilePath);
 
-        // CycleRepeat: Off → List → One，切到 One 时应重装当前曲 0
-        container.CycleRepeatCommand.Execute(null); // List
-        await vm.PendingGaplessPreloadTask;
+        Assert.Equal(RepeatMode.List, container.RepeatMode);
+        Assert.Equal(vm.Queue[0].FilePath, Assert.Single(_setNextCalls)?.FilePath);
+
+        // CycleRepeat: List → One，必然改挂当前曲索引 3
         _setNextCalls.Clear();
-        container.CycleRepeatCommand.Execute(null); // One
+        container.CycleRepeatCommand.Execute(null);
         await vm.PendingGaplessPreloadTask;
 
         Assert.Equal(RepeatMode.One, container.RepeatMode);
-        Assert.Equal(vm.Queue[0].FilePath, _setNextCalls.Last()?.FilePath);
+        Assert.Equal(vm.Queue[3].FilePath, Assert.Single(_setNextCalls)?.FilePath);
     }
 
     [Fact]

@@ -4,7 +4,7 @@
 
 ## 特性
 
-- **播放**：播放 / 暂停 / 上一首 / 下一首 / 随机 / 循环；进度条拖拽与单击跳转（≈30 Hz 节流）；音量滑块、窄窗（`< 685px`）悬停喇叭弹出竖向音量胶囊、滚轮 `±5%` 微调与一键静音。
+- **播放**：播放 / 暂停 / 上一首 / 下一首 / 随机 / 循环；进度条拖拽与单击跳转（≈30 Hz 节流）；音量滑块、窄窗（`< 685px`）悬停喇叭弹出竖向音量胶囊、滚轮 `±5%` 微调与一键静音；**同规格采样级无缝播放（Gapless Playback，Phase 34）**：同采样率与声道数的连续曲目通过链头无锁拼接器 0 静音帧不断流衔接（保 EQ 滤波、FFT 频谱与独占外置 DAC 时钟锁），覆盖顺序 / 列表循环 / 单曲循环 / 随机预抽签与曲中队列编辑及热切输出，异规格或损坏文件静默回退原生采样率重建。
 - **输出设备切换与 WASAPI 独占直通**（Phase 31 / 32）：底栏一键菜单与「设置」弹窗双向同步输出设备与输出模式（`WASAPI 共享模式` / `WASAPI 独占模式`）；独占模式按曲目原生采样率直通并内置 5 档高位深协商（含 `32-bit Int` / `24-in-32`）、静音门控暂停（稳住外置 DAC 时钟且零 DMA 残音）、MMCSS `"Pro Audio"` 三档周期回退与启动断点无输出待命；指定设备离线或独占不兼容时严防静默回退，给出精准中文提示且保留曲目进度。
 - **格式**：MP3 / WMA / FLAC / AAC / WAV（Windows Media Foundation 原生解码）。
 - **元数据**：标题 / 艺术家 / 专辑 / 流派 / 年份 / 采样率 / 曲目号 / 碟号（`DiscNumber`）/ 内嵌封面（z440.atl.core）。
@@ -26,7 +26,7 @@
 | 共享层 | `D-player.Core`：Models / Services / ViewModels / Configuration / DI，**不得出现 WPF 类型** |
 | MVVM / DI / 配置 | CommunityToolkit.Mvvm 8.4.2（钉死） · Microsoft.Extensions.DependencyInjection 11.x · Configuration.Json + `IOptions<AppSettings>` |
 | 音频 | NAudio 3.3.0（`NAudio.Core` + `NAudio.Wasapi`；`MediaFoundationReader` 解码，`WasapiPlayer` Shared / Exclusive 双模式输出） |
-| 标签 / 测试 | z440.atl.core 7.23.0 · xUnit v3（MTP）+ NSubstitute；6 条真实 WASAPI 集成测试标记 `Category=AudioDevice` |
+| 标签 / 测试 | z440.atl.core 7.23.0 · xUnit v3（MTP）+ NSubstitute；8 条真实 WASAPI 集成测试标记 `Category=AudioDevice` |
 
 ## 构建与运行
 
@@ -37,13 +37,13 @@
 ```bash
 dotnet restore D-player.slnf
 dotnet build   D-player.slnf -c Debug --nologo -v q      # 门禁 1：0 警告 0 错误
-dotnet test    D-player.slnf -c Debug -v q --filter "Category!=AudioDevice"   # 门禁 2：447 通过 0 失败
-dotnet test    D-player.slnf -c Debug -v q --filter "Category=AudioDevice"    # 6 条真实音频（需设备）
+dotnet test    D-player.slnf -c Debug -v q --filter "Category!=AudioDevice"   # 门禁 2：466 通过 0 失败
+dotnet test    D-player.slnf -c Debug -v q --filter "Category=AudioDevice"    # 8 条真实音频（需设备）
 dotnet run     --project D-player.csproj                 # 运行 WPF 壳
 ```
 
 - `D-player.slnf` 只含 Core + WPF + Tests；WinUI 刻意不进日常门禁。
-- 当前 **447 默认测试 + 6 真实音频 = 453**（Phase 33 新增 9 条默认测试 + 后续底部状态行子页收起 2 条；Phase 32 为 436 + 6，Phase 31.1/31.2 为 409 + 5，Phase 31 为 401 + 5，Phase 30 为 363 + 5）；默认门禁不含音频，`-Audio` 才执行 6 条音频测试。
+- 当前 **466 默认测试 + 8 真实音频 = 474**（Phase 34 新增 19 条默认测试 + 2 条真实 WASAPI 无缝测试；Phase 33 收官为 447 + 6，Phase 32 为 436 + 6，Phase 31.1/31.2 为 409 + 5，Phase 31 为 401 + 5，Phase 30 为 363 + 5）；默认门禁不含音频，`-Audio` 才执行 8 条音频测试。
 - 两条测试命令**不要加 `--nologo`**：MTP 不识别该参数，会零测试运行却打印“成功: 0”（退出码 8）。`--nologo` 只用于 `dotnet build`。
 - `dotnet test` 依赖仓库根 `global.json` 的 `{"test":{"runner":"Microsoft.Testing.Platform"}}`，不要删除。
 
@@ -59,7 +59,7 @@ dotnet run   --project D-player.WinUI/D-player.WinUI.csproj -c Debug
 ```bash
 powershell -File tools/verify-gates.ps1 -Fast          # 门禁 1 + 2
 powershell -File tools/verify-gates.ps1 -Full          # 门禁 1 + 2 + 3
-powershell -File tools/verify-gates.ps1 -Full -Audio   # 再加 6 条真实音频
+powershell -File tools/verify-gates.ps1 -Full -Audio   # 再加 8 条真实音频
 
 dotnet publish D-player.csproj -c Release -r win-x64 \
     --self-contained false /p:PublishSingleFile=true
@@ -111,12 +111,13 @@ D-player/                    # 仓库根 = WPF 壳工程
 | 31 | **音频输出设备切换与窄窗布局打磨（Core + WPF）**：`WasapiAudioDeviceManager` 按需枚举、`WasapiAudioOutputFactory`（系统默认自动流路由 / 指定设备离线严防回退外放）、播放链无输出待命与 `SwitchOutputAsync` 热切、底栏一键菜单 + 设置下拉同步 + 三档窄窗防重叠 + **31.1 窄窗悬停竖向音量胶囊与滚轮微调** + **31.2 曲目列表顶部工具栏双态自适应（宽窗展开 / 窄窗 `28×28` 纯图标单行与极限折行兜底）**；验收完成 2026-12-17 |
 | 32 | **WASAPI Exclusive 独占音频输出模式（Core + WPF）**：`AudioOutputMode` 强类型模型、`ExclusiveWaveFormatNegotiator` 5 档高位深零分配格式协商（含 `32-bit Int` / `24-in-32`）、`ExclusiveSilenceGateWaveProvider` 软件静音门控暂停、`WasapiManagedWavePlayer` 四象限独占与 MMCSS `"Pro Audio"` 三档同步周期回退、`LoadAsync(attachOutput: false)` 启动断点无输出待命、`PlayerViewModel.Output.cs` 拆分与 WPF 底栏/设置弹窗双入口热切同步；验收完成 2026-12-17 |
 | 33 | **音乐库多碟专辑统一归并与详情页分碟展示（Core + WPF）**：`Track` / `LibraryCacheEntry` 扩展可选 `DiscNumber`、`AtlMetadataReader` 标签读取与 `JsonLibraryCache` 按根无感升级；`LibraryIdentity.NormalizeAlbumTitle` 剥离显式 `[Disc N]` / `(CD N)` / `- Disc N` 等后缀（含防误剥守卫）及三级 `DiscOrderOf`（标签 > 子目录 > 后缀）；`LibraryAlbum.IsMultiDisc` 与 WPF `LibraryView` 动态 `Disc 1 / Disc 2` 分组头与精确下标播放；验收完成 2026-12-18 |
+| 34 | **同规格音频采样级无缝播放（Gapless Playback，Core）**：链头无锁拼接器 `GaplessSampleProvider`（原子 Pin 计数 + 0 静音填充帧跨曲拼接 + 离音频线程 COM 释放）、`IPlaybackService` 窄扩展 `SetNextTrackAsync` / `GaplessTransitioned`（23 → 25 成员）、`NAudioPlaybackService.Gapless.cs` 版本化预装与热切/补挂自动重装、`PlaylistViewModel.Gapless.cs` 与 `PlaylistsViewModel` 全播放模式及实时队列编辑协调；验收完成 2026-12-18 |
 
 WinUI 壳保留但不再新增功能；后续开发在 Core + WPF。Avalonia 全量重构仅为未来可能（未排期、未选型）。
 
 ## 已知限制
 
-- 仅支持 Windows Media Foundation 原生解码的格式；OGG/Vorbis 需系统额外编解码器。
+- 仅支持 Windows Media Foundation 原生解码的格式；OGG/Vorbis 需系统额外编解码器。同规格无缝播放对无损 `.flac` / `.wav` 达成听感零缝，有损 `.mp3` / `.aac` / `.wma` 消除流拆建与 DAC 重锁但不做 MP3 LAME/Xing 编码器延迟/尾帧填充裁剪；异规格（不同采样率/声道数）不做软件重采样，自动曲尾重建原生链。
 - ASIO 驱动输出尚未实现（WASAPI Shared / Exclusive 均已于 Phase 31 / 32 交付；WinUI 壳冻结，未补输出设备/模式切换 UI）；独占模式下不做软件重采样与 `>2` 声道自动下混，硬件不支持时弹窗提示而不降级。
 - 播放列表导出仅 M3U8（绝对路径）；不导出 PLS、不做相对路径导出。
 - 列表文件中的网络流条目导入时计入“格式不支持”，不支持流媒体播放；`#EXTINF` / PLS `Title=` 元数据刻意忽略。
@@ -134,5 +135,5 @@ WinUI 壳保留但不再新增功能；后续开发在 Core + WPF。Avalonia 全
 - [项目架构与模块详解](docs/PROJECT.md)
 - [耦合分析与隐式契约](docs/COUPLING.md)
 - [文档地图](docs/README.md) · [历史归档](docs/archive/README.md)
-- 最近验收：[Phase 33](docs/PHASE33-ACCEPTANCE.md) · [Phase 32](docs/PHASE32-ACCEPTANCE.md) · [Phase 31](docs/PHASE31-ACCEPTANCE.md) · [Phase 30](docs/PHASE30-ACCEPTANCE.md) · [Phase 29](docs/PHASE29-ACCEPTANCE.md) · [Phase 28](docs/PHASE28-ACCEPTANCE.md) · [Phase 27](docs/PHASE27-ACCEPTANCE.md) · [Phase 26](docs/PHASE26-ACCEPTANCE.md) · [Phase 25](docs/PHASE25-ACCEPTANCE.md) · [Phase 24](docs/PHASE24-ACCEPTANCE.md)
+- 最近验收：[Phase 34](docs/PHASE34-ACCEPTANCE.md) · [Phase 33](docs/PHASE33-ACCEPTANCE.md) · [Phase 32](docs/PHASE32-ACCEPTANCE.md) · [Phase 31](docs/PHASE31-ACCEPTANCE.md) · [Phase 30](docs/PHASE30-ACCEPTANCE.md) · [Phase 29](docs/PHASE29-ACCEPTANCE.md) · [Phase 28](docs/PHASE28-ACCEPTANCE.md) · [Phase 27](docs/PHASE27-ACCEPTANCE.md) · [Phase 26](docs/PHASE26-ACCEPTANCE.md) · [Phase 25](docs/PHASE25-ACCEPTANCE.md) · [Phase 24](docs/PHASE24-ACCEPTANCE.md)
 - 历史验收与 WinUI 决策：[Phase 22](docs/PHASE22-ACCEPTANCE.md) · [Phase 21](docs/PHASE21-ACCEPTANCE.md) · [Phase 20 对比](docs/PHASE20-COMPARISON.md)

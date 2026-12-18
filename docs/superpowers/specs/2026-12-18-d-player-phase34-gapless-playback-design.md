@@ -1,7 +1,7 @@
 # Phase 34 设计：同规格音频采样级无缝播放（Gapless Playback，Core）
 
 - 日期：2026-12-18
-- 状态：草案 · 待评审
+- 状态：已交付并验收（见 [PHASE34-ACCEPTANCE.md](../../PHASE34-ACCEPTANCE.md)）
 - 代码基线：`master` / `3e04922`（Phase 32 独占输出与 Phase 33 多碟专辑已合入；默认 447 + 真实音频 6 = 453 测；`D-player.WinUI` 壳继续冻结）
 - 规格尺度：完整特性项目（Project）
 - 关联：[Phase 32 验收](../../PHASE32-ACCEPTANCE.md) · [Phase 30 验收](../../PHASE30-ACCEPTANCE.md) · [架构耦合分析](../../COUPLING.md)（注：ReplayGain 响度均衡已拆分为后续独立阶段 Phase 35）

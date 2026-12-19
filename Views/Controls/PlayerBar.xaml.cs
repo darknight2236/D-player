@@ -35,7 +35,7 @@ public partial class PlayerBar : UserControl
     private bool _isDraggingPopupVolume;
     private Window? _subscribedHostWindow;
     private ContextMenu? _activeOutputMenu;
-    private bool _outputMenuJustClosed;
+    private long _suppressReopenUntilTick;
 
     public PlayerBar()
     {
@@ -218,9 +218,11 @@ public partial class PlayerBar : UserControl
 
     private void CloseOutputMenuImmediate()
     {
-        if (_activeOutputMenu is { IsOpen: true } menu)
-            menu.IsOpen = false;
+        var menu = _activeOutputMenu;
         _activeOutputMenu = null;
+        _suppressReopenUntilTick = 0;
+        if (menu is { IsOpen: true })
+            menu.IsOpen = false;
     }
 
     private void VolumeHover_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
@@ -261,35 +263,31 @@ public partial class PlayerBar : UserControl
     private void SeekBar_DragCompleted(object sender, DragCompletedEventArgs e)
         => (DataContext as PlayerViewModel)?.SeekCompletedCommand.Execute(SeekBar.Value);
 
+    private bool IsOutputMenuReopenSuppressed => Environment.TickCount64 < _suppressReopenUntilTick;
+
+    private bool TryCloseActiveOutputMenu()
+    {
+        if (_activeOutputMenu is not { } activeMenu)
+            return false;
+        _activeOutputMenu = null;
+        _suppressReopenUntilTick = Environment.TickCount64 + 250;
+        if (activeMenu.IsOpen)
+            activeMenu.IsOpen = false;
+        return true;
+    }
+
     private void OutputDeviceBtn_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (_activeOutputMenu is { IsOpen: true } openMenu)
-        {
-            openMenu.IsOpen = false;
-            _activeOutputMenu = null;
+        if (TryCloseActiveOutputMenu() || IsOutputMenuReopenSuppressed)
             e.Handled = true;
-            return;
-        }
-
-        if (_outputMenuJustClosed)
-        {
-            _outputMenuJustClosed = false;
-            e.Handled = true;
-        }
     }
 
     /// <summary>点击输出设备按钮，向上展开深色保持展开式切换菜单；再次点击可主动收起。</summary>
     private void OutputDeviceBtn_Click(object sender, RoutedEventArgs e)
     {
         CloseVolumePopupImmediate();
-        if (_activeOutputMenu is { IsOpen: true } openMenu)
-        {
-            openMenu.IsOpen = false;
-            _activeOutputMenu = null;
+        if (TryCloseActiveOutputMenu() || IsOutputMenuReopenSuppressed || DataContext is not PlayerViewModel vm)
             return;
-        }
-
-        if (DataContext is not PlayerViewModel vm) return;
 
         var menu = new ContextMenu
         {
@@ -298,12 +296,22 @@ public partial class PlayerBar : UserControl
             Placement = PlacementMode.Top
         };
         _activeOutputMenu = menu;
-        menu.Closed += (_, _) =>
+        var closedExplicitly = false;
+        menu.PreviewKeyDown += (_, args) =>
         {
+            if (args.Key != Key.Escape) return;
+            closedExplicitly = true;
             if (ReferenceEquals(_activeOutputMenu, menu))
                 _activeOutputMenu = null;
-            _outputMenuJustClosed = true;
-            _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => _outputMenuJustClosed = false));
+            _suppressReopenUntilTick = 0;
+        };
+        menu.Closed += (_, _) =>
+        {
+            if (!ReferenceEquals(_activeOutputMenu, menu))
+                return;
+            _activeOutputMenu = null;
+            if (!closedExplicitly)
+                _suppressReopenUntilTick = Math.Max(_suppressReopenUntilTick, Environment.TickCount64 + 120);
         };
 
         var sharedModeItem = new MenuItem { Header = "WASAPI 共享模式", IsChecked = vm.OutputMode == AudioOutputMode.WasapiShared };
@@ -487,17 +495,8 @@ public partial class PlayerBar : UserControl
     private StackPanel CreateTaggedMenuHeader(string name, string suffix)
     {
         var panel = new StackPanel { Orientation = Orientation.Horizontal };
-        panel.Children.Add(new TextBlock
-        {
-            Text = name,
-            VerticalAlignment = VerticalAlignment.Center
-        });
-        panel.Children.Add(new TextBlock
-        {
-            Text = suffix,
-            Foreground = (Brush)FindResource("ForegroundSecondary"),
-            VerticalAlignment = VerticalAlignment.Center
-        });
+        panel.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center });
+        panel.Children.Add(new TextBlock { Text = suffix, Foreground = (Brush)FindResource("ForegroundSecondary"), VerticalAlignment = VerticalAlignment.Center });
         return panel;
     }
 
@@ -550,6 +549,9 @@ public partial class PlayerBar : UserControl
 
     private void ShowMenuSwitchError(ContextMenu menu, string action, Exception ex)
     {
+        if (ReferenceEquals(_activeOutputMenu, menu))
+            _activeOutputMenu = null;
+        _suppressReopenUntilTick = 0;
         menu.IsOpen = false;
         var owner = Window.GetWindow(this);
         if (owner is { IsLoaded: true } || owner is null)

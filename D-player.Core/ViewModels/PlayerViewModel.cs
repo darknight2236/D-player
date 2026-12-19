@@ -59,6 +59,10 @@ public partial class PlayerViewModel : ObservableObject
     [ObservableProperty]
     private bool _isMuted;
 
+    /// <summary>点击主窗口关闭按钮时是否最小化到系统托盘。</summary>
+    [ObservableProperty]
+    private bool _closeToTray;
+
     /// <summary>静音前的音量快照，用于"取消静音"时恢复。</summary>
     private float _volumeBeforeMute;
 
@@ -151,6 +155,7 @@ public partial class PlayerViewModel : ObservableObject
             settings = _options.Value;
         }
         Volume = settings.DefaultVolume;
+        CloseToTray = settings.CloseToTray;
 
         // Phase 13: 加载频谱设置
         LoadSpectrumSettings(settings);
@@ -278,6 +283,34 @@ public partial class PlayerViewModel : ObservableObject
         _player.Seek(target);
     }
 
+    /// <summary>绝对位置跳转（供 SMTC 时间轴拖动等入口调用）；无曲目或正在拖拽进度条时安全跳过。</summary>
+    public void SeekTo(TimeSpan position)
+    {
+        if (IsSeeking || CurrentTrack is null || Duration <= TimeSpan.Zero)
+            return;
+
+        var target = TimeSpan.FromTicks(Math.Clamp(position.Ticks, 0L, Duration.Ticks));
+        Position = target;
+        _player.Seek(target);
+    }
+
+    /// <summary>相对位置快退/快进（供快捷键等入口调用）；同步回写 Position 确保同帧连按精确累加。</summary>
+    public void SeekByOffset(TimeSpan delta)
+    {
+        if (IsSeeking || CurrentTrack is null || Duration <= TimeSpan.Zero || delta == TimeSpan.Zero)
+            return;
+
+        var rawTicks = (Int128)Position.Ticks + delta.Ticks;
+        var clampedTicks = rawTicks <= 0
+            ? 0L
+            : rawTicks >= Duration.Ticks
+                ? Duration.Ticks
+                : (long)rawTicks;
+        var target = TimeSpan.FromTicks(clampedTicks);
+        Position = target;
+        _player.Seek(target);
+    }
+
     [RelayCommand]
     private void PlayPause()
     {
@@ -374,13 +407,15 @@ public partial class PlayerViewModel : ObservableObject
         bool spectrumEnabled,
         double sensitivity,
         int colorTheme,
-        double smoothing)
+        double smoothing,
+        bool closeToTray = false)
     {
         var previous = _suppressPersistence;
         _suppressPersistence = true;
         try
         {
             Volume = volume;
+            CloseToTray = closeToTray;
             SpectrumEnabled = spectrumEnabled;
             SpectrumSensitivity = sensitivity;
             SpectrumColorTheme = colorTheme;

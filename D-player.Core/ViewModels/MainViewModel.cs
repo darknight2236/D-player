@@ -22,6 +22,12 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
 {
     private const int DebounceMs = 500;
 
+    /// <summary>主窗口快捷键 ←/→ 快退/快进步进。</summary>
+    public static readonly TimeSpan ShortcutSeekStep = TimeSpan.FromSeconds(5);
+
+    /// <summary>主窗口快捷键 Ctrl+↑/↓ 音量微调步进。</summary>
+    public const float ShortcutVolumeStep = 0.05f;
+
     private readonly IPlaybackService _player;
     private readonly IPlaylistService _playlistService;
     private readonly ISettingsPersistence _settings;
@@ -77,6 +83,84 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
     {
         Library.ClearSearch();
         IsLibraryViewActive = false;
+    }
+
+    // —— Phase 36: 统一传输门面（快捷键 / SMTC / 托盘菜单共用） ——
+
+    /// <summary>无当前曲目时优先回落查看中的歌单，否则回落当前活跃歌单（覆盖音乐库视图 ViewedPlaylist == null）。</summary>
+    private PlaylistViewModel? ResolveFallbackPlayPlaylist()
+    {
+        if (Playlists.ViewedPlaylist is { Queue.Count: > 0 } viewed)
+            return viewed;
+        if (Playlists.CurrentPlaylist is { Queue.Count: > 0 } current)
+            return current;
+        return null;
+    }
+
+    public bool CanPlayOrPause => Player.CurrentTrack is not null || ResolveFallbackPlayPlaylist() is not null;
+
+    public bool CanPreviousTrack => Playlists.CurrentPlaylist?.PrevTrackCommand.CanExecute(null) == true;
+
+    public bool CanNextTrack => Playlists.CurrentPlaylist?.NextTrackCommand.CanExecute(null) == true;
+
+    private void StartFallbackPlaylistPlayback()
+    {
+        var playlist = ResolveFallbackPlayPlaylist();
+        if (playlist is null) return;
+
+        if (playlist.PlayCurrentCommand.CanExecute(null))
+            playlist.PlayCurrentCommand.Execute(null);
+        else if (playlist.Queue.Count > 0)
+            playlist.PlayTrackAtCommand.Execute(0);
+    }
+
+    public void TogglePlayPause()
+    {
+        if (Player.CurrentTrack is not null)
+        {
+            Player.PlayPauseCommand.Execute(null);
+            return;
+        }
+
+        StartFallbackPlaylistPlayback();
+    }
+
+    public void PlayFromTransport()
+    {
+        if (Player.CurrentTrack is not null)
+        {
+            if (Player.PlayState != PlayState.Playing)
+                Player.PlayPauseCommand.Execute(null);
+            return;
+        }
+
+        StartFallbackPlaylistPlayback();
+    }
+
+    public void PauseFromTransport()
+    {
+        if (Player.CurrentTrack is not null && Player.PlayState == PlayState.Playing)
+            _player.Pause();
+    }
+
+    public void StopFromTransport()
+    {
+        if (Player.CurrentTrack is not null && Player.PlayState != PlayState.Stopped)
+            _player.Stop();
+    }
+
+    public void PreviousTrack()
+    {
+        var current = Playlists.CurrentPlaylist;
+        if (current?.PrevTrackCommand.CanExecute(null) == true)
+            current.PrevTrackCommand.Execute(null);
+    }
+
+    public void NextTrack()
+    {
+        var current = Playlists.CurrentPlaylist;
+        if (current?.NextTrackCommand.CanExecute(null) == true)
+            current.NextTrackCommand.Execute(null);
     }
 
     partial void OnIsLibraryViewActiveChanged(bool value)

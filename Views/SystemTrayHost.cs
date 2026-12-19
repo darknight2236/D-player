@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -7,6 +8,7 @@ using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using DPlayer.Models;
 using DPlayer.ViewModels;
 
@@ -35,6 +37,7 @@ internal sealed class SystemTrayHost : IDisposable
         "M9,18 V5 L21,3 V16 M3,18 A3,3 0 1 0 9,18 A3,3 0 1 0 3,18 M15,16 A3,3 0 1 0 21,16 A3,3 0 1 0 15,16";
 
     private readonly nint _hwnd;
+    private readonly Dispatcher _dispatcher;
     private readonly HwndSource? _hwndSource;
     private readonly MainViewModel _vm;
     private readonly uint _activateMessageId;
@@ -54,7 +57,7 @@ internal sealed class SystemTrayHost : IDisposable
     private nint _hIcon;
     private string _lastTooltip = string.Empty;
     private bool _iconAdded;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public SystemTrayHost(
         Window hostWindow,
@@ -72,6 +75,7 @@ internal sealed class SystemTrayHost : IDisposable
         ArgumentNullException.ThrowIfNull(requestExit);
 
         _hwnd = hwnd;
+        _dispatcher = hostWindow.Dispatcher;
         _vm = vm;
         _activateMessageId = activateMessageId;
         _hasOpenModalChild = hasOpenModalChild;
@@ -137,6 +141,18 @@ internal sealed class SystemTrayHost : IDisposable
     private void OnPlayerPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (_disposed || e.PropertyName != nameof(PlayerViewModel.CurrentTrack)) return;
+
+        if (!_dispatcher.CheckAccess())
+        {
+            _ = _dispatcher.BeginInvoke(SyncTooltipIfChanged);
+            return;
+        }
+        SyncTooltipIfChanged();
+    }
+
+    private void SyncTooltipIfChanged()
+    {
+        if (_disposed) return;
 
         var tooltip = TrayTooltipFormatter.Format(_vm.Player.CurrentTrack);
         if (string.Equals(tooltip, _lastTooltip, StringComparison.Ordinal)) return;
@@ -284,9 +300,17 @@ internal sealed class SystemTrayHost : IDisposable
             uCallbackMessage = WmTrayCallback,
             hIcon = _hIcon,
             szTip = tip,
+            szInfo = string.Empty,
+            szInfoTitle = string.Empty,
         };
-        if (Shell_NotifyIconW(message, ref data) && message == NimAdd)
-            _iconAdded = true;
+        if (Shell_NotifyIconW(message, ref data))
+        {
+            if (message == NimAdd) _iconAdded = true;
+        }
+        else
+        {
+            Trace.TraceWarning($"[Tray] Shell_NotifyIconW(msg={message}, cbSize={data.cbSize}) failed (err={Marshal.GetLastWin32Error()}).");
+        }
     }
 
     private static BitmapSource RenderMusicNoteIcon(int pixelSize)
@@ -355,7 +379,11 @@ internal sealed class SystemTrayHost : IDisposable
             if (colorBmp == nint.Zero || bitsPtr == nint.Zero) return nint.Zero;
             Marshal.Copy(pixels, 0, bitsPtr, pixels.Length);
 
-            maskBmp = CreateBitmap(width, height, 1, 1, nint.Zero);
+            var maskStride = ((width + 15) / 16) * 2;
+            var maskBits = new byte[maskStride * height];
+            maskBmp = CreateBitmap(width, height, 1, 1, maskBits);
+            if (maskBmp == nint.Zero) return nint.Zero;
+
             var info = new IconInfo { fIcon = true, hbmMask = maskBmp, hbmColor = colorBmp };
             return CreateIconIndirect(ref info);
         }
@@ -382,8 +410,12 @@ internal sealed class SystemTrayHost : IDisposable
                 cbSize = (uint)Marshal.SizeOf<NotifyIconData>(),
                 hWnd = _hwnd,
                 uID = TrayIconId,
+                szTip = string.Empty,
+                szInfo = string.Empty,
+                szInfoTitle = string.Empty,
             };
-            Shell_NotifyIconW(NimDelete, ref data);
+            if (!Shell_NotifyIconW(NimDelete, ref data))
+                Trace.TraceWarning($"[Tray] Shell_NotifyIconW(NIM_DELETE) failed (err={Marshal.GetLastWin32Error()}).");
             _iconAdded = false;
         }
 
@@ -395,7 +427,7 @@ internal sealed class SystemTrayHost : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct NotifyIconData
+    internal struct NotifyIconData
     {
         public uint cbSize;
         public nint hWnd;
@@ -405,6 +437,16 @@ internal sealed class SystemTrayHost : IDisposable
         public nint hIcon;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
         public string szTip;
+        public uint dwState;
+        public uint dwStateMask;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
+        public string szInfo;
+        public uint uTimeoutOrVersion;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
+        public string szInfoTitle;
+        public uint dwInfoFlags;
+        public Guid guidItem;
+        public nint hBalloonIcon;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -440,7 +482,7 @@ internal sealed class SystemTrayHost : IDisposable
         public nint hbmColor;
     }
 
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool Shell_NotifyIconW(uint dwMessage, ref NotifyIconData lpData);
 
@@ -467,7 +509,7 @@ internal sealed class SystemTrayHost : IDisposable
         nint hdc, ref BitmapInfo pbmi, uint iUsage, out nint ppvBits, nint hSection, uint dwOffset);
 
     [DllImport("gdi32.dll")]
-    private static extern nint CreateBitmap(int nWidth, int nHeight, uint cPlanes, uint cBitsPerPel, nint lpvBits);
+    private static extern nint CreateBitmap(int nWidth, int nHeight, uint cPlanes, uint cBitsPerPel, byte[] lpvBits);
 
     [DllImport("gdi32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

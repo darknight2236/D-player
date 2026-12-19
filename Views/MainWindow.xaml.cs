@@ -298,7 +298,7 @@ public partial class MainWindow : Window
         _isShowingOutputError = true;
         try
         {
-            if (!IsVisible)
+            if (!IsVisible || WindowState == WindowState.Minimized)
                 RestoreFromTray();
             ConfirmDialog.ShowInfo(this, "音频输出", message);
         }

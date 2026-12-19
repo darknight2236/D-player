@@ -20,11 +20,13 @@
                    VerticalAlignment="Center" Margin="12,0,0,0"/>
         <StackPanel Grid.Column="1" Orientation="Horizontal">
             <Button x:Name="MinButton" Width="40" Height="32" Click="Minimize_Click"
+                    Focusable="False"
                     shell:WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="最小化">
                 <Path Style="{StaticResource IconPath}" Width="12" Height="12"
                       Data="{StaticResource Icon.Minus}" Stroke="{StaticResource ForegroundSecondary}"/>
             </Button>
             <Button x:Name="MaxRestoreButton" Width="40" Height="32" Click="MaxRestore_Click"
+                    Focusable="False"
                     shell:WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="最大化/还原">
                 <Grid>
                     <Path x:Name="MaxIcon" Style="{StaticResource IconPath}" Width="12" Height="12"
@@ -35,6 +37,7 @@
                 </Grid>
             </Button>
             <Button x:Name="CloseButton" Width="40" Height="32" Click="Close_Click"
+                    Focusable="False"
                     shell:WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="关闭">
                 <Path Style="{StaticResource IconPath}" Width="12" Height="12"
                       Data="{StaticResource Icon.Close}" Stroke="{StaticResource ForegroundSecondary}"/>

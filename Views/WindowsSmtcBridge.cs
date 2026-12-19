@@ -35,7 +35,7 @@ internal sealed class WindowsSmtcBridge : IDisposable
     private TimeSpan _lastTimelinePosition = TimeSpan.MinValue;
     private DateTime _lastTimelineUtc = DateTime.MinValue;
     private bool _lastTimelinePlaying;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public WindowsSmtcBridge(nint hwnd, MainViewModel vm, Dispatcher dispatcher)
     {
@@ -263,7 +263,7 @@ internal sealed class WindowsSmtcBridge : IDisposable
     {
         if (_smtc is null) return;
         var track = _vm.Player.CurrentTrack;
-        var art = _vm.Player.AlbumArtBytes;
+        var art = track?.AlbumArt;
         if (_metadataInitialized && ReferenceEquals(track, _lastMetadataTrack) && ReferenceEquals(art, _lastAlbumArtBytes))
             return;
 

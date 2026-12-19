@@ -2,8 +2,8 @@
 
 - 日期：2026-12-20
 - 分支：`feat/phase36-smtc-shortcuts-tray`（隔离 worktree `.worktrees/phase36-smtc-shortcuts-tray`，基线 `master` / `73f5c54`）
-- 本阶段代码提交区间：`73f5c54..4d192f0`（7 条：`b533d3b` 配置契约/单实例标识/快捷键决策器与托盘提示词、`e5d1fac` `PlayerViewModel` 跳转与 `MainViewModel` 统一传输门面、`99896b6` WPF TFM 升级与 `WindowsSmtcBridge`、`b6de56b` 纯 Win32 `SystemTrayHost` 深色托盘、`3a8a9dd` `SettingsDialog`/`PlayerBar.xaml`/`MainWindow`/`App.xaml.cs` 接线、`fb72512` 无曲启动态 `DisplayUpdater` 初始化、`4d192f0` `WindowsSmtcBridge` UI `Dispatcher` 亲和护栏；本文档提交与终审另计）
-- 本轮验收测量点：**`4d192f0`（干净已提交工作树，无未提交产品/测试代码）**
+- 本阶段代码提交区间：`73f5c54..HEAD`（主功能 7 条 + 终审修复 1 条，补齐全量 V4 `NOTIFYICONDATAW` 976 字节结构与真机 `Shell_NotifyIconGetRect` 复验、全 0 掩码位图、`HandleTrackChanged` 封面顺序、`SystemTrayHost` UI 亲和与 `volatile _disposed`、最小化态输出错误唤出及 `TitleBar.xaml` 按钮 `Focusable="False"`）
+- 本轮验收测量点：**终审修复后干净提交工作树（577 默认 + 9 真实音频 = 586 测）**
 - 设计：[2026-12-20-d-player-phase36-smtc-shortcuts-tray-design.md](./superpowers/specs/2026-12-20-d-player-phase36-smtc-shortcuts-tray-design.md)
 - 范围：`D-player.Core`（保持 `net11.0-windows` 100% WPF-free / WinRT-free，新增 `AppSettings.CloseToTray`、`DPlayerDataPaths.GetSingleInstanceIdentifiers`、纯函数 `WindowShortcutResolver` / `TrayTooltipFormatter`、`PlayerViewModel.SeekTo` / `SeekByOffset` / `CloseToTray` 同步与 `MainViewModel` 统一传输门面）+ WPF 主壳（`D-player.csproj` 对齐 `net11.0-windows10.0.19041.0`、零新增 NuGet 包、不开 WinForms，新增 `Views/WindowsSmtcBridge.cs` 与 `Views/SystemTrayHost.cs`，串联 `SettingsDialog`、`PlayerBar.xaml` 防隐形焦点陷阱、`MainWindow` 快捷键/托盘生命周期/后台输出错误唤出与 `App.xaml.cs` 按数据目录隔离的单实例唤醒）+ **+59 条默认单元测试**；`Views/Controls/PlayerBar.xaml.cs`（590 LOC）与冻结的 `D-player.WinUI/` 均严格保持 **0 文件改动**并过门禁 3 零警告编译。
 
@@ -19,18 +19,18 @@ all requested steps passed.
 
 | 关 | 命令 | 实测（2026-12-20） |
 |---|---|---|
-| 门禁 1 | `dotnet build D-player.slnf -c Debug --nologo -v q` | **0 个警告 / 0 个错误**（4.58 s） |
-| 门禁 2 | `dotnet test D-player.slnf -c Debug -v q --filter Category!=AudioDevice` | **576 通过 / 0 失败 / 0 跳过**（2.35 s） |
-| 音频 | `dotnet test D-player.slnf -c Debug -v q --filter Category=AudioDevice` | **9 通过 / 0 失败 / 0 跳过**（12.20 s） |
-| 门禁 3 | `dotnet build D-player.WinUI/D-player.WinUI.csproj -c Debug --nologo -v q` | **0 个警告 / 0 个错误**（13.50 s） |
+| 门禁 1 | `dotnet build D-player.slnf -c Debug --nologo -v q` | **0 个警告 / 0 个错误**（7.88 s） |
+| 门禁 2 | `dotnet test D-player.slnf -c Debug -v q --filter Category!=AudioDevice` | **577 通过 / 0 失败 / 0 跳过**（2.37 s） |
+| 音频 | `dotnet test D-player.slnf -c Debug -v q --filter Category=AudioDevice` | **9 通过 / 0 失败 / 0 跳过**（12.23 s） |
+| 门禁 3 | `dotnet build D-player.WinUI/D-player.WinUI.csproj -c Debug --nologo -v q` | **0 个警告 / 0 个错误**（14.11 s） |
 
-- 全量测试口径：**585 = 576 默认 + 9 真实音频**。Phase 35 收官基线为 `526 = 517 默认 + 9 真实音频`，本阶段新增 **+59 条默认测试**（`576 − 517 = 59`）。
+- 全量测试口径：**586 = 577 默认 + 9 真实音频**。Phase 35 收官基线为 `526 = 517 默认 + 9 真实音频`，本阶段新增 **+60 条默认测试**（`577 − 517 = 60`，含终审修复新增 1 条 `HandleTrackChanged` 封面顺序回归测试）。
 - 测试命令未加 `--nologo`（MTP 不识别 `--nologo`，会导致退出码 8）。
 - 门禁 1/3 的 0 警告是在全仓手写源码零 `#pragma warning disable` / `NoWarn` 前提下取得的（§3 核对）。
 
 ---
 
-## 2. 新增与扩充测试清单（+59 默认用例）
+## 2. 新增与扩充测试清单（+60 默认用例）
 
 | 文件 | 新增 | 用例 / 变更 |
 |---|---|---|
@@ -39,10 +39,10 @@ all requested steps passed.
 | `Tests/Configuration/DPlayerDataPathsTests.cs`（扩充） | +1 默认 | `GetSingleInstanceIdentifiers_NormalizesCaseAndSeparators_AndIsolatesDifferentDataDirectories` |
 | `Tests/Models/WindowShortcutResolverTests.cs`（新建） | +49 默认 | `[Theory]` + `[Fact]` 覆盖全部键位映射（11 组）、长按连发策略（10 组）、非目标修饰键避让（6 组）、模态/菜单全阻断（10 组）、文本框/搜索框避让含 `Ctrl+←/→` 按词跳光标保护（11 组）、滑块与按钮焦点局部避让（1 组） |
 | `Tests/Models/TrayTooltipFormatterTests.cs`（新建） | +2 默认 | `Format_HandlesNullTrackArtistAndArtistlessTrack`、`Format_TruncatesLongStringsSafelyWithoutSplittingSurrogatePair_AndFitsNotifyIconBuffer`（验证边界 UTF-16 代理对 `"🎵"` 不劈裂且长度 `< 128`） |
-| `Tests/ViewModels/PlayerViewModelShortcutAndSettingsTests.cs`（新建） | +3 默认 | `Initialize_AndApplyDialogSettings_SyncsCloseToTrayWithoutExtraDiskWrite`、`SeekByOffset_AccumulatesRapidStepsClampsBounds_AndSkipsWhileDraggingOrUnloaded`、`SeekTo_ClampsTargetToTrackDuration_AndSkipsWhenUnloadedOrDragging` |
+| `Tests/ViewModels/PlayerViewModelShortcutAndSettingsTests.cs`（新建） | +4 默认 | `Initialize_AndApplyDialogSettings_SyncsCloseToTrayWithoutExtraDiskWrite`、`SeekByOffset_AccumulatesRapidStepsClampsBounds_AndSkipsWhileDraggingOrUnloaded`、`SeekTo_ClampsTargetToTrackDuration_AndSkipsWhenUnloadedOrDragging`、终审回归 `HandleTrackChanged_UpdatesAlbumArtBytesBeforeRaisingCurrentTrackChanged` |
 | `Tests/ViewModels/MainViewModelTransportTests.cs`（新建） | +3 默认 | `TogglePlayPause_ControlsLoadedTrack_OrFallsBackToViewedPlaylist`、`DirectionalTransportAndFallbackPlay_AreIdempotentAndCoverLibraryViewAndNegativeIndex`、`PreviousTrack_AndNextTrack_DelegateToCurrentPlaylistOnlyWhenCanExecute` |
 
-- 合计新增：`1 + 1 + 49 + 2 + 3 + 3 = +59` 条默认用例（`517 + 59 = 576`）。
+- 合计新增：`1 + 1 + 49 + 2 + 4 + 3 = +60` 条默认用例（`517 + 60 = 577`）。
 
 ---
 
@@ -66,7 +66,8 @@ all requested steps passed.
 | `D-player.Core/ViewModels/PlayerViewModel.cs` | 482 |
 | `D-player.Core/ViewModels/MainViewModel.cs` | 436 |
 | `Views/WindowsSmtcBridge.cs`（新建） | 406 |
-| `Views/SystemTrayHost.cs`（新建） | 472 |
+| `Views/SystemTrayHost.cs`（新建） | 514 |
+| `Views/Controls/TitleBar.xaml` | 47 |
 | `Views/Dialogs/SettingsDialog.xaml` | 249 |
 | `Views/Dialogs/SettingsDialog.xaml.cs` | 540 |
 | `Views/Controls/PlayerBar.xaml` | 328 |
@@ -89,6 +90,7 @@ all requested steps passed.
 | 3 | Windows SMTC 远程传输控制 | 经系统会话接口依次下发 `TryPauseAsync` / `TryPlayAsync` / `TrySkipNextAsync` / `TrySkipPreviousAsync`，全部真实驱动播放器状态与切歌（`SMTC_CONTROLS_OK Pause/Play/Next/Prev verified`） |
 | 4 | 主窗口快捷键与焦点防陷阱 | 实测 `Space`、`→/←`（`1.0s → 6.4s → 1.7s`）、`Ctrl+↑/↓`（`0.50 → 0.55 → 0.50`）、`Ctrl+M` 静音还原与 `Ctrl+→/←` 切歌全通；真实鼠标点击 `SeekBar` 与「下一首」按钮后再按 `Space` 与 `→` 无隐形焦点滞留（`ANTI_FOCUS_TRAP_OK`）；切到音乐库 `Ctrl+F` 聚焦搜索框后输入空格与 `Ctrl+←` 保持播放且不切歌（`SEARCH_FOCUS_GUARD_OK`） |
 | 5 | 关闭到托盘、单实例唤醒与托盘退出 | `Ctrl+,` 打开 `SettingsDialog` 核对 `CloseToTrayCheckBox` 默认关闭，勾选并保存；点击标题栏 `×` 后窗口隐藏（`!IsWindowVisible`）而进程存活且 SMTC 保持 `Playing`（`CLOSE_TO_TRAY_OK`）；隐藏期间拉起第二个 `D-player.exe`（`SecondPID=81104`），新进程以 `ExitCode=0` 快速退出且原主窗自动恢复可见（`SINGLE_INSTANCE_WAKEUP_OK`）；再次点 `×` 隐藏后投递托盘左键消息恢复可见（`TRAY_LEFT_CLICK_RESTORE_OK`），随后打开深色托盘右键菜单点击「退出」干净关闭进程，落盘 `CloseToTray=True` 且窗口几何坐标为 `(140,140,920x660)`（`TRAY_EXIT_OK`） |
+| 6 | 真机 Win32 V4 托盘图标注册、120 字符含 Emoji 提示词与防幽灵图标复验（终审修复后） | 验证 `Marshal.SizeOf<NotifyIconData>() == 976`（x64 V4）；启动 `D-player.exe` 后经 `Shell_NotifyIconGetRect` 返回 `HR=0x00000000 RECT=(1476,1048,1500,1080)` 实证通知区域真实图标在线；经 `NIM_MODIFY` 写入 120 字符含末尾 `🎵` Emoji 提示词返回 `True`；退出进程后 `Shell_NotifyIconGetRect` 返回 `HR=0x80004005`（零幽灵图标） |
 
 ### 4.2 用户数据保护与按字节还原（SHA-256 校验）
 

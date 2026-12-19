@@ -144,4 +144,30 @@ public sealed class PlayerViewModelShortcutAndSettingsTests
         vm.SeekTo(TimeSpan.FromSeconds(10));
         Assert.Equal(3, seekCalls.Count);
     }
+
+    [Fact]
+    public void HandleTrackChanged_UpdatesAlbumArtBytesBeforeRaisingCurrentTrackChanged()
+    {
+        var vm = CreateVm();
+        var cover1 = new byte[] { 1, 2, 3, 4 };
+        var track1 = MakeTrack(120) with { FilePath = @"C:\Music\1.flac", Title = "One", AlbumArt = cover1 };
+        var track2NoCover = MakeTrack(120) with { FilePath = @"C:\Music\2.flac", Title = "Two", AlbumArt = null };
+
+        _player.CurrentTrack.Returns(track1);
+        _player.TrackChanged += Raise.Event<Action<Track?>>(track1);
+        Assert.Same(cover1, vm.AlbumArtBytes);
+
+        byte[]? observedArtOnTrackChange = cover1;
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(PlayerViewModel.CurrentTrack))
+                observedArtOnTrackChange = vm.AlbumArtBytes;
+        };
+
+        _player.CurrentTrack.Returns(track2NoCover);
+        _player.TrackChanged += Raise.Event<Action<Track?>>(track2NoCover);
+
+        Assert.Null(observedArtOnTrackChange);
+        Assert.Null(vm.AlbumArtBytes);
+    }
 }

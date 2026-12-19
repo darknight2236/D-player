@@ -220,8 +220,8 @@ public partial class PlayerViewModel : ObservableObject
 
     private void HandleTrackChanged(Track? track)
     {
-        CurrentTrack = track;
         AlbumArtBytes = track?.AlbumArt;
+        CurrentTrack = track;
         SaveLastPlayedState();
     }
 

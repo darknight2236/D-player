@@ -25,7 +25,7 @@ internal sealed class AsioManagedWavePlayer : IWavePlayer
     private volatile PlaybackState _playbackState = PlaybackState.Stopped;
     private volatile bool _isGatedPause;
     private bool _isResetting;
-    private bool _suppressUnderlyingStopped;
+    private int _suppressedStopsPending;
     private float _volume = 1.0f;
     private int _disposed;
 
@@ -115,23 +115,19 @@ internal sealed class AsioManagedWavePlayer : IWavePlayer
             var session = _session;
             bool wasActive = _playbackState != PlaybackState.Stopped || session is { State: AsioDeviceState.Running };
             _isGatedPause = false;
+            _suppressedStopsPending = 0;
             _playbackState = PlaybackState.Stopped;
 
-            if (session is not null)
+            if (session is not null && session.State == AsioDeviceState.Running)
             {
-                _suppressUnderlyingStopped = true;
+                _suppressedStopsPending++;
                 try
                 {
-                    if (session.State == AsioDeviceState.Running)
-                        session.Stop();
+                    session.Stop();
                 }
                 catch
                 {
-                    // 显式停机阶段的底层异常不阻断清理
-                }
-                finally
-                {
-                    _suppressUnderlyingStopped = false;
+                    // 显式停机阶段的底层异常不阻断清理（AsioDevice.StopInternal 仍会投递 Stopped）
                 }
             }
 
@@ -161,6 +157,7 @@ internal sealed class AsioManagedWavePlayer : IWavePlayer
             {
                 var session = _session;
                 _session = null;
+                _suppressedStopsPending = 0;
                 if (session is not null)
                 {
                     session.Stopped -= OnSessionStopped;
@@ -222,6 +219,7 @@ internal sealed class AsioManagedWavePlayer : IWavePlayer
             _streamProvider = streamProvider;
             _outputWaveFormat = adapted.WaveFormat;
             _isGatedPause = false;
+            _suppressedStopsPending = 0;
             _playbackState = PlaybackState.Stopped;
             session = null;
         }
@@ -285,19 +283,17 @@ internal sealed class AsioManagedWavePlayer : IWavePlayer
             _silenceGate.IsPaused = false;
         _playbackState = PlaybackState.Stopped;
 
-        _suppressUnderlyingStopped = true;
-        try
+        if (session.State == AsioDeviceState.Running)
         {
-            if (session.State == AsioDeviceState.Running)
+            _suppressedStopsPending++;
+            try
+            {
                 session.Stop();
-        }
-        catch (Exception stopEx)
-        {
-            fault ??= stopEx;
-        }
-        finally
-        {
-            _suppressUnderlyingStopped = false;
+            }
+            catch (Exception stopEx)
+            {
+                fault ??= stopEx;
+            }
         }
 
         var translated = fault is null ? null : TranslateAsioException(_driverName, fault, _outputWaveFormat.SampleRate);
@@ -306,7 +302,16 @@ internal sealed class AsioManagedWavePlayer : IWavePlayer
 
     private void OnSessionStopped(object? sender, StoppedEventArgs e)
     {
-        if (Volatile.Read(ref _disposed) != 0 || _isResetting || _suppressUnderlyingStopped)
+        if (Volatile.Read(ref _disposed) != 0)
+            return;
+
+        if (_suppressedStopsPending > 0)
+        {
+            _suppressedStopsPending--;
+            return;
+        }
+
+        if (_isResetting)
             return;
 
         _isGatedPause = false;
@@ -330,7 +335,10 @@ internal sealed class AsioManagedWavePlayer : IWavePlayer
         try
         {
             if (wasRunning)
+            {
+                _suppressedStopsPending++;
                 session.Stop();
+            }
 
             session.Reinitialize();
 
@@ -362,11 +370,7 @@ internal sealed class AsioManagedWavePlayer : IWavePlayer
         if (ex is AudioOutputUnavailableException existing)
             return existing;
 
-        var asioError = AsioStaThreadHost.TryGetAsioError(ex);
-        if (asioError is AsioError.ASE_NotPresent or AsioError.ASE_NoClock or AsioError.ASE_NoMemory ||
-            ex.Message.Contains("ASE_NotPresent", StringComparison.OrdinalIgnoreCase) ||
-            ex.Message.Contains("not present", StringComparison.OrdinalIgnoreCase) ||
-            ex.Message.Contains("not connected", StringComparison.OrdinalIgnoreCase))
+        if (AsioStaThreadHost.IsHardwareDisconnectedError(ex))
         {
             return new AudioOutputUnavailableException(
                 driverName,

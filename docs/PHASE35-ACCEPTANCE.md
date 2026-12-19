@@ -5,7 +5,7 @@
 - 本阶段代码提交区间：`2135e86..a70c3c6`（5 条：`a3661be` 依赖归口与三态模型/`PreferredAsioDriver`、`07aab16` 惰性 `HWND_MESSAGE` STA 宿主 `AsioStaThreadHost`、`343260c` `AsioManagedWavePlayer` 状态机与静音门控/STA 停机/热重置、`22ff109` `IAudioDeviceManager` 扩展与 `RoutingAudioOutputFactory` DI 接线、`a70c3c6` `PlayerViewModel` 三态编排与 WPF `PlayerBar` / `SettingsDialog` 控制面板联动；本文档提交与终审同步另计）
 - 本轮验收测量点：**`a70c3c6`（干净已提交工作树，无未提交产品/测试代码）**
 - 设计：[2026-12-19-d-player-phase35-asio-output-design.md](./superpowers/specs/2026-12-19-d-player-phase35-asio-output-design.md)
-- 范围：`D-player.Core`（`NAudio.Core / Wasapi / Asio 3.4.0` + `z440.atl.core 8.1.0` 归口、`AudioOutputMode.Asio` 三态枚举、`AppSettings.PreferredAsioDriver` 正交偏好、`AsioStaThreadHost` 纯 Win32 `HWND_MESSAGE` 惰性 STA 消息泵宿主、`AsioManagedWavePlayer` 双声道直通/单声道镜像/软件静音门控暂停/STA 串行停机/`DriverResetRequest` 热恢复、`RoutingAudioOutputFactory` 三态分发且 `WasapiAudioOutputFactory` 零改动、`PlayerViewModel.Output.cs` 三态编排）+ WPF 主壳（`PlayerBar` 三态输出菜单、`SettingsDialog` 双轨草稿联动与「打开 ASIO 控制面板」按钮及模态锁）+ **+40 条默认单元测试 + +1 条真实音频集成测试**；`D-player.WinUI` 壳严格 **0 文件改动**并过门禁 3 零警告编译。
+- 范围：`D-player.Core`（`NAudio.Core / Wasapi / Asio 3.4.0` + `z440.atl.core 8.1.0` 归口、`AudioOutputMode.Asio` 三态枚举、`AppSettings.PreferredAsioDriver` 正交偏好、`AsioStaThreadHost` 纯 Win32 `HWND_MESSAGE` 惰性 STA 消息泵宿主、`AsioManagedWavePlayer` 双声道直通/单声道镜像/软件静音门控暂停/STA 串行停机/`DriverResetRequest` 热恢复、`RoutingAudioOutputFactory` 三态分发且 `WasapiAudioOutputFactory` 零改动、`PlayerViewModel.Output.cs` 三态编排）+ WPF 主壳（`PlayerBar` 三态输出菜单、`SettingsDialog` 双轨草稿联动与「打开 ASIO 控制面板」按钮及模态锁）+ **+43 条默认单元测试 + +1 条真实音频集成测试**（含独立终审 3 项修复与 +3 条回归测试）；`D-player.WinUI` 壳严格 **0 文件改动**并过门禁 3 零警告编译。
 - **本文档覆盖全量门禁、独立静态核对、Release 单文件发布自检与本机实机 GUI 走查（§5）。GUI 于 2026-12-19 在 `bin\Debug\net11.0-windows\D-player.exe` 上通过 UIAutomation 实测三态输出菜单、多驱动不盲选、设置弹窗双轨草稿与按钮显隐、断电旧驱动 `Topping USB Audio Device` 防误外放以及主力 `Gustard USB Audio Device` 在线 `48,000 Hz · ASIO` 输出，三份用户数据已按字节还原并完成 SHA-256 核对。**
 
 ---
@@ -18,35 +18,35 @@
 all requested steps passed.
 ```
 
-| 关 | 命令 | 实测（2026-12-19，`a70c3c6`） |
+| 关 | 命令 | 实测（2026-12-19，终审修复后） |
 |---|---|---|
-| 门禁 1 | `dotnet build D-player.slnf -c Debug --nologo -v q` | **0 个警告 / 0 个错误**（4.13 s） |
-| 门禁 2 | `dotnet test D-player.slnf -c Debug -v q --filter Category!=AudioDevice` | **512 通过 / 0 失败 / 0 跳过**（2.02 s） |
-| 音频 | `dotnet test D-player.slnf -c Debug -v q --filter Category=AudioDevice` | **9 通过 / 0 失败 / 0 跳过**（12.68 s） |
-| 门禁 3 | `dotnet build D-player.WinUI/D-player.WinUI.csproj -c Debug --nologo -v q` | **0 个警告 / 0 个错误**（12.37 s） |
+| 门禁 1 | `dotnet build D-player.slnf -c Debug --nologo -v q` | **0 个警告 / 0 个错误**（6.37 s） |
+| 门禁 2 | `dotnet test D-player.slnf -c Debug -v q --filter Category!=AudioDevice` | **515 通过 / 0 失败 / 0 跳过**（2.09 s，含终审 +3 条回归测试） |
+| 音频 | `dotnet test D-player.slnf -c Debug -v q --filter Category=AudioDevice` | **9 通过 / 0 失败 / 0 跳过**（12.95 s） |
+| 门禁 3 | `dotnet build D-player.WinUI/D-player.WinUI.csproj -c Debug --nologo -v q` | **0 个警告 / 0 个错误**（13.69 s） |
 
-- 全量测试口径：**521 = 512 默认 + 9 真实音频**。Phase 34 收官基线为 `480 = 472 默认 + 8 真实音频`，本阶段默认测试 **+40**（含 `[Theory]` 10 行 + 2 行展开）、真实音频集成测试 **+1**（逐条见 §2）。
+- 全量测试口径：**524 = 515 默认 + 9 真实音频**。Phase 34 收官基线为 `480 = 472 默认 + 8 真实音频`，本阶段默认测试 **+43**（含 `[Theory]` 10 行 + 2 行展开与终审 +3 条回归）、真实音频集成测试 **+1**（逐条见 §2）。
 - 测试命令未加 `--nologo`（MTP 不识别 `--nologo`，会导致退出码 8）。
 - 门禁 1/3 的 0 警告是在全仓零 `#pragma warning disable` / `NoWarn` 前提下取得的（§3 核对）。
 
 ---
 
-## 2. 新增与扩充测试清单（+40 默认用例 + +1 真实音频 = +41）
+## 2. 新增与扩充测试清单（+43 默认用例 + +1 真实音频 = +44）
 
 | 文件 | 新增 | 用例 / 变更 |
 |---|---|---|
 | `Tests/Models/AudioOutputModeTests.cs`（新建） | +11 默认 | `ParseOrDefault_RecognizesAllThreeModesCaseInsensitively_AndFallsBackToShared`（10 组 `[InlineData]`）、`Normalize_AndToSettingValue_RoundTripsAllValidModes_AndClampsInvalidEnum` |
 | `Tests/Services/JsonContractParityTests.cs`（扩充） | — | `AppSettings_SourceGenMatchesReflection` 补入 `OutputMode = "Asio"` 与 `PreferredAsioDriver = "Gustard USB Audio Device"` |
 | `Tests/Services/JsonSettingsPersistenceTests.cs`（扩充） | +1 默认 | `LoadAndUpdate_PreferredAsioDriver_DefaultsNullOnLegacyJson_AndRoundTripsOrthogonallyWithWasapiDevice` |
-| `Tests/Services/AsioStaThreadHostTests.cs`（新建） | +6 默认 | `Constructor_AndGetDriverNames_DoNotStartStaThread`、`Invoke_LazilyStartsBackgroundStaThread_WithCustomSynchronizationContext_AndAllowsReentrantCalls`、`OpenControlPanelAsync_WhenMatchingPlaybackSessionActive_ReusesActiveSessionWithoutSecondOpen`、`OpenControlPanelAsync_WhenIdle_RetainsSessionForModelessPanel_AndDisposesBeforeNextPlaybackOrDifferentDriverOrHostDispose`、`ModalControlPanelLoop_PumpsNestedMessagesAndDefersSessionDisposeUntilControlPanelUnwinds`、`OpenControlPanelAsync_WhenBackendThrows_TranslatesToChineseAudioOutputUnavailableException` |
-| `Tests/Services/AsioManagedWavePlayerTests.cs`（新建） | +8 默认 | `InitAndPlay_StereoSource_RoutesChannelsZeroAndOne_OnStaThread`、`Init_MonoSourceOnStereoDriver_MirrorsToBothChannels_AndSingleChannelDriverAcceptsMonoRejectsStereo`、`Init_MultiChannelSourceAboveTwoChannels_ThrowsChineseAudioOutputUnavailableExceptionAndDisposesSession`、`Init_WhenOutputChannelCountIsZeroOrDriverNotPresent_ThrowsHardwareDisconnectedExceptionBeforeSampleRateCheck`、`Init_UnsupportedSampleRateOrUnsupportedNativeSampleType_TranslatesToDistinctChineseExceptions`、`PauseAndResume_UsesSoftwareSilenceGateWithoutStoppingAsioSession`、`StreamEofAndReadFault_WithAutoStopDisabled_ZeroFillsCallbackAndStopsStrictlyOnStaThread`、`DriverResetRequest_PerformsStopReinitializeStartWithoutSpuriousPlaybackStopped_AndSurfacesFaultIfResetFails` |
+| `Tests/Services/AsioStaThreadHostTests.cs`（新建） | +7 默认 | 原 6 测（含 `No device is connected to the PC.` 面板报错翻译回归）+ 终审回归 `Dispose_DuringModalControlPanelLoop_DefersIdleSessionDisposeUntilPanelUnwinds_AndRejectsNewInvokes` |
+| `Tests/Services/AsioManagedWavePlayerTests.cs`（新建） | +10 默认 | 原 8 测（`FakeAsioSession.Stop()` 升级为经 `SynchronizationContext.Post` 异步派发对齐 `NAudio.Asio 3.4.0` 真实 IL）+ 终审回归 `AsyncPostedStopped_DuringDriverResetAndExplicitStop_DoesNotBreakPausedGateOrEmitDuplicatePlaybackStopped`、`Init_WhenDriverThrowsNoDeviceConnectedMessageWithoutAsioErrorData_TranslatesToHardwareDisconnectedMessage` |
 | `Tests/Services/WasapiAudioDeviceManagerTests.cs`（扩充） | +3 默认 | 更新旧三态回落用例，新增 `EnumerateAsioDrivers_TrimsDeduplicatesAndSortsCaseInsensitively_AndReturnsEmptyOnException`、`SelectAsioDriver_IsOrthogonalToWasapiSelection_NormalizesWhitespace_AndRaisesChangedOnlyOnDiff`、`OpenAsioControlPanelAsync_DelegatesToHost` |
 | `Tests/Services/RoutingAudioOutputFactoryTests.cs`（新建） | +5 默认 | `CreateOutput_InWasapiModes_DelegatesToWasapiFactoryWithoutStartingAsioHost`（2 组 `[InlineData]`）、`CreateOutput_InAsioMode_WhenNoDriverSelected_ThrowsDistinctMessagesForZeroVsInstalledDrivers`、`CreateOutput_InAsioMode_WhenSelectedDriverNotInstalled_ThrowsUninstalledChineseException`、`CreateOutput_InAsioMode_WhenDriverInstalled_ReturnsAsioManagedWavePlayerWithCanonicalDriverName` |
 | `Tests/Extensions/AddDPlayerCoreTests.cs`（扩充） | — | 断言 `IAudioOutputFactory` 解析为 `RoutingAudioOutputFactory`、`AsioStaThreadHost` 单例惰性未启动且同步/异步释放均安全 |
 | `Tests/ViewModels/PlayerViewModelAsioTests.cs`（新建） | +6 默认 | `Initialize_RestoresAsioModeAndPreferredDriver_AndFormatsToolTipAndSampleRateBadge`、`SelectOutputModeAsync_FirstSwitchToAsio_AutoSelectsOnlyWhenSingleDriverInstalled_AndNeverBlindPicksAmongMultipleDrivers`、`SelectAsioDriverAsync_UpdatesPreferenceOrthogonallyFromWasapi_AndSharesGenerationGuardWithModeSwitch`、`SwitchingBetweenWasapiAndAsio_PreservesBothDeviceAndDriverPreferencesIndependently`、`ApplyDialogOutputDeviceAsync_PreservesStartupHeadlessStandby_AndSkipsSwitchWhenOnlyInactiveModeDraftChanged`、`OpenAsioControlPanelAsync_DelegatesToDeviceManager_AndPropagatesTranslatedException` |
 | `Tests/Services/NAudioPlaybackServiceConcurrencyTests.cs`（扩充，`Category=AudioDevice`） | +1 音频 | `AsioOutput_RealDriverEnumerationAndFailClosedContract` |
 
-- 合计默认测试 `11 + 1 + 6 + 8 + 3 + 5 + 6 = +40`（`512 − 472 = 40`），真实音频测试 **+1**（`9 − 8 = 1`）。
+- 合计默认测试 `11 + 1 + 7 + 10 + 3 + 5 + 6 = +43`（`515 − 472 = 43`），真实音频测试 **+1**（`9 − 8 = 1`）。
 
 ---
 
@@ -67,8 +67,8 @@ all requested steps passed.
 |---|---|
 | `D-player.Core/Models/AudioOutputMode.cs` | 57 |
 | `D-player.Core/Configuration/AppSettings.cs` | 83 |
-| `D-player.Core/Services/AsioStaThreadHost.cs`（新建） | 418 |
-| `D-player.Core/Services/AsioManagedWavePlayer.cs`（新建） | 447 |
+| `D-player.Core/Services/AsioStaThreadHost.cs`（新建） | 520 |
+| `D-player.Core/Services/AsioManagedWavePlayer.cs`（新建） | 451 |
 | `D-player.Core/Services/IAudioDeviceManager.cs` | 42 |
 | `D-player.Core/Services/WasapiAudioDeviceManager.cs` | 258 |
 | `D-player.Core/Services/RoutingAudioOutputFactory.cs`（新建） | 82 |

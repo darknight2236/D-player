@@ -85,7 +85,12 @@ public sealed class AsioManagedWavePlayerTests
             StopCount++;
             State = AsioDeviceState.Stopped;
             CallLog.Add("Stop");
-            Stopped?.Invoke(this, new StoppedEventArgs());
+            // 匹配 NAudio.Asio 3.4.0 AsioDevice.RaiseStopped 真实行为：经捕获的 SynchronizationContext.Post 异步派发
+            var ctx = SynchronizationContext.Current;
+            if (ctx is not null)
+                ctx.Post(_ => Stopped?.Invoke(this, new StoppedEventArgs()), null);
+            else
+                Stopped?.Invoke(this, new StoppedEventArgs());
         }
 
         public void Reinitialize()
@@ -444,5 +449,56 @@ public sealed class AsioManagedWavePlayerTests
         var faultEvent = Assert.Single(stoppedEvents);
         Assert.IsType<AudioOutputUnavailableException>(faultEvent.Exception);
         Assert.Equal(PlaybackState.Stopped, player.PlaybackState);
+    }
+
+    [Fact]
+    public void AsyncPostedStopped_DuringDriverResetAndExplicitStop_DoesNotBreakPausedGateOrEmitDuplicatePlaybackStopped()
+    {
+        var backend = new FakeAsioBackend();
+        using var host = new AsioStaThreadHost(backend);
+        using var player = new AsioManagedWavePlayer("Gustard USB Audio Device", host);
+
+        var stoppedEvents = new List<StoppedEventArgs>();
+        player.PlaybackStopped += (_, e) => stoppedEvents.Add(e);
+
+        var source = new ScriptedFloatWaveProvider(48000, channels: 2, sampleValue: 0.6f);
+        player.Init(source);
+        player.Play();
+        player.Pause();
+
+        var session = Assert.Single(backend.Sessions);
+        host.Invoke(() => session.RaiseDriverResetRequest());
+        // 排空 STA 消息泵：模拟 AsioDevice.StopInternal 经 SynchronizationContext.Post 投递的过期 Stopped 到达
+        host.Invoke(() => { });
+
+        Assert.Empty(stoppedEvents);
+        Assert.Equal(PlaybackState.Paused, player.PlaybackState);
+        var buf = new byte[32];
+        Array.Fill(buf, (byte)0x55);
+        Assert.Equal(32, session.CapturedSource!.Read(buf.AsSpan()));
+        Assert.All(buf, b => Assert.Equal(0, b));
+
+        // 显式 Stop 后再排空 STA 消息泵：PlaybackStopped 只应触发 1 次（绝不双发）
+        player.Stop();
+        host.Invoke(() => { });
+        Assert.Single(stoppedEvents);
+    }
+
+    [Fact]
+    public void Init_WhenDriverThrowsNoDeviceConnectedMessageWithoutAsioErrorData_TranslatesToHardwareDisconnectedMessage()
+    {
+        var backend = new FakeAsioBackend
+        {
+            SessionFactory = _ => throw new InvalidOperationException("No device is connected to the PC.")
+        };
+        using var host = new AsioStaThreadHost(backend);
+        using var player = new AsioManagedWavePlayer("Topping USB Audio Device", host);
+
+        var ex = Assert.Throws<AudioOutputUnavailableException>(
+            () => player.Init(new ScriptedFloatWaveProvider(48000, channels: 2)));
+
+        Assert.Contains("Topping USB Audio Device", ex.Message);
+        Assert.Contains("未连接或未开启电源", ex.Message);
+        Assert.DoesNotContain("No device is connected", ex.Message);
     }
 }

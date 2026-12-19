@@ -30,6 +30,12 @@ public sealed class AsioStaThreadHostTests
     [DllImport("user32.dll")]
     private static extern IntPtr DispatchMessageW(ref NativeMsg lpMsg);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool PostThreadMessageW(uint idThread, uint msg, UIntPtr wParam, IntPtr lParam);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
     private sealed class FakeAsioBackend : IAsioBackend
     {
         public IReadOnlyList<string> Drivers { get; set; } = new[] { "Gustard USB Audio Device", "Realtek ASIO" };
@@ -333,5 +339,82 @@ public sealed class AsioStaThreadHostTests
             var created = Assert.Single(panelFailBackend.CreatedSessions);
             Assert.Equal(1, created.DisposeCount);
         }
+
+        // 3) 实机 Thesycon 驱动无 ASIOError 键的 "No device is connected to the PC." 须翻译为明确硬件未连接提示
+        var thesyconBackend = new FakeAsioBackend
+        {
+            SessionFactory = _ => throw new InvalidOperationException("No device is connected to the PC.")
+        };
+        using (var host = new AsioStaThreadHost(thesyconBackend))
+        {
+            var ex = await Assert.ThrowsAsync<AudioOutputUnavailableException>(
+                () => host.OpenControlPanelAsync("Topping USB Audio Device").WaitAsync(ct));
+            Assert.Contains("Topping USB Audio Device", ex.Message);
+            Assert.Contains("未连接或未开启电源", ex.Message);
+            Assert.DoesNotContain("No device is connected", ex.Message);
+        }
+    }
+
+    [Fact]
+    public async Task Dispose_DuringModalControlPanelLoop_DefersIdleSessionDisposeUntilPanelUnwinds_AndRejectsNewInvokes()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var enteredModal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var exitModal = false;
+        uint nativeStaTid = 0;
+
+        var backend = new FakeAsioBackend
+        {
+            SessionFactory = name => new FakeAsioSession(name)
+            {
+                OnShowControlPanel = _ =>
+                {
+                    nativeStaTid = GetCurrentThreadId();
+                    enteredModal.TrySetResult();
+                    while (!Volatile.Read(ref exitModal))
+                    {
+                        int ret = GetMessageW(out var msg, IntPtr.Zero, 0, 0);
+                        if (ret <= 0)
+                            break;
+                        TranslateMessage(ref msg);
+                        DispatchMessageW(ref msg);
+                    }
+                }
+            }
+        };
+
+        var host = new AsioStaThreadHost(backend);
+        var panelTask = host.OpenControlPanelAsync("Gustard USB Audio Device");
+        await enteredModal.Task.WaitAsync(ct);
+
+        var idleSession = Assert.Single(backend.CreatedSessions);
+
+        // 模态面板仍在栈上时外部并发调用 Dispose()：
+        // 1) 在面板退出前不得提前 Dispose 栈上的空闲会话；
+        // 2) 后续 InvokeAsync 立即抛 ObjectDisposedException，绝不挂死。
+        var disposeTask = Task.Run(() => host.Dispose(), ct);
+        Assert.True(SpinWait.SpinUntil(() => host.IsDisposed, TimeSpan.FromSeconds(2)));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => host.InvokeAsync(() => { }).WaitAsync(ct));
+
+        // 唤醒内层模态循环处理 Dispose 投递的收尾消息
+        PostThreadMessageW(nativeStaTid, 0x0000, UIntPtr.Zero, IntPtr.Zero);
+        // 给内层泵一次迭代机会后再检验未提前释放
+        var probeDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await Task.Run(() =>
+        {
+            // 用 150ms 窗口确认若存在提前 Dispose 缺陷会在此暴露；正常实现须延后到面板退出
+            Thread.Sleep(150);
+            probeDone.TrySetResult();
+        }, ct);
+        await probeDone.Task.WaitAsync(ct);
+        Assert.Equal(0, idleSession.DisposeCount);
+
+        // 退出模态循环后，空闲会话确定性释放且 Dispose 完成
+        Volatile.Write(ref exitModal, true);
+        PostThreadMessageW(nativeStaTid, 0x0000, UIntPtr.Zero, IntPtr.Zero);
+
+        await panelTask.WaitAsync(ct);
+        await disposeTask.WaitAsync(ct);
+        Assert.Equal(1, idleSession.DisposeCount);
     }
 }

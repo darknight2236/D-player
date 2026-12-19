@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using NAudio.Wave;
 using NAudio.Wave.Asio;
@@ -64,9 +63,12 @@ internal sealed class AsioStaThreadHost : IDisposable
     private static readonly IntPtr HwndMessage = new(-3);
     private static long s_classSequence;
 
+    private readonly record struct WorkItem(Action Execute, Action? Cancel);
+
     private readonly IAsioBackend _backend;
     private readonly Lock _startLock = new();
-    private readonly ConcurrentQueue<Action> _queue = new();
+    private readonly Lock _queueLock = new();
+    private readonly Queue<WorkItem> _queue = new();
     private readonly List<IAsioSession> _deferredDisposals = new();
 
     private Thread? _thread;
@@ -74,6 +76,7 @@ internal sealed class AsioStaThreadHost : IDisposable
     private IntPtr _hwnd;
     private WndProcDelegate? _wndProc;
     private volatile bool _isThreadStarted;
+    private bool _pumpExited;
     private int _disposed;
 
     // 以下字段仅在 STA 线程上读写
@@ -81,6 +84,7 @@ internal sealed class AsioStaThreadHost : IDisposable
     private IAsioSession? _idlePanelSession;
     private IAsioSession? _panelSessionOnStack;
     private int _controlPanelDepth;
+    private bool _shutdownRequested;
 
     public AsioStaThreadHost() : this(new NAudioAsioBackend()) { }
 
@@ -88,6 +92,8 @@ internal sealed class AsioStaThreadHost : IDisposable
         _backend = backend ?? throw new ArgumentNullException(nameof(backend));
 
     internal bool IsThreadStarted => _isThreadStarted;
+
+    internal bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
     public IReadOnlyList<string> GetDriverNames() => _backend.GetDriverNames();
 
@@ -108,11 +114,13 @@ internal sealed class AsioStaThreadHost : IDisposable
         if (Environment.CurrentManagedThreadId == _staThreadId) return func();
 
         var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        EnqueueAndWake(() =>
-        {
-            try { tcs.TrySetResult(func()); }
-            catch (Exception ex) { tcs.TrySetException(ex); }
-        });
+        EnqueueAndWake(
+            () =>
+            {
+                try { tcs.TrySetResult(func()); }
+                catch (Exception ex) { tcs.TrySetException(ex); }
+            },
+            () => tcs.TrySetException(new ObjectDisposedException(nameof(AsioStaThreadHost))));
         return tcs.Task.GetAwaiter().GetResult();
     }
 
@@ -124,11 +132,13 @@ internal sealed class AsioStaThreadHost : IDisposable
         if (Environment.CurrentManagedThreadId == _staThreadId) { action(); return Task.CompletedTask; }
 
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        EnqueueAndWake(() =>
-        {
-            try { action(); tcs.TrySetResult(); }
-            catch (Exception ex) { tcs.TrySetException(ex); }
-        });
+        EnqueueAndWake(
+            () =>
+            {
+                try { action(); tcs.TrySetResult(); }
+                catch (Exception ex) { tcs.TrySetException(ex); }
+            },
+            () => tcs.TrySetException(new ObjectDisposedException(nameof(AsioStaThreadHost))));
         return tcs.Task;
     }
 
@@ -137,7 +147,7 @@ internal sealed class AsioStaThreadHost : IDisposable
         ArgumentNullException.ThrowIfNull(action);
         if (Volatile.Read(ref _disposed) != 0) return;
         EnsureStarted();
-        EnqueueAndWake(action);
+        EnqueueAndWake(action, cancel: null);
     }
 
     internal IAsioSession OpenPlaybackSessionOnSta(string driverName)
@@ -175,15 +185,32 @@ internal sealed class AsioStaThreadHost : IDisposable
         lock (_startLock) { thread = _thread; }
         if (thread is null) return;
 
-        EnqueueAndWake(() =>
+        EnqueueShutdown(() =>
         {
-            if (_idlePanelSession is { } idle) { _idlePanelSession = null; SafeDispose(idle); }
-            if (_hwnd != IntPtr.Zero) { DestroyWindow(_hwnd); _hwnd = IntPtr.Zero; }
-            PostQuitMessage(0);
+            _shutdownRequested = true;
+            if (_idlePanelSession is { } idle)
+            {
+                _idlePanelSession = null;
+                DisposeOrDeferOnSta(idle);
+            }
+
+            if (_controlPanelDepth == 0)
+                FinishShutdownOnSta();
         });
 
         if (Environment.CurrentManagedThreadId != _staThreadId)
             thread.Join(TimeSpan.FromSeconds(2));
+    }
+
+    private void FinishShutdownOnSta()
+    {
+        if (_hwnd != IntPtr.Zero)
+        {
+            DestroyWindow(_hwnd);
+            _hwnd = IntPtr.Zero;
+        }
+
+        PostQuitMessage(0);
     }
 
     private void OpenControlPanelOnSta(string driverName)
@@ -238,11 +265,17 @@ internal sealed class AsioStaThreadHost : IDisposable
         {
             _controlPanelDepth--;
             _panelSessionOnStack = prevOnStack;
-            if (_controlPanelDepth == 0 && _deferredDisposals.Count > 0)
+            if (_controlPanelDepth == 0)
             {
-                var snapshot = _deferredDisposals.ToArray();
-                _deferredDisposals.Clear();
-                foreach (var session in snapshot) SafeDispose(session);
+                if (_deferredDisposals.Count > 0)
+                {
+                    var snapshot = _deferredDisposals.ToArray();
+                    _deferredDisposals.Clear();
+                    foreach (var session in snapshot) SafeDispose(session);
+                }
+
+                if (_shutdownRequested)
+                    FinishShutdownOnSta();
             }
         }
     }
@@ -319,6 +352,20 @@ internal sealed class AsioStaThreadHost : IDisposable
         }
         finally
         {
+            WorkItem[] leftover;
+            lock (_queueLock)
+            {
+                _pumpExited = true;
+                leftover = _queue.ToArray();
+                _queue.Clear();
+            }
+
+            foreach (var item in leftover)
+            {
+                try { item.Cancel?.Invoke(); }
+                catch { }
+            }
+
             if (_hwnd != IntPtr.Zero) { DestroyWindow(_hwnd); _hwnd = IntPtr.Zero; }
             if (atom != 0) UnregisterClassW(className, hInstance);
         }
@@ -328,9 +375,9 @@ internal sealed class AsioStaThreadHost : IDisposable
     {
         if (msg == WmInvoke)
         {
-            while (_queue.TryDequeue(out var work))
+            while (TryDequeue(out var work))
             {
-                try { work(); }
+                try { work.Execute(); }
                 catch { /* 单项回调未捕获异常不击穿 STA 消息泵 */ }
             }
 
@@ -340,22 +387,77 @@ internal sealed class AsioStaThreadHost : IDisposable
         return DefWindowProcW(hWnd, msg, wParam, lParam);
     }
 
-    private void EnqueueAndWake(Action action)
+    private bool TryDequeue(out WorkItem item)
     {
-        _queue.Enqueue(action);
-        var hwnd = _hwnd;
+        lock (_queueLock)
+        {
+            if (_queue.Count > 0)
+            {
+                item = _queue.Dequeue();
+                return true;
+            }
+        }
+
+        item = default;
+        return false;
+    }
+
+    private void EnqueueAndWake(Action action, Action? cancel)
+    {
+        IntPtr hwnd;
+        lock (_queueLock)
+        {
+            if (_pumpExited || Volatile.Read(ref _disposed) != 0)
+            {
+                hwnd = IntPtr.Zero;
+                goto Rejected;
+            }
+
+            _queue.Enqueue(new WorkItem(action, cancel));
+            hwnd = _hwnd;
+        }
+
+        if (hwnd != IntPtr.Zero) PostMessageW(hwnd, WmInvoke, UIntPtr.Zero, IntPtr.Zero);
+        return;
+
+    Rejected:
+        cancel?.Invoke();
+    }
+
+    private void EnqueueShutdown(Action shutdownAction)
+    {
+        IntPtr hwnd;
+        lock (_queueLock)
+        {
+            if (_pumpExited) return;
+            _queue.Enqueue(new WorkItem(shutdownAction, null));
+            hwnd = _hwnd;
+        }
+
         if (hwnd != IntPtr.Zero) PostMessageW(hwnd, WmInvoke, UIntPtr.Zero, IntPtr.Zero);
     }
 
     internal static AsioError? TryGetAsioError(Exception ex) =>
         ex.Data["ASIOError"] is AsioError code ? code : null;
 
-    private static string FormatPanelError(Exception ex) => TryGetAsioError(ex) switch
+    internal static bool IsHardwareDisconnectedError(Exception ex)
     {
-        AsioError.ASE_NotPresent or AsioError.ASE_NoClock =>
-            "对应硬件未连接或未开启电源，请检查 USB 连接与解码器电源。",
-        _ => string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message
-    };
+        if (TryGetAsioError(ex) is AsioError.ASE_NotPresent or AsioError.ASE_NoClock or AsioError.ASE_NoMemory)
+            return true;
+
+        var msg = ex.Message;
+        return msg.Contains("ASE_NotPresent", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("not present", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("not connected", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("no device is connected", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("no device connected", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("disconnected", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string FormatPanelError(Exception ex) =>
+        IsHardwareDisconnectedError(ex)
+            ? "对应硬件未连接或未开启电源，请检查 USB 连接与解码器电源。"
+            : string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
 
     private static void SafeStop(IAsioSession session) { try { session.Stop(); } catch { } }
     private static void SafeDispose(IAsioSession session) { try { session.Dispose(); } catch { } }

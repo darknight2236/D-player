@@ -67,8 +67,12 @@ public sealed class AddDPlayerCoreTests
             Assert.Same(deviceManager, provider.GetRequiredService<IAudioDeviceManager>());
 
             var outputFactory = provider.GetRequiredService<IAudioOutputFactory>();
-            Assert.IsType<WasapiAudioOutputFactory>(outputFactory);
+            Assert.IsType<RoutingAudioOutputFactory>(outputFactory);
             Assert.NotSame(outputFactory, provider.GetRequiredService<IAudioOutputFactory>());
+
+            var asioHost = provider.GetRequiredService<AsioStaThreadHost>();
+            Assert.Same(asioHost, provider.GetRequiredService<AsioStaThreadHost>());
+            Assert.False(asioHost.IsThreadStarted);
 
             var rootScanner = provider.GetRequiredService<ILibraryRootScanner>();
             Assert.IsType<LibraryRootScanner>(rootScanner);

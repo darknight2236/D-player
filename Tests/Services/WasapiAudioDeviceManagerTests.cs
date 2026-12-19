@@ -167,4 +167,105 @@ public sealed class WasapiAudioDeviceManagerTests
         Assert.Equal(AudioOutputMode.WasapiShared, mgr.OutputMode);
         Assert.Equal(2, events);
     }
+
+    private sealed class FakeAsioBackend : IAsioBackend
+    {
+        public IReadOnlyList<string> Drivers { get; set; } = Array.Empty<string>();
+        public Exception? ThrowOnEnumerate { get; set; }
+        public string? LastPanelDriver { get; private set; }
+        public int PanelCalls { get; private set; }
+
+        public IReadOnlyList<string> GetDriverNames()
+        {
+            if (ThrowOnEnumerate is not null) throw ThrowOnEnumerate;
+            return Drivers;
+        }
+
+        public IAsioSession OpenSession(string driverName) => new StubSession(driverName, () =>
+        {
+            LastPanelDriver = driverName;
+            PanelCalls++;
+        });
+
+        private sealed class StubSession(string driverName, Action onPanel) : IAsioSession
+        {
+            public string DriverName { get; } = driverName;
+            public int OutputChannelCount => 2;
+            public NAudio.Wave.AsioDeviceState State => NAudio.Wave.AsioDeviceState.Unconfigured;
+            public event EventHandler<NAudio.Wave.StoppedEventArgs>? Stopped { add { } remove { } }
+            public event EventHandler? DriverResetRequest { add { } remove { } }
+            public bool IsSampleRateSupported(int sampleRate) => true;
+            public void ShowControlPanel() => onPanel();
+            public void InitPlayback(NAudio.Wave.IWaveProvider source, int[] outputChannels, bool autoStopOnEndOfStream) { }
+            public void Start() { }
+            public void Stop() { }
+            public void Reinitialize() { }
+            public void Dispose() { }
+        }
+    }
+
+    [Fact]
+    public void EnumerateAsioDrivers_TrimsDeduplicatesAndSortsCaseInsensitively_AndReturnsEmptyOnException()
+    {
+        var backend = new FakeAsioBackend
+        {
+            Drivers = new[] { "  Realtek ASIO ", "", "   ", "gustard usb audio device", "Gustard USB Audio Device", "DSDTranscoder" }
+        };
+        using var host = new AsioStaThreadHost(backend);
+        var mgr = new WasapiAudioDeviceManager(new FakeProbe(), host);
+
+        var drivers = mgr.EnumerateAsioDrivers();
+        Assert.Equal(new[] { "DSDTranscoder", "gustard usb audio device", "Realtek ASIO" }, drivers);
+        Assert.False(host.IsThreadStarted);
+
+        backend.ThrowOnEnumerate = new InvalidOperationException("registry unavailable");
+        Assert.Empty(mgr.EnumerateAsioDrivers());
+    }
+
+    [Fact]
+    public void SelectAsioDriver_IsOrthogonalToWasapiSelection_NormalizesWhitespace_AndRaisesChangedOnlyOnDiff()
+    {
+        using var host = new AsioStaThreadHost(new FakeAsioBackend());
+        var mgr = new WasapiAudioDeviceManager(new FakeProbe(), host);
+
+        mgr.SelectDevice("wasapi-1", "USB DAC");
+        int events = 0;
+        mgr.SelectedDeviceChanged += () => events++;
+
+        mgr.SelectAsioDriver("   "); // 初始即 null → 不触发
+        Assert.Null(mgr.SelectedAsioDriver);
+        Assert.Equal(0, events);
+
+        mgr.SelectAsioDriver("  Gustard USB Audio Device  ");
+        Assert.Equal("Gustard USB Audio Device", mgr.SelectedAsioDriver);
+        Assert.Equal("wasapi-1", mgr.SelectedDeviceId);
+        Assert.Equal("USB DAC", mgr.SelectedDeviceName);
+        Assert.Equal(1, events);
+
+        mgr.SelectAsioDriver("Gustard USB Audio Device"); // 同值不重复触发
+        Assert.Equal(1, events);
+
+        // 变更 WASAPI 不覆盖 ASIO
+        mgr.SelectDevice(null, null);
+        Assert.Equal("Gustard USB Audio Device", mgr.SelectedAsioDriver);
+        Assert.Equal(2, events);
+
+        mgr.SelectAsioDriver(null);
+        Assert.Null(mgr.SelectedAsioDriver);
+        Assert.Equal(3, events);
+    }
+
+    [Fact]
+    public async Task OpenAsioControlPanelAsync_DelegatesToHost()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var backend = new FakeAsioBackend { Drivers = new[] { "Gustard USB Audio Device" } };
+        using var host = new AsioStaThreadHost(backend);
+        var mgr = new WasapiAudioDeviceManager(new FakeProbe(), host);
+
+        await mgr.OpenAsioControlPanelAsync("Gustard USB Audio Device").WaitAsync(ct);
+
+        Assert.Equal(1, backend.PanelCalls);
+        Assert.Equal("Gustard USB Audio Device", backend.LastPanelDriver);
+    }
 }

@@ -33,12 +33,18 @@ public static class ServiceCollectionExtensions
         // Phase 6: 多歌单持久化 (替换 IQueuePersistence)
         services.AddSingleton<IPlaylistService, JsonPlaylistService>();
 
-        // 音频输出设备管理（Singleton —— 构造期零硬件调用，按需枚举 WASAPI 设备）
-        services.AddSingleton<IAudioDeviceManager, WasapiAudioDeviceManager>();
+        // ASIO 惰性 STA 消息泵宿主（具体单例注册，构造期零线程/硬件开销，退出时随容器 Dispose）
+        services.AddSingleton<AsioStaThreadHost>();
 
-        // 输出工厂（Transient —— 每次调用都新建一个 IWavePlayer，
-        // 由 IPlaybackService 负责释放生命周期）
-        services.AddTransient<IAudioOutputFactory, WasapiAudioOutputFactory>();
+        // 音频输出设备管理（Singleton —— 构造期零硬件调用，按需枚举 WASAPI 设备与 ASIO 驱动）
+        services.AddSingleton<IAudioDeviceManager>(sp =>
+            new WasapiAudioDeviceManager(sp.GetRequiredService<AsioStaThreadHost>()));
+
+        // 三态路由输出工厂（Transient —— WASAPI 原样委托 WasapiAudioOutputFactory，ASIO 走 AsioManagedWavePlayer）
+        services.AddTransient<IAudioOutputFactory>(sp =>
+            new RoutingAudioOutputFactory(
+                sp.GetRequiredService<IAudioDeviceManager>(),
+                sp.GetRequiredService<AsioStaThreadHost>()));
 
         // 元数据读取（Singleton —— 无状态、纯函数式接口）
         services.AddSingleton<ITrackMetadataReader, AtlMetadataReader>();

@@ -288,4 +288,38 @@ public sealed class NAudioPlaybackServiceConcurrencyTests : IDisposable
         await ended.Task;
         Assert.Null(outputError);
     }
+
+    [Fact]
+    [Trait("Category", "AudioDevice")]
+    public async Task AsioOutput_RealDriverEnumerationAndFailClosedContract()
+    {
+        var wav = Path.Combine(_tempDir, "asio-failclosed.wav");
+        TestAudio.WriteWav(wav, seconds: 1, amplitude: 0, sampleRate: 44100, channels: 2);
+
+        using var host = new AsioStaThreadHost();
+        var deviceManager = new WasapiAudioDeviceManager(host);
+        var installed = deviceManager.EnumerateAsioDrivers();
+        Assert.NotNull(installed);
+        Assert.False(host.IsThreadStarted);
+
+        deviceManager.SelectOutputMode(AudioOutputMode.Asio);
+        deviceManager.SelectAsioDriver("__NonExistent_ASIO_Test_Driver__");
+
+        using var service = new NAudioPlaybackService(new RoutingAudioOutputFactory(deviceManager, host));
+        var errorTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        service.OutputDeviceError += msg => errorTcs.TrySetResult(msg);
+
+        await service.LoadAsync(TrackFor(wav));
+        Assert.True(service.IsOutputUnavailable);
+
+        await service.SwitchOutputAsync();
+        var outputError = await errorTcs.Task.WaitAsync(
+            TimeSpan.FromSeconds(5),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(service.IsOutputUnavailable);
+        Assert.Contains("__NonExistent_ASIO_Test_Driver__", outputError);
+        Assert.NotEqual(PlayState.Playing, service.State);
+        Assert.False(host.IsThreadStarted);
+    }
 }

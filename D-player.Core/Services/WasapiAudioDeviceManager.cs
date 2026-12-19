@@ -24,19 +24,27 @@ internal interface IAudioEndpointProbe
 public sealed class WasapiAudioDeviceManager : IAudioDeviceManager
 {
     private readonly IAudioEndpointProbe _probe;
+    private readonly AsioStaThreadHost _asioHost;
     private readonly Lock _gate = new();
     private string? _selectedDeviceId;
     private string? _selectedDeviceName;
+    private string? _selectedAsioDriver;
     private AudioOutputMode _outputMode = AudioOutputMode.WasapiShared;
 
     public WasapiAudioDeviceManager()
-        : this(new MmDeviceEndpointProbe())
+        : this(new MmDeviceEndpointProbe(), null)
     {
     }
 
-    internal WasapiAudioDeviceManager(IAudioEndpointProbe probe)
+    internal WasapiAudioDeviceManager(AsioStaThreadHost asioHost)
+        : this(new MmDeviceEndpointProbe(), asioHost ?? throw new ArgumentNullException(nameof(asioHost)))
+    {
+    }
+
+    internal WasapiAudioDeviceManager(IAudioEndpointProbe probe, AsioStaThreadHost? asioHost = null)
     {
         _probe = probe ?? throw new ArgumentNullException(nameof(probe));
+        _asioHost = asioHost ?? new AsioStaThreadHost();
     }
 
     public string? SelectedDeviceId
@@ -68,6 +76,17 @@ public sealed class WasapiAudioDeviceManager : IAudioDeviceManager
             lock (_gate)
             {
                 return _outputMode;
+            }
+        }
+    }
+
+    public string? SelectedAsioDriver
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _selectedAsioDriver;
             }
         }
     }
@@ -161,6 +180,48 @@ public sealed class WasapiAudioDeviceManager : IAudioDeviceManager
             SelectedDeviceChanged?.Invoke();
         }
     }
+
+    public IReadOnlyList<string> EnumerateAsioDrivers()
+    {
+        try
+        {
+            var raw = _asioHost.GetDriverNames();
+            if (raw.Count == 0)
+            {
+                return Array.Empty<string>();
+            }
+
+            return raw
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => name.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase)
+                .ToArray();
+        }
+        catch (Exception)
+        {
+            return Array.Empty<string>();
+        }
+    }
+
+    public void SelectAsioDriver(string? driverName)
+    {
+        var next = string.IsNullOrWhiteSpace(driverName) ? null : driverName.Trim();
+        bool changed;
+        lock (_gate)
+        {
+            changed = !string.Equals(_selectedAsioDriver, next, StringComparison.Ordinal);
+            _selectedAsioDriver = next;
+        }
+
+        if (changed)
+        {
+            SelectedDeviceChanged?.Invoke();
+        }
+    }
+
+    public Task OpenAsioControlPanelAsync(string driverName) =>
+        _asioHost.OpenControlPanelAsync(driverName);
 
     private sealed class MmDeviceEndpointProbe : IAudioEndpointProbe
     {

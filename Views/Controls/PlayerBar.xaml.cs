@@ -35,6 +35,7 @@ public partial class PlayerBar : UserControl
     private bool _isDraggingPopupVolume;
     private Window? _subscribedHostWindow;
     private ContextMenu? _activeOutputMenu;
+    private bool _outputMenuJustClosed;
 
     public PlayerBar()
     {
@@ -260,6 +261,23 @@ public partial class PlayerBar : UserControl
     private void SeekBar_DragCompleted(object sender, DragCompletedEventArgs e)
         => (DataContext as PlayerViewModel)?.SeekCompletedCommand.Execute(SeekBar.Value);
 
+    private void OutputDeviceBtn_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_activeOutputMenu is { IsOpen: true } openMenu)
+        {
+            openMenu.IsOpen = false;
+            _activeOutputMenu = null;
+            e.Handled = true;
+            return;
+        }
+
+        if (_outputMenuJustClosed)
+        {
+            _outputMenuJustClosed = false;
+            e.Handled = true;
+        }
+    }
+
     /// <summary>点击输出设备按钮，向上展开深色保持展开式切换菜单；再次点击可主动收起。</summary>
     private void OutputDeviceBtn_Click(object sender, RoutedEventArgs e)
     {
@@ -284,38 +302,21 @@ public partial class PlayerBar : UserControl
         {
             if (ReferenceEquals(_activeOutputMenu, menu))
                 _activeOutputMenu = null;
+            _outputMenuJustClosed = true;
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => _outputMenuJustClosed = false));
         };
 
-        var sharedModeItem = new MenuItem
-        {
-            Header = "WASAPI 共享模式",
-            IsChecked = vm.OutputMode == AudioOutputMode.WasapiShared
-        };
-        var exclusiveModeItem = new MenuItem
-        {
-            Header = "WASAPI 独占模式",
-            IsChecked = vm.OutputMode == AudioOutputMode.WasapiExclusive
-        };
-        var asioModeItem = new MenuItem
-        {
-            Header = "ASIO 模式",
-            IsChecked = vm.OutputMode == AudioOutputMode.Asio
-        };
-
-        sharedModeItem.Click += (_, _) => SelectOutputModeFromMenuAsync(
-            menu, vm, AudioOutputMode.WasapiShared, sharedModeItem, exclusiveModeItem, asioModeItem);
-        exclusiveModeItem.Click += (_, _) => SelectOutputModeFromMenuAsync(
-            menu, vm, AudioOutputMode.WasapiExclusive, sharedModeItem, exclusiveModeItem, asioModeItem);
-        asioModeItem.Click += (_, _) => SelectOutputModeFromMenuAsync(
-            menu, vm, AudioOutputMode.Asio, sharedModeItem, exclusiveModeItem, asioModeItem);
+        var sharedModeItem = new MenuItem { Header = "WASAPI 共享模式", IsChecked = vm.OutputMode == AudioOutputMode.WasapiShared };
+        var exclusiveModeItem = new MenuItem { Header = "WASAPI 独占模式", IsChecked = vm.OutputMode == AudioOutputMode.WasapiExclusive };
+        var asioModeItem = new MenuItem { Header = "ASIO 模式", IsChecked = vm.OutputMode == AudioOutputMode.Asio };
+        sharedModeItem.Click += (_, _) => SelectOutputModeFromMenuAsync(menu, vm, AudioOutputMode.WasapiShared, sharedModeItem, exclusiveModeItem, asioModeItem);
+        exclusiveModeItem.Click += (_, _) => SelectOutputModeFromMenuAsync(menu, vm, AudioOutputMode.WasapiExclusive, sharedModeItem, exclusiveModeItem, asioModeItem);
+        asioModeItem.Click += (_, _) => SelectOutputModeFromMenuAsync(menu, vm, AudioOutputMode.Asio, sharedModeItem, exclusiveModeItem, asioModeItem);
 
         menu.Items.Add(sharedModeItem);
         menu.Items.Add(exclusiveModeItem);
         menu.Items.Add(asioModeItem);
-        menu.Items.Add(new Separator
-        {
-            Style = (Style)FindResource("OutputDeviceMenuSeparatorStyle")
-        });
+        menu.Items.Add(new Separator { Style = (Style)FindResource("OutputDeviceMenuSeparatorStyle") });
 
         RebuildOutputDeviceSection(menu, vm);
         menu.IsOpen = true;

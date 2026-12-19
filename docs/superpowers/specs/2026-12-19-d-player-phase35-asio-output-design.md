@@ -196,7 +196,7 @@
     - `Task OpenAsioControlPanelAsync(string driverName)`：转发给 `_deviceManager.OpenAsioControlPanelAsync(driverName)`；
   - `SelectOutputModeAsync(AudioOutputMode mode)` 在切入 `AudioOutputMode.Asio` 且当前 `SelectedAsioDriver is null` 时：
     - 调用 `GetAvailableAsioDrivers()`：仅当 `Count == 1` 时自动选中 `drivers[0]` 并一次性持久化 `OutputMode = "Asio"` + `PreferredAsioDriver = drivers[0]`；
-    - 当 `Count == 0` 或 `Count >= 2` 时保持 `SelectedAsioDriver = null`（不盲选首项），仅持久化 `OutputMode = "Asio"` 并触发 `_player.SwitchOutputAsync()`（若当前有加载曲目，服务层将无缝暂停到无输出待命并触发中文引导提示；若尚未加载曲目，静默完成模式切换不弹打扰框）；
+    - 当 `Count == 0` 时保持 `SelectedAsioDriver = null` 并调用 `_player.SwitchOutputAsync(attachOutput: true)`（若当前有曲目则即时提示未检测到 64 位 ASIO 驱动）；当 `Count >= 2` 时保持 `SelectedAsioDriver = null`（不盲选首项），仅持久化 `OutputMode = "Asio"` 并调用 `_player.SwitchOutputAsync(attachOutput: false)` 静默释放旧 WASAPI 输出、退回无输出待命态而不提前弹错，等用户随后在菜单/设置中选定驱动或直接按播放时再挂载/触发「尚未选择 ASIO 输出驱动」提示；
   - `ApplyDialogOutputDeviceAsync` 扩展可选末尾参数 `string? asioDriver = null`（配合 `bool hasAsioDriverUpdate = false` 区分显式清空 vs 旧签名调用）：先更新 WASAPI 设备偏好、ASIO 驱动偏好与 `OutputMode`，**仅当实际生效的输出目标真正变化**（模式变化，或新模式为 WASAPI 且 WASAPI 设备变了，或新模式为 ASIO 且 ASIO 驱动变了）时才触发一次 `_player.SwitchOutputAsync()`——**刻意不判断 `_player.IsOutputUnavailable`**，严格延续 Phase 32 契约：应用启动断点续播处于无输出待命态（`LoadAsync(track, attachOutput: false)`，此时 `IsOutputUnavailable == true`）时，用户在设置里仅修改音量、频谱或音乐库目录并点保存，绝不会提前抢占声卡或弹出音频输出报错框（同时保留底栏快捷菜单 `SelectOutputDeviceAsync` / `SelectAsioDriverAsync` / `SelectOutputModeAsync` 的 `|| _player.IsOutputUnavailable` 显式重试手势，以及仅改非活跃模式草稿时不中断当前播放）。
 - [PlayerBar.xaml.cs](../../../Views/Controls/PlayerBar.xaml.cs)（~475 LOC `< 600`）：
   - 输出菜单顶部三项单选：`WASAPI 共享模式`、`WASAPI 独占模式`、`ASIO 模式`；

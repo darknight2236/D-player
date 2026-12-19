@@ -30,8 +30,12 @@ public interface IPlaybackService : IDisposable
     /// </summary>
     Task LoadAsync(Track track, bool attachOutput = true);
 
-    /// <summary>用当前输出工厂重建当前曲目的音频输出链，保留播放位置、播放/暂停态、音量、EQ 与频谱设置。</summary>
-    Task SwitchOutputAsync();
+    /// <summary>
+    /// 用当前输出工厂重建当前曲目的音频输出链，保留播放位置、播放/暂停态、音量、EQ 与频谱设置。
+    /// 当 <paramref name="attachOutput"/> 为 false 时仅拆离并释放已有音频输出、退回无输出待命链（不调用输出工厂也不触发 <see cref="OutputDeviceError"/>）；
+    /// 若当前链本就无输出且未处于播放态，则原地保持不重开解码器。
+    /// </summary>
+    Task SwitchOutputAsync(bool attachOutput = true);
 
     void Play();
     void Pause();

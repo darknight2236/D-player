@@ -688,6 +688,82 @@ public sealed class NAudioPlaybackServiceDeterministicTests
     }
 
     [Fact]
+    public async Task SwitchOutputAsync_WithAttachOutputFalse_DetachesActiveOutputWithoutError_AndDefersPromptUntilPlay()
+    {
+        using var ct = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var startupSource = new FakeAudioSource(TimeSpan.FromSeconds(10));
+        var activeSource = new FakeAudioSource(TimeSpan.FromSeconds(10));
+        var detachedSource = new FakeAudioSource(TimeSpan.FromSeconds(10));
+        var sources = new Queue<FakeAudioSource>(new[] { startupSource, activeSource, detachedSource });
+        var oldOutput = new FakeWavePlayer();
+        int outputCreateCalls = 0;
+        bool rejectUnselectedAsio = true;
+        using var sync = new QueuedSynchronizationContext();
+        using var service = new NAudioPlaybackService(
+            new FakeAudioSourceFactory(_ => sources.Dequeue()),
+            new FakeAudioOutputFactory(() =>
+            {
+                Interlocked.Increment(ref outputCreateCalls);
+                if (rejectUnselectedAsio)
+                {
+                    throw new AudioOutputUnavailableException(
+                        null,
+                        "尚未选择 ASIO 输出驱动，请在底部输出菜单或设置中选择要使用的 ASIO 驱动。");
+                }
+
+                return oldOutput;
+            }),
+            sync);
+
+        var deviceErrors = new List<string>();
+        service.OutputDeviceError += message => deviceErrors.Add(message);
+
+        // 1) 启动无输出待命态下调用 SwitchOutputAsync(attachOutput: false) → 原地保持，不触碰工厂也不弹错
+        await service.LoadAsync(TrackFor("a.wav"), attachOutput: false).WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        service.Seek(TimeSpan.FromSeconds(2));
+        DrainQueued(sync);
+
+        await service.SwitchOutputAsync(attachOutput: false).WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        DrainQueued(sync);
+
+        Assert.Equal(0, Volatile.Read(ref outputCreateCalls));
+        Assert.Equal(PlayState.Stopped, service.State);
+        Assert.Equal(TimeSpan.FromSeconds(2), service.Position);
+        Assert.True(service.IsOutputUnavailable);
+        Assert.Empty(deviceErrors);
+
+        // 2) 活动播放中调用 SwitchOutputAsync(attachOutput: false) → 释放旧输出并退回无输出暂停态，不弹错
+        rejectUnselectedAsio = false;
+        await service.LoadAsync(TrackFor("b.wav"), attachOutput: true).WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        service.Play();
+        activeSource.CurrentTime = TimeSpan.FromSeconds(5);
+        DrainQueued(sync);
+        Assert.Equal(1, Volatile.Read(ref outputCreateCalls));
+
+        rejectUnselectedAsio = true;
+        await service.SwitchOutputAsync(attachOutput: false).WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        DrainQueued(sync);
+
+        Assert.Contains("Stop", oldOutput.Log);
+        Assert.Contains("Dispose", oldOutput.Log);
+        Assert.Equal(1, Volatile.Read(ref outputCreateCalls));
+        Assert.Equal(PlayState.Paused, service.State);
+        Assert.Equal(TimeSpan.FromSeconds(5), service.Position);
+        Assert.True(service.IsOutputUnavailable);
+        Assert.Empty(deviceErrors);
+
+        // 3) 若用户仍未选定驱动就直接按 Play → 延迟到此时才触发“尚未选择 ASIO 输出驱动”提示
+        service.Play();
+        await service.PendingAttachTask.WaitAsync(TimeSpan.FromSeconds(2), ct.Token);
+        DrainQueued(sync);
+
+        Assert.Equal(2, Volatile.Read(ref outputCreateCalls));
+        var error = Assert.Single(deviceErrors);
+        Assert.Contains("尚未选择 ASIO 输出驱动", error);
+        Assert.Equal(PlayState.Paused, service.State);
+    }
+
+    [Fact]
     public async Task SwitchOutputAsync_WhenPlayheadNearTrackEnd_DoesNotRaiseTrackEnded()
     {
         using var ct = new CancellationTokenSource(TimeSpan.FromSeconds(5));

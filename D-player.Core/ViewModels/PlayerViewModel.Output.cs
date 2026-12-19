@@ -201,7 +201,8 @@ public partial class PlayerViewModel
 
     /// <summary>
     /// 底部快捷菜单切换三态输出模式入口：与设备选择共用代际计数器，
-    /// 首次切入 ASIO 且尚无偏好时仅在整机恰好安装 1 个 ASIO 驱动时自动选中，多驱动绝不盲选首项。
+    /// 首次切入 ASIO 且尚无偏好时仅在整机恰好安装 1 个 ASIO 驱动时自动选中，多驱动绝不盲选首项，
+    /// 且以 <c>attachOutput: false</c> 静默释放旧输出退回待命态，等用户选定驱动或按播放后再挂载/提示。
     /// </summary>
     public async Task SelectOutputModeAsync(AudioOutputMode mode)
     {
@@ -209,8 +210,8 @@ public partial class PlayerViewModel
         if (OutputMode == nextMode && !_player.IsOutputUnavailable)
             return;
 
-        var version = Interlocked.Increment(ref _deviceSelectVersion);
         string? autoSelectedAsio = null;
+        bool deferAsioAttach = false;
 
         if (nextMode == AudioOutputMode.Asio && SelectedAsioDriver is null)
         {
@@ -218,10 +219,19 @@ public partial class PlayerViewModel
             if (installed.Count == 1)
             {
                 autoSelectedAsio = NormalizeAsioDriver(installed[0]);
-                if (autoSelectedAsio is not null)
-                    ApplyAsioDriverSelection(autoSelectedAsio);
+            }
+            else if (installed.Count > 1)
+            {
+                deferAsioAttach = true;
             }
         }
+
+        if (OutputMode == nextMode && deferAsioAttach)
+            return;
+
+        var version = Interlocked.Increment(ref _deviceSelectVersion);
+        if (autoSelectedAsio is not null)
+            ApplyAsioDriverSelection(autoSelectedAsio);
 
         ApplyOutputMode(nextMode);
 
@@ -239,7 +249,7 @@ public partial class PlayerViewModel
         if (version != Volatile.Read(ref _deviceSelectVersion))
             return;
 
-        await _player.SwitchOutputAsync();
+        await _player.SwitchOutputAsync(attachOutput: !deferAsioAttach);
     }
 
     /// <summary>
@@ -273,7 +283,12 @@ public partial class PlayerViewModel
         ApplyOutputMode(nextMode);
 
         if (activeTargetChanged && version == Volatile.Read(ref _deviceSelectVersion))
-            await _player.SwitchOutputAsync();
+        {
+            bool deferAsioAttach = nextMode == AudioOutputMode.Asio &&
+                                   SelectedAsioDriver is null &&
+                                   GetAvailableAsioDrivers().Count > 1;
+            await _player.SwitchOutputAsync(attachOutput: !deferAsioAttach);
+        }
     }
 
     private void ApplyDeviceSelection(string? deviceId, string? deviceName)

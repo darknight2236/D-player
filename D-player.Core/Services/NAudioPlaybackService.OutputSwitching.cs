@@ -14,7 +14,7 @@ public sealed partial class NAudioPlaybackService
     /// 用当前输出工厂热切换播放链：保留曲目、播放位置、播放/暂停态、音量、EQ 与频谱设置。
     /// 先在锁内摘下旧链（避免拆除触发曲尾误判），再在线程池拆除旧设备并建新链，最后回到锁内安装。
     /// </summary>
-    public async Task SwitchOutputAsync()
+    public async Task SwitchOutputAsync(bool attachOutput = true)
     {
         await _loadGate.WaitAsync().ConfigureAwait(false);
         try
@@ -33,6 +33,7 @@ public sealed partial class NAudioPlaybackService
                 _playIntentVersion++;
                 old = _current;
                 if (_disposed || old == null) return;
+                if (!attachOutput && old.Output == null && _state != PlayState.Playing) return;
 
                 wasPlaying = _state == PlayState.Playing;
                 (track, resumePos, activeTransitionSeq) = old.Gapless.SnapshotActiveStateWithSeq();
@@ -58,7 +59,7 @@ public sealed partial class NAudioPlaybackService
                     newChain = BuildChain(
                         track,
                         resumePos,
-                        attachOutput: true,
+                        attachOutput: attachOutput,
                         allowHeadlessOnOutputUnavailable: true,
                         config,
                         out outputUnavailable,

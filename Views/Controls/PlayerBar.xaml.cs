@@ -28,10 +28,13 @@ public partial class PlayerBar : UserControl
     private const double WheelVolumeStep = 0.05;
     private const int VolumePopupCloseDelayMs = 180;
 
+    private sealed record OfflineItemTag(string Value);
+
     private readonly DispatcherTimer _volumePopupCloseTimer;
     private bool _isCompactVolumeMode;
     private bool _isDraggingPopupVolume;
     private Window? _subscribedHostWindow;
+    private ContextMenu? _activeOutputMenu;
 
     public PlayerBar()
     {
@@ -66,6 +69,7 @@ public partial class PlayerBar : UserControl
     private void PlayerBar_Unloaded(object sender, RoutedEventArgs e)
     {
         CloseVolumePopupImmediate();
+        CloseOutputMenuImmediate();
         DetachHostWindowEvents();
     }
 
@@ -133,7 +137,10 @@ public partial class PlayerBar : UserControl
     }
 
     private void HostWindow_DismissVolumePopup(object? sender, EventArgs e)
-        => CloseVolumePopupImmediate();
+    {
+        CloseVolumePopupImmediate();
+        CloseOutputMenuImmediate();
+    }
 
     private void HostWindow_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -208,6 +215,13 @@ public partial class PlayerBar : UserControl
         VolumePopup.IsOpen = false;
     }
 
+    private void CloseOutputMenuImmediate()
+    {
+        if (_activeOutputMenu is { IsOpen: true } menu)
+            menu.IsOpen = false;
+        _activeOutputMenu = null;
+    }
+
     private void VolumeHover_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
         if (e.Delta == 0) return;
@@ -246,10 +260,17 @@ public partial class PlayerBar : UserControl
     private void SeekBar_DragCompleted(object sender, DragCompletedEventArgs e)
         => (DataContext as PlayerViewModel)?.SeekCompletedCommand.Execute(SeekBar.Value);
 
-    /// <summary>点击输出设备按钮，向上展开深色一键切换菜单。</summary>
+    /// <summary>点击输出设备按钮，向上展开深色保持展开式切换菜单；再次点击可主动收起。</summary>
     private void OutputDeviceBtn_Click(object sender, RoutedEventArgs e)
     {
         CloseVolumePopupImmediate();
+        if (_activeOutputMenu is { IsOpen: true } openMenu)
+        {
+            openMenu.IsOpen = false;
+            _activeOutputMenu = null;
+            return;
+        }
+
         if (DataContext is not PlayerViewModel vm) return;
 
         var menu = new ContextMenu
@@ -258,46 +279,57 @@ public partial class PlayerBar : UserControl
             PlacementTarget = OutputDeviceButton,
             Placement = PlacementMode.Top
         };
+        _activeOutputMenu = menu;
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_activeOutputMenu, menu))
+                _activeOutputMenu = null;
+        };
 
         var sharedModeItem = new MenuItem
         {
             Header = "WASAPI 共享模式",
             IsChecked = vm.OutputMode == AudioOutputMode.WasapiShared
         };
-        sharedModeItem.Click += (_, _) => SelectOutputModeFromMenuAsync(vm, AudioOutputMode.WasapiShared);
-        menu.Items.Add(sharedModeItem);
-
         var exclusiveModeItem = new MenuItem
         {
             Header = "WASAPI 独占模式",
             IsChecked = vm.OutputMode == AudioOutputMode.WasapiExclusive
         };
-        exclusiveModeItem.Click += (_, _) => SelectOutputModeFromMenuAsync(vm, AudioOutputMode.WasapiExclusive);
-        menu.Items.Add(exclusiveModeItem);
-
         var asioModeItem = new MenuItem
         {
             Header = "ASIO 模式",
             IsChecked = vm.OutputMode == AudioOutputMode.Asio
         };
-        asioModeItem.Click += (_, _) => SelectOutputModeFromMenuAsync(vm, AudioOutputMode.Asio);
-        menu.Items.Add(asioModeItem);
 
+        sharedModeItem.Click += (_, _) => SelectOutputModeFromMenuAsync(
+            menu, vm, AudioOutputMode.WasapiShared, sharedModeItem, exclusiveModeItem, asioModeItem);
+        exclusiveModeItem.Click += (_, _) => SelectOutputModeFromMenuAsync(
+            menu, vm, AudioOutputMode.WasapiExclusive, sharedModeItem, exclusiveModeItem, asioModeItem);
+        asioModeItem.Click += (_, _) => SelectOutputModeFromMenuAsync(
+            menu, vm, AudioOutputMode.Asio, sharedModeItem, exclusiveModeItem, asioModeItem);
+
+        menu.Items.Add(sharedModeItem);
+        menu.Items.Add(exclusiveModeItem);
+        menu.Items.Add(asioModeItem);
         menu.Items.Add(new Separator
         {
             Style = (Style)FindResource("OutputDeviceMenuSeparatorStyle")
         });
 
-        if (vm.IsAsioMode)
-        {
-            PopulateAsioDriversMenu(menu, vm);
-        }
-        else
-        {
-            PopulateWasapiDevicesMenu(menu, vm);
-        }
-
+        RebuildOutputDeviceSection(menu, vm);
         menu.IsOpen = true;
+    }
+
+    private void RebuildOutputDeviceSection(ContextMenu menu, PlayerViewModel vm)
+    {
+        while (menu.Items.Count > 4)
+            menu.Items.RemoveAt(4);
+
+        if (vm.IsAsioMode)
+            PopulateAsioDriversMenu(menu, vm);
+        else
+            PopulateWasapiDevicesMenu(menu, vm);
     }
 
     private void PopulateWasapiDevicesMenu(ContextMenu menu, PlayerViewModel vm)
@@ -305,9 +337,10 @@ public partial class PlayerBar : UserControl
         var defaultItem = new MenuItem
         {
             Header = "系统默认输出",
+            Tag = string.Empty,
             IsChecked = vm.SelectedDeviceId is null
         };
-        defaultItem.Click += (_, _) => SelectOutputDeviceFromMenuAsync(vm, null, null);
+        defaultItem.Click += (_, _) => SelectOutputDeviceFromMenuAsync(menu, vm, null, null);
         menu.Items.Add(defaultItem);
 
         menu.Items.Add(new Separator
@@ -331,9 +364,10 @@ public partial class PlayerBar : UserControl
                 Header = device.IsDefault
                     ? CreateTaggedMenuHeader(deviceName, "（系统默认）")
                     : deviceName,
+                Tag = deviceId,
                 IsChecked = isSelected
             };
-            item.Click += (_, _) => SelectOutputDeviceFromMenuAsync(vm, deviceId, deviceName);
+            item.Click += (_, _) => SelectOutputDeviceFromMenuAsync(menu, vm, deviceId, deviceName);
             menu.Items.Add(item);
         }
 
@@ -344,9 +378,10 @@ public partial class PlayerBar : UserControl
             var offlineItem = new MenuItem
             {
                 Header = CreateTaggedMenuHeader(selectedName ?? "已选设备", "（未连接）"),
+                Tag = new OfflineItemTag(selectedId),
                 IsChecked = true
             };
-            offlineItem.Click += (_, _) => SelectOutputDeviceFromMenuAsync(vm, selectedId, selectedName);
+            offlineItem.Click += (_, _) => SelectOutputDeviceFromMenuAsync(menu, vm, selectedId, selectedName);
             menu.Items.Add(offlineItem);
         }
 
@@ -376,9 +411,10 @@ public partial class PlayerBar : UserControl
             var item = new MenuItem
             {
                 Header = driverName,
+                Tag = driverName,
                 IsChecked = isSelected
             };
-            item.Click += (_, _) => SelectAsioDriverFromMenuAsync(vm, driverName);
+            item.Click += (_, _) => SelectAsioDriverFromMenuAsync(menu, vm, driverName);
             menu.Items.Add(item);
         }
 
@@ -388,9 +424,10 @@ public partial class PlayerBar : UserControl
             var missingItem = new MenuItem
             {
                 Header = CreateTaggedMenuHeader(missingDriver, "（未安装）"),
+                Tag = new OfflineItemTag(missingDriver),
                 IsChecked = true
             };
-            missingItem.Click += (_, _) => SelectAsioDriverFromMenuAsync(vm, missingDriver);
+            missingItem.Click += (_, _) => SelectAsioDriverFromMenuAsync(menu, vm, missingDriver);
             menu.Items.Add(missingItem);
         }
 
@@ -401,6 +438,48 @@ public partial class PlayerBar : UserControl
                 IsEnabled = false,
                 Header = "未检测到已安装的 ASIO 驱动"
             });
+        }
+    }
+
+    private void UpdateDeviceSectionChecks(ContextMenu menu, PlayerViewModel vm)
+    {
+        var hasStaleOffline = false;
+        for (var i = 4; i < menu.Items.Count; i++)
+        {
+            if (menu.Items[i] is not MenuItem item || !item.IsEnabled)
+                continue;
+
+            bool shouldCheck = vm.IsAsioMode
+                ? item.Tag switch
+                {
+                    string driver => vm.SelectedAsioDriver is not null &&
+                                     string.Equals(vm.SelectedAsioDriver, driver, StringComparison.OrdinalIgnoreCase),
+                    OfflineItemTag offline => vm.SelectedAsioDriver is not null &&
+                                              string.Equals(vm.SelectedAsioDriver, offline.Value, StringComparison.OrdinalIgnoreCase),
+                    _ => false
+                }
+                : item.Tag switch
+                {
+                    string id when id.Length == 0 => vm.SelectedDeviceId is null,
+                    string id => vm.SelectedDeviceId is not null &&
+                                 string.Equals(vm.SelectedDeviceId, id, StringComparison.OrdinalIgnoreCase),
+                    OfflineItemTag offline => vm.SelectedDeviceId is not null &&
+                                              string.Equals(vm.SelectedDeviceId, offline.Value, StringComparison.OrdinalIgnoreCase),
+                    _ => false
+                };
+
+            item.IsChecked = shouldCheck;
+            if (item.Tag is OfflineItemTag && !shouldCheck)
+                hasStaleOffline = true;
+        }
+
+        if (hasStaleOffline)
+        {
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                if (menu.IsOpen)
+                    RebuildOutputDeviceSection(menu, vm);
+            }));
         }
     }
 
@@ -422,60 +501,67 @@ public partial class PlayerBar : UserControl
     }
 
     private async void SelectOutputDeviceFromMenuAsync(
-        PlayerViewModel vm, string? deviceId, string? deviceName)
+        ContextMenu menu, PlayerViewModel vm, string? deviceId, string? deviceName)
     {
         try
         {
-            await vm.SelectOutputDeviceAsync(deviceId, deviceName);
+            var switchTask = vm.SelectOutputDeviceAsync(deviceId, deviceName);
+            UpdateDeviceSectionChecks(menu, vm);
+            await switchTask;
         }
-        catch (Exception ex)
-        {
-            var owner = Window.GetWindow(this);
-            if (owner is { IsLoaded: true } || owner is null)
-                ConfirmDialog.ShowError(owner, "错误", $"切换输出设备失败：{ex.Message}");
-            else
-                System.Diagnostics.Trace.TraceError(ex.ToString());
-        }
+        catch (Exception ex) { ShowMenuSwitchError(menu, "切换输出设备失败", ex); }
     }
 
     private async void SelectAsioDriverFromMenuAsync(
-        PlayerViewModel vm, string? driverName)
+        ContextMenu menu, PlayerViewModel vm, string? driverName)
     {
         try
         {
-            await vm.SelectAsioDriverAsync(driverName);
+            var switchTask = vm.SelectAsioDriverAsync(driverName);
+            UpdateDeviceSectionChecks(menu, vm);
+            await switchTask;
         }
-        catch (Exception ex)
-        {
-            var owner = Window.GetWindow(this);
-            if (owner is { IsLoaded: true } || owner is null)
-                ConfirmDialog.ShowError(owner, "错误", $"切换 ASIO 驱动失败：{ex.Message}");
-            else
-                System.Diagnostics.Trace.TraceError(ex.ToString());
-        }
+        catch (Exception ex) { ShowMenuSwitchError(menu, "切换 ASIO 驱动失败", ex); }
     }
 
     private async void SelectOutputModeFromMenuAsync(
-        PlayerViewModel vm, AudioOutputMode mode)
+        ContextMenu menu, PlayerViewModel vm, AudioOutputMode mode,
+        MenuItem sharedModeItem, MenuItem exclusiveModeItem, MenuItem asioModeItem)
     {
         try
         {
-            await vm.SelectOutputModeAsync(mode);
+            var previousMode = vm.OutputMode;
+            var previousAsioDriver = vm.SelectedAsioDriver;
+            var switchTask = vm.SelectOutputModeAsync(mode);
+            sharedModeItem.IsChecked = vm.OutputMode == AudioOutputMode.WasapiShared;
+            exclusiveModeItem.IsChecked = vm.OutputMode == AudioOutputMode.WasapiExclusive;
+            asioModeItem.IsChecked = vm.OutputMode == AudioOutputMode.Asio;
+            if (previousMode != vm.OutputMode ||
+                !string.Equals(previousAsioDriver, vm.SelectedAsioDriver, StringComparison.Ordinal))
+            {
+                RebuildOutputDeviceSection(menu, vm);
+            }
+
+            await switchTask;
         }
-        catch (Exception ex)
-        {
-            var owner = Window.GetWindow(this);
-            if (owner is { IsLoaded: true } || owner is null)
-                ConfirmDialog.ShowError(owner, "错误", $"切换输出模式失败：{ex.Message}");
-            else
-                System.Diagnostics.Trace.TraceError(ex.ToString());
-        }
+        catch (Exception ex) { ShowMenuSwitchError(menu, "切换输出模式失败", ex); }
+    }
+
+    private void ShowMenuSwitchError(ContextMenu menu, string action, Exception ex)
+    {
+        menu.IsOpen = false;
+        var owner = Window.GetWindow(this);
+        if (owner is { IsLoaded: true } || owner is null)
+            ConfirmDialog.ShowError(owner, "错误", $"{action}：{ex.Message}");
+        else
+            System.Diagnostics.Trace.TraceError(ex.ToString());
     }
 
     /// <summary>点击 ⚙ 按钮打开设置对话框。</summary>
     private void SettingsBtn_Click(object sender, RoutedEventArgs e)
     {
         CloseVolumePopupImmediate();
+        CloseOutputMenuImmediate();
         var persistence = App.GetService<ISettingsPersistence>();
         var playbackService = App.GetService<IPlaybackService>();
         var fileDialog = App.GetService<IFileDialogService>();
@@ -494,6 +580,7 @@ public partial class PlayerBar : UserControl
     private void EqualizerBtn_Click(object sender, RoutedEventArgs e)
     {
         CloseVolumePopupImmediate();
+        CloseOutputMenuImmediate();
         var persistence = App.GetService<ISettingsPersistence>();
         var playbackService = App.GetService<IPlaybackService>();
         var playerViewModel = DataContext as PlayerViewModel;

@@ -1,7 +1,7 @@
 # Phase 36 设计：Windows 系统媒体集成与桌面快捷/托盘操控（Core + WPF）
 
 - 日期：2026-12-20
-- 状态：待审阅（Draft）
+- 状态：已交付并验收（2026-12-20，见 [PHASE36-ACCEPTANCE.md](../../PHASE36-ACCEPTANCE.md)）
 - 代码基线：`master` / `e10c0da`（Phase 35 ASIO 音频输出模式及底栏输出菜单点击不关闭打磨已合入；默认 517 + 真实音频 9 = 526 测；`D-player.WinUI` 壳继续冻结）
 - 规格尺度：完整特性项目（Project）
 - 关联：[Phase 35 验收](../../PHASE35-ACCEPTANCE.md) · [项目架构文档](../../PROJECT.md) · [架构耦合分析](../../COUPLING.md)
@@ -155,7 +155,7 @@
 - **归属层与初始化**：
   - 置于 `Views/`（`namespace DPlayer.Views`），不向 Core DI 容器注册接口（`M2 = 0`、`M3 = 0`、`M6 = none`）；
   - 由 `MainWindow.OnSourceInitialized` 在主窗口 `HWND` 就绪后创建，传入 `hwnd`、`_vm` 与 `Dispatcher`；
-  - 通过 `SystemMediaTransportControls.As<WinRT.Interop.ISystemMediaTransportControlsInterop>().GetForWindow(hwnd)` 获取实例；整体初始化包在 `try/catch` 内，若运行环境禁用了系统媒体会话服务则记录 `Trace.TraceWarning` 并优雅降级为 no-op，绝不阻断播放器启动。
+  - 通过 `Windows.Media.SystemMediaTransportControlsInterop.GetForWindow(hwnd)`（CsWinRT 对 `ISystemMediaTransportControlsInterop` 的公开静态封装）获取实例；整体初始化包在 `try/catch` 内，若运行环境禁用了系统媒体会话服务则记录 `Trace.TraceWarning` 并优雅降级为 no-op，绝不阻断播放器启动。
 - **跨线程安全与按钮命令响应**：
   - WinRT `ButtonPressed` 与 `PlaybackPositionChangeRequested` 回调运行在后台 MTA 线程，必须通过 `_dispatcher.BeginInvoke(...)` 封送回 WPF UI 线程，并在回调开头检查 `_disposed`；
   - 按钮映射：`Play → _vm.PlayFromTransport()`、`Pause → _vm.PauseFromTransport()`、`Stop → _vm.StopFromTransport()`、`Next → _vm.NextTrack()`、`Previous → _vm.PreviousTrack()`；

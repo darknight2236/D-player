@@ -5,7 +5,8 @@
 - [README](../README.md) — 入口、快速开始、当前限制
 - [PROJECT.md](./PROJECT.md) — 架构、模块、数据流、已知陷阱
 - [COUPLING.md](./COUPLING.md) — 耦合分析、隐式契约、不要做的事
-- [PHASE35-ACCEPTANCE.md](./PHASE35-ACCEPTANCE.md) — 当前最近一次验收（ASIO 音频输出模式支持 · Core + WPF）
+- [PHASE36-ACCEPTANCE.md](./PHASE36-ACCEPTANCE.md) — 当前最近一次验收（Windows 系统媒体集成、快捷键与深色系统托盘 · Core + WPF）
+- [PHASE35-ACCEPTANCE.md](./PHASE35-ACCEPTANCE.md) — 上一阶段验收（ASIO 音频输出模式支持 · Core + WPF）
 - [PHASE34-ACCEPTANCE.md](./PHASE34-ACCEPTANCE.md) — 上一阶段验收（同规格音频采样级无缝播放 · Gapless Playback，Core）
 - [PHASE33-ACCEPTANCE.md](./PHASE33-ACCEPTANCE.md) — 音乐库多碟专辑统一归并与详情页分碟展示验收（Core + WPF）
 - [PHASE32-ACCEPTANCE.md](./PHASE32-ACCEPTANCE.md) — WASAPI Exclusive 独占音频输出模式验收（Core + WPF）
@@ -29,8 +30,8 @@
 
 ## 设计稿
 
-- `superpowers/specs/` — Phase 14–35 的 D-player 设计稿；Phase 24/25 是音乐库实现的直接依据，Phase 26 是库→歌单的直接依据，[Phase 28 设计](./superpowers/specs/2026-11-12-d-player-phase28-net11-upgrade-design.md) 是 net11 升级的直接依据，[Phase 29 设计](./superpowers/specs/2026-11-12-d-player-phase29-modernization-design.md) 是非音频现代化的直接依据，[Phase 30 设计](./superpowers/specs/2026-11-13-d-player-phase30-audio-realtime-design.md) 是音频实时路径重写的直接依据，[Phase 31 设计](./superpowers/specs/2026-12-14-d-player-phase31-audio-device-switching-design.md)、[Phase 31.1 补充设计](./superpowers/specs/2026-12-16-d-player-narrow-volume-popup-design.md) 与 [Phase 31.2 补充设计](./superpowers/specs/2026-12-17-d-player-playlist-toolbar-responsive-design.md) 是音频输出设备切换、窄窗悬浮音量条与曲目列表工具栏自适应的直接依据，[Phase 32 设计](./superpowers/specs/2026-12-17-d-player-phase32-wasapi-exclusive-design.md) 是 WASAPI Exclusive 独占音频输出模式的直接依据，[Phase 33 设计](./superpowers/specs/2026-12-18-d-player-phase33-multidisc-album-grouping-design.md) 是音乐库多碟专辑统一归并与详情页分碟展示的直接依据，[Phase 34 设计](./superpowers/specs/2026-12-18-d-player-phase34-gapless-playback-design.md) 是同规格音频采样级无缝播放（Gapless Playback）的直接依据，[Phase 35 设计](./superpowers/specs/2026-12-19-d-player-phase35-asio-output-design.md) 是 ASIO 音频输出模式支持的直接依据。
-- `superpowers/plans/` — 十三份刻意未跟踪的 Phase 24–35 本地实现计划，不属于发布面。
+- `superpowers/specs/` — Phase 14–36 的 D-player 设计稿；Phase 24/25 是音乐库实现的直接依据，Phase 26 是库→歌单的直接依据，[Phase 28 设计](./superpowers/specs/2026-11-12-d-player-phase28-net11-upgrade-design.md) 是 net11 升级的直接依据，[Phase 29 设计](./superpowers/specs/2026-11-12-d-player-phase29-modernization-design.md) 是非音频现代化的直接依据，[Phase 30 设计](./superpowers/specs/2026-11-13-d-player-phase30-audio-realtime-design.md) 是音频实时路径重写的直接依据，[Phase 31 设计](./superpowers/specs/2026-12-14-d-player-phase31-audio-device-switching-design.md)、[Phase 31.1 补充设计](./superpowers/specs/2026-12-16-d-player-narrow-volume-popup-design.md) 与 [Phase 31.2 补充设计](./superpowers/specs/2026-12-17-d-player-playlist-toolbar-responsive-design.md) 是音频输出设备切换、窄窗悬浮音量条与曲目列表工具栏自适应的直接依据，[Phase 32 设计](./superpowers/specs/2026-12-17-d-player-phase32-wasapi-exclusive-design.md) 是 WASAPI Exclusive 独占音频输出模式的直接依据，[Phase 33 设计](./superpowers/specs/2026-12-18-d-player-phase33-multidisc-album-grouping-design.md) 是音乐库多碟专辑统一归并与详情页分碟展示的直接依据，[Phase 34 设计](./superpowers/specs/2026-12-18-d-player-phase34-gapless-playback-design.md) 是同规格音频采样级无缝播放（Gapless Playback）的直接依据，[Phase 35 设计](./superpowers/specs/2026-12-19-d-player-phase35-asio-output-design.md) 是 ASIO 音频输出模式支持的直接依据，[Phase 36 设计](./superpowers/specs/2026-12-20-d-player-phase36-smtc-shortcuts-tray-design.md) 是 Windows 系统媒体集成、快捷键与深色系统托盘的直接依据。
+- `superpowers/plans/` — 十四份刻意未跟踪的 Phase 24–36 本地实现计划，不属于发布面。
 - `archive/specs/` — UmaPlayer 时代（Phase 1–13）设计稿。
 - `archive/plans/` — Phase 1–23 实现计划。
 

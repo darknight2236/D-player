@@ -2,7 +2,7 @@
 
 > 一个轻量级、本地优先的 Windows 音乐播放器（.NET 11 + NAudio，WPF / WinUI 两套壳；共享层 `D-player.Core` 是 WPF-free 的）。
 >
-> 文档日期：2026-12-19 · 分支：`master` · 当前阶段：**Phase 35 ASIO 音频输出模式支持（Core + WPF，实现与验收完成——core + 实机 GUI，2026-12-19，三份用户数据已按字节还原）**。依赖同步升级归口至 `NAudio.Core / Wasapi / Asio 3.4.0` 与 `z440.atl.core 8.1.0`；`AudioOutputMode` 扩展为三态（`WasapiShared` / `WasapiExclusive` / `Asio`），`AppSettings.PreferredAsioDriver` 与 WASAPI 偏好正交独立；新增纯 Win32 `HWND_MESSAGE` 惰性 STA 消息泵宿主 `AsioStaThreadHost`（含 `_controlPanelDepth` 模态重入保护）、双声道 Hi-Fi DAC 托管播放器 `AsioManagedWavePlayer`（复用 `ExclusiveSilenceGateWaveProvider` 软件静音门控暂停、固定 `autoStopOnEndOfStream: false` + `AsioStreamWaveProvider` STA 串行曲尾停机、`DriverResetRequest` 热恢复）与三态分发 `RoutingAudioOutputFactory`（`WasapiAudioOutputFactory` 零改动、`IPlaybackService` 保持 25 成员零膨胀）；WPF 侧底栏输出菜单与 `SettingsDialog` 支持双轨草稿联动、多驱动不盲选与「打开 ASIO 控制面板」入口。**2026-11-02 路线决策：WinUI 壳开发搁置（Phase 23 是最后一个 WinUI 功能阶段），后续回归 Core + WPF；Avalonia 重构仅保留为未来可能（未排期）。** 测试 **526 = 517 默认 + 9 真实音频**（Phase 35 新增 45 条默认测试 + 1 条真实音频测试）。WinUI 只由 `verify-gates.ps1 -Full` 门禁 3 编译，行为仍需真机验收。最近验收见 [Phase 35](./PHASE35-ACCEPTANCE.md)；上一阶段见 [Phase 34](./PHASE34-ACCEPTANCE.md)；历史验收见 [Phase 33](./PHASE33-ACCEPTANCE.md) / [Phase 32](./PHASE32-ACCEPTANCE.md) / [Phase 31（含 31.1 / 31.2）](./PHASE31-ACCEPTANCE.md) / [Phase 30](./PHASE30-ACCEPTANCE.md) / [Phase 29](./PHASE29-ACCEPTANCE.md) / [Phase 28](./PHASE28-ACCEPTANCE.md) / [Phase 27](./PHASE27-ACCEPTANCE.md) / [Phase 26](./PHASE26-ACCEPTANCE.md) / [Phase 25](./PHASE25-ACCEPTANCE.md) / [24](./PHASE24-ACCEPTANCE.md) / [23](./PHASE23-ACCEPTANCE.md) / [22](./PHASE22-ACCEPTANCE.md) / [21](./PHASE21-ACCEPTANCE.md) / [20 对比](./PHASE20-COMPARISON.md)；历史结论不回改。**项目名：D-player（原 UmaPlayer；C# 命名空间 DPlayer）**
+> 文档日期：2026-12-20 · 分支：`master` · 当前阶段：**Phase 36 Windows 系统媒体集成与桌面快捷/托盘操控（Core + WPF，实现与验收完成——core + 实机 SMTC/UIA/托盘/单实例走查，2026-12-20，三份用户数据已按字节还原）**。Core 维持 `net11.0-windows` 零 UI/WinRT 依赖，新增 `AppSettings.CloseToTray`（默认 `false`）、`DPlayerDataPaths.GetSingleInstanceIdentifiers`、纯函数 `WindowShortcutResolver` / `TrayTooltipFormatter`、`PlayerViewModel.SeekTo` / `SeekByOffset` 及 `MainViewModel` 统一传输门面；WPF 主壳 TFM 升级至 `net11.0-windows10.0.19041.0`（零新增包、不开 WinForms），新增 `Views/WindowsSmtcBridge.cs`（CsWinRT `SystemMediaTransportControlsInterop.GetForWindow`、内嵌封面内存流、节流时间轴与硬件多媒体键）和 `Views/SystemTrayHost.cs`（纯 Win32 `Shell_NotifyIconW` + DPI 矢量图标 + 模态守卫深色右键菜单 + `TaskbarCreated` 自动重挂），串联 `MainWindow` 智能焦点避让快捷键、后台输出错误自动唤出、`SessionEnding` 退出放行、有效几何坐标持久化、`PlayerBar.xaml` 防隐形焦点陷阱与 `App.xaml.cs` 按数据目录隔离的单实例唤醒（`PlayerBar.xaml.cs` 590 LOC 与冻结 `D-player.WinUI/` 严格 0 diff）。**2026-11-02 路线决策：WinUI 壳开发搁置（Phase 23 是最后一个 WinUI 功能阶段），后续回归 Core + WPF；Avalonia 重构仅保留为未来可能（未排期）。** 测试 **585 = 576 默认 + 9 真实音频**（Phase 36 新增 59 条默认测试）。WinUI 只由 `verify-gates.ps1 -Full` 门禁 3 编译，行为仍需真机验收。最近验收见 [Phase 36](./PHASE36-ACCEPTANCE.md)；上一阶段见 [Phase 35](./PHASE35-ACCEPTANCE.md)；历史验收见 [Phase 34](./PHASE34-ACCEPTANCE.md) / [Phase 33](./PHASE33-ACCEPTANCE.md) / [Phase 32](./PHASE32-ACCEPTANCE.md) / [Phase 31（含 31.1 / 31.2）](./PHASE31-ACCEPTANCE.md) / [Phase 30](./PHASE30-ACCEPTANCE.md) / [Phase 29](./PHASE29-ACCEPTANCE.md) / [Phase 28](./PHASE28-ACCEPTANCE.md) / [Phase 27](./PHASE27-ACCEPTANCE.md) / [Phase 26](./PHASE26-ACCEPTANCE.md) / [Phase 25](./PHASE25-ACCEPTANCE.md) / [24](./PHASE24-ACCEPTANCE.md) / [23](./PHASE23-ACCEPTANCE.md) / [22](./PHASE22-ACCEPTANCE.md) / [21](./PHASE21-ACCEPTANCE.md) / [20 对比](./PHASE20-COMPARISON.md)；历史结论不回改。**项目名：D-player（原 UmaPlayer；C# 命名空间 DPlayer）**
 
 ---
 
@@ -56,7 +56,7 @@
 
 | 层 | 选型 |
 |----|------|
-| 运行时 | .NET 11（共享层与 WPF 壳 `net11.0-windows`；WinUI 壳 `net11.0-windows10.0.19041.0`） |
+| 运行时 | .NET 11（共享层与测试 `net11.0-windows`；WPF 主壳与冻结 WinUI 壳 `net11.0-windows10.0.19041.0`；WPF Debug 输出 `bin\Debug\net11.0-windows10.0.19041.0\D-player.exe`，Release 单文件发布输出 `bin\Release\net11.0-windows10.0.19041.0\win-x64\publish\D-player.exe`） |
 | 共享层 | `D-player.Core` 类库（Phase 20，`net11.0-windows` 且**不开** `UseWPF`）：Models / Services / ViewModels / Configuration / Extensions；被两个 UI 壳引用，不得出现任何 WPF 类型 |
 | UI 框架 | WPF（`UseWPF=true`，主壳，完整功能）· WinUI 3 / Windows App SDK **2.7.2**（Phase 20 建壳，Phase 22 功能补齐；unpackaged + self-contained，`<Platforms>x64</Platforms>` + `<Platform>x64</Platform>`） |
 | MVVM | [CommunityToolkit.Mvvm 8.4.2（钉死）](https://learn.microsoft.com/dotnet/communitytoolkit/mvvm/) |
@@ -73,7 +73,7 @@
 
 ```
 D-player/                        # 仓库根 = WPF 壳工程目录（D-player.csproj 就在根上）
-├── App.xaml(.cs)                # WPF 壳入口：UI 线程建 DI 容器（AddDPlayerCore + 本壳的 Win32FileDialogService）、跑 LegacyDataMigration、加载主窗口
+├── App.xaml(.cs)                # WPF 壳入口：按数据目录分桶单实例 Mutex 与跨进程唤醒（Phase 36）、UI 线程建 DI 容器（AddDPlayerCore + Win32FileDialogService）、跑 LegacyDataMigration、加载主窗口
 ├── AssemblyInfo.cs              # ThemeInfo（资源字典位置）
 ├── D-player.csproj              # WPF 壳工程；ProjectReference 到 D-player.Core；四组兄弟目录（Tests / D-player.Core / D-player.WinUI / tools）的 glob 排除集（见 §9）
 ├── D-player.sln                 # 四个工程全在里面（IDE 用）—— **不是门禁**
@@ -101,7 +101,8 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
 │   │   ├── EqualizerConfig.cs       # 均衡器运行时配置 record (Enabled/PreampDb/BandGainsDb[10]/Preset + Create 工厂) (Phase 14)
 │   │   ├── EqualizerPresets.cs      # 均衡器频段常量 + 9 个内置预设 (ISO 倍频程中心频率/Q=1.1/±12dB) (Phase 14)
 │   │   ├── AudioDeviceInfo.cs       # 不可变 record: 设备信息 (Id, Name, IsDefault) (Phase 31)
-│   │   └── AudioOutputMode.cs       # enum: WasapiShared / WasapiExclusive / Asio + AudioOutputModes 三态归一化/双向映射辅助 (Phase 32/35)
+│   │   ├── AudioOutputMode.cs       # enum: WasapiShared / WasapiExclusive / Asio + AudioOutputModes 三态归一化/双向映射辅助 (Phase 32/35)
+│   │   └── WindowShortcutAction.cs  # 纯函数主窗口快捷键决策器 WindowShortcutResolver 与托盘提示词截断器 TrayTooltipFormatter (Phase 36)
 │
 │   ├── Services/                    # 业务/基础设施服务（全部基于接口；Phase 20 起在 Core 里，实现一律不得依赖 UI 类型）
 │   │   ├── IPlaybackService.cs      # 核心播放抽象（25 成员；Phase 31 增 IsOutputUnavailable / SwitchOutputAsync / OutputDeviceError，Phase 32 扩 LoadAsync(track, attachOutput = true)，Phase 34 增 SetNextTrackAsync / GaplessTransitioned）
@@ -174,7 +175,9 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
 │       └── ServiceCollectionExtensions.cs # AddDPlayerCore(IConfiguration, DPlayerDataPaths)：共享服务与 VM 注册；Phase 25 增 ILibraryRootScanner / ILibraryWatcher / TimeProvider；**不含任何 UI 相关服务**（Phase 20 由 AddDPlayerServices 改名并拆出对话框注册）
 │
 ├── Views/                       # ↓↓↓ 以下三个目录 + 根上的 App.xaml/AssemblyInfo.cs + D-player/Services/ 属于 WPF 壳 ↓↓↓
-│   ├── MainWindow.xaml(.cs)     # 主窗口；3 行(TitleBar | 内容区 | PlayerBar)；内容区 5 列(Sidebar | Splitter | Playlist/Library | Splitter | TrackInfo)；Phase 17 无边框 WindowChrome；Phase 24 中间列按 IsLibraryViewActive 在队列与库视图间切换；Phase 25 Ctrl+F 聚焦搜索、Loaded 显式启动监听、双阶段关闭守卫等待清理；Phase 31 订阅 OutputDeviceError 防重入弹 ConfirmDialog("音频输出", ...)
+│   ├── MainWindow.xaml(.cs)     # 主窗口；3 行(TitleBar | 内容区 | PlayerBar)；内容区 5 列(Sidebar | Splitter | Playlist/Library | Splitter | TrackInfo)；Phase 17 无边框 WindowChrome；Phase 24 中间列按 IsLibraryViewActive 切换；Phase 25/36 PreviewKeyDown 智能焦点避让快捷键；Phase 31/36 OutputDeviceError 防重入并隐藏态自动唤出；Phase 36 挂载 SMTC 与托盘、_lastNormalBounds 保护、SessionEnding 与关闭到托盘分流
+│   ├── WindowsSmtcBridge.cs     # internal：WPF 壳 CsWinRT SMTC 桥接（SystemMediaTransportControlsInterop.GetForWindow、封面内存流、节流时间轴与硬件多媒体键回传）(Phase 36)
+│   ├── SystemTrayHost.cs        # internal：纯 Win32 Shell_NotifyIconW 深色系统托盘宿主（DPI 矢量音符 HICON + 窗口图标、TaskbarCreated 重挂、单实例激活钩子与模态守卫深色右键菜单）(Phase 36)
 │   ├── Dialogs/
 │   │   ├── PromptDialog.xaml(.cs)    # 共享单输入对话框（新建/重命名歌单）(Phase 6)；Phase 17 无边框 + TitleBar；输入框深色样式
 │   │   ├── ConfirmDialog.xaml(.cs)   # 主题化确认对话框（删歌单/清空/移除曲目；替代系统 MessageBox）；Phase 18 加 ShowInfo 单按钮信息模式

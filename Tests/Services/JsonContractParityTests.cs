@@ -64,6 +64,7 @@ public sealed class JsonContractParityTests
             PreferredDeviceId = "dev-1",
             PreferredDeviceName = "USB DAC",
             PreferredAsioDriver = "Gustard USB Audio Device",
+            CloseToTray = true,
             EqualizerBands = new double[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 },
         };
 

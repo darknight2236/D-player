@@ -1,4 +1,6 @@
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace DPlayer.Configuration;
 
@@ -28,4 +30,18 @@ public sealed record DPlayerDataPaths
 
     /// <summary>数据目录绝对路径；FolderName 为空时即 Root（测试用）。</summary>
     public string Directory => string.IsNullOrEmpty(FolderName) ? Root : Path.Combine(Root, FolderName);
+
+    /// <summary>
+    /// 按规范化后的数据目录生成确定性单实例互斥锁与跨进程激活消息名，
+    /// 使不同数据目录（例如 WPF、WinUI 或隔离测试目录）互不干扰。
+    /// </summary>
+    public (string MutexName, string ActivateMessageName) GetSingleInstanceIdentifiers()
+    {
+        var normalized = Path.GetFullPath(Directory)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            .ToUpperInvariant();
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(normalized));
+        var hex = Convert.ToHexString(hash.AsSpan(0, 8));
+        return ($@"Local\DPlayer.SingleInstance.{hex}", $"DPlayer.Activate.{hex}");
+    }
 }

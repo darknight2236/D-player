@@ -1,0 +1,143 @@
+using DPlayer.Models;
+using Xunit;
+
+namespace DPlayer.Tests.Models;
+
+public sealed class WindowShortcutResolverTests
+{
+    private static ShortcutFocusContext DefaultContext(
+        bool isBlockedByModalOrMenu = false,
+        bool isTextInputFocused = false,
+        bool isSliderFocused = false,
+        bool isSpaceConsumerFocused = false,
+        bool isLibraryViewActive = false,
+        bool isRepeat = false)
+        => new(
+            IsBlockedByModalOrMenu: isBlockedByModalOrMenu,
+            IsTextInputFocused: isTextInputFocused,
+            IsSliderFocused: isSliderFocused,
+            IsSpaceConsumerFocused: isSpaceConsumerFocused,
+            IsLibraryViewActive: isLibraryViewActive,
+            IsRepeat: isRepeat);
+
+    [Theory]
+    [InlineData(ShortcutKey.Space, ShortcutModifiers.None, false, WindowShortcutAction.TogglePlayPause)]
+    [InlineData(ShortcutKey.Left, ShortcutModifiers.None, false, WindowShortcutAction.SeekBackward)]
+    [InlineData(ShortcutKey.Right, ShortcutModifiers.None, false, WindowShortcutAction.SeekForward)]
+    [InlineData(ShortcutKey.Left, ShortcutModifiers.Control, false, WindowShortcutAction.PreviousTrack)]
+    [InlineData(ShortcutKey.Right, ShortcutModifiers.Control, false, WindowShortcutAction.NextTrack)]
+    [InlineData(ShortcutKey.Up, ShortcutModifiers.Control, false, WindowShortcutAction.VolumeUp)]
+    [InlineData(ShortcutKey.Down, ShortcutModifiers.Control, false, WindowShortcutAction.VolumeDown)]
+    [InlineData(ShortcutKey.M, ShortcutModifiers.Control, false, WindowShortcutAction.ToggleMute)]
+    [InlineData(ShortcutKey.F, ShortcutModifiers.Control, true, WindowShortcutAction.FocusLibrarySearch)]
+    [InlineData(ShortcutKey.F, ShortcutModifiers.Control, false, WindowShortcutAction.None)]
+    [InlineData(ShortcutKey.Comma, ShortcutModifiers.Control, false, WindowShortcutAction.OpenSettings)]
+    public void Resolve_DefaultFocus_MapsAllNineShortcutsAccurately(
+        ShortcutKey key,
+        ShortcutModifiers modifiers,
+        bool isLibraryViewActive,
+        WindowShortcutAction expected)
+    {
+        var actual = WindowShortcutResolver.Resolve(
+            key, modifiers, DefaultContext(isLibraryViewActive: isLibraryViewActive));
+        Assert.Equal(expected, actual);
+    }
+
+    [Theory]
+    [InlineData(ShortcutKey.Left, ShortcutModifiers.None, WindowShortcutAction.SeekBackward)]
+    [InlineData(ShortcutKey.Right, ShortcutModifiers.None, WindowShortcutAction.SeekForward)]
+    [InlineData(ShortcutKey.Up, ShortcutModifiers.Control, WindowShortcutAction.VolumeUp)]
+    [InlineData(ShortcutKey.Down, ShortcutModifiers.Control, WindowShortcutAction.VolumeDown)]
+    [InlineData(ShortcutKey.Space, ShortcutModifiers.None, WindowShortcutAction.None)]
+    [InlineData(ShortcutKey.Left, ShortcutModifiers.Control, WindowShortcutAction.None)]
+    [InlineData(ShortcutKey.Right, ShortcutModifiers.Control, WindowShortcutAction.None)]
+    [InlineData(ShortcutKey.M, ShortcutModifiers.Control, WindowShortcutAction.None)]
+    [InlineData(ShortcutKey.F, ShortcutModifiers.Control, WindowShortcutAction.None)]
+    [InlineData(ShortcutKey.Comma, ShortcutModifiers.Control, WindowShortcutAction.None)]
+    public void Resolve_RepeatKeyPolicy_AllowsOnlySeekAndVolume_BlocksTogglesAndTrackSkips(
+        ShortcutKey key,
+        ShortcutModifiers modifiers,
+        WindowShortcutAction expected)
+    {
+        var actual = WindowShortcutResolver.Resolve(
+            key, modifiers, DefaultContext(isLibraryViewActive: true, isRepeat: true));
+        Assert.Equal(expected, actual);
+    }
+
+    [Theory]
+    [InlineData(ShortcutKey.Space, ShortcutModifiers.Control)]
+    [InlineData(ShortcutKey.Space, ShortcutModifiers.Shift)]
+    [InlineData(ShortcutKey.Left, ShortcutModifiers.Alt)]
+    [InlineData(ShortcutKey.Right, ShortcutModifiers.Control | ShortcutModifiers.Shift)]
+    [InlineData(ShortcutKey.Up, ShortcutModifiers.None)]
+    [InlineData(ShortcutKey.Down, ShortcutModifiers.None)]
+    public void Resolve_UnexpectedModifiers_ReturnNoneToPreserveListSelectionAndSystemCombos(
+        ShortcutKey key,
+        ShortcutModifiers modifiers)
+    {
+        var actual = WindowShortcutResolver.Resolve(
+            key, modifiers, DefaultContext(isLibraryViewActive: true));
+        Assert.Equal(WindowShortcutAction.None, actual);
+    }
+
+    [Theory]
+    [InlineData(ShortcutKey.Space, ShortcutModifiers.None)]
+    [InlineData(ShortcutKey.Left, ShortcutModifiers.None)]
+    [InlineData(ShortcutKey.Right, ShortcutModifiers.None)]
+    [InlineData(ShortcutKey.Left, ShortcutModifiers.Control)]
+    [InlineData(ShortcutKey.Right, ShortcutModifiers.Control)]
+    [InlineData(ShortcutKey.Up, ShortcutModifiers.Control)]
+    [InlineData(ShortcutKey.Down, ShortcutModifiers.Control)]
+    [InlineData(ShortcutKey.M, ShortcutModifiers.Control)]
+    [InlineData(ShortcutKey.F, ShortcutModifiers.Control)]
+    [InlineData(ShortcutKey.Comma, ShortcutModifiers.Control)]
+    public void Resolve_WhenBlockedByModalOrMenu_BlocksEveryShortcut(
+        ShortcutKey key,
+        ShortcutModifiers modifiers)
+    {
+        var actual = WindowShortcutResolver.Resolve(
+            key, modifiers, DefaultContext(isBlockedByModalOrMenu: true, isLibraryViewActive: true));
+        Assert.Equal(WindowShortcutAction.None, actual);
+    }
+
+    [Theory]
+    [InlineData(ShortcutKey.Space, ShortcutModifiers.None, true, WindowShortcutAction.None)]
+    [InlineData(ShortcutKey.Left, ShortcutModifiers.None, true, WindowShortcutAction.None)]
+    [InlineData(ShortcutKey.Right, ShortcutModifiers.None, true, WindowShortcutAction.None)]
+    [InlineData(ShortcutKey.Left, ShortcutModifiers.Control, true, WindowShortcutAction.None)]
+    [InlineData(ShortcutKey.Right, ShortcutModifiers.Control, true, WindowShortcutAction.None)]
+    [InlineData(ShortcutKey.Up, ShortcutModifiers.Control, true, WindowShortcutAction.None)]
+    [InlineData(ShortcutKey.Down, ShortcutModifiers.Control, true, WindowShortcutAction.None)]
+    [InlineData(ShortcutKey.M, ShortcutModifiers.Control, true, WindowShortcutAction.None)]
+    [InlineData(ShortcutKey.F, ShortcutModifiers.Control, true, WindowShortcutAction.FocusLibrarySearch)]
+    [InlineData(ShortcutKey.F, ShortcutModifiers.Control, false, WindowShortcutAction.None)]
+    [InlineData(ShortcutKey.Comma, ShortcutModifiers.Control, true, WindowShortcutAction.OpenSettings)]
+    public void Resolve_WhenTextInputFocused_BlocksTransportAndWordJump_AllowingOnlySearchAndSettings(
+        ShortcutKey key,
+        ShortcutModifiers modifiers,
+        bool isLibraryViewActive,
+        WindowShortcutAction expected)
+    {
+        var actual = WindowShortcutResolver.Resolve(
+            key, modifiers, DefaultContext(isTextInputFocused: true, isLibraryViewActive: isLibraryViewActive));
+        Assert.Equal(expected, actual);
+    }
+
+    [Fact]
+    public void Resolve_WhenSliderOrSpaceConsumerFocused_BlocksOnlyConflictingKeys()
+    {
+        var sliderCtx = DefaultContext(isSliderFocused: true);
+        Assert.Equal(WindowShortcutAction.None, WindowShortcutResolver.Resolve(ShortcutKey.Space, ShortcutModifiers.None, sliderCtx));
+        Assert.Equal(WindowShortcutAction.None, WindowShortcutResolver.Resolve(ShortcutKey.Left, ShortcutModifiers.None, sliderCtx));
+        Assert.Equal(WindowShortcutAction.None, WindowShortcutResolver.Resolve(ShortcutKey.Right, ShortcutModifiers.None, sliderCtx));
+        Assert.Equal(WindowShortcutAction.PreviousTrack, WindowShortcutResolver.Resolve(ShortcutKey.Left, ShortcutModifiers.Control, sliderCtx));
+        Assert.Equal(WindowShortcutAction.VolumeUp, WindowShortcutResolver.Resolve(ShortcutKey.Up, ShortcutModifiers.Control, sliderCtx));
+        Assert.Equal(WindowShortcutAction.ToggleMute, WindowShortcutResolver.Resolve(ShortcutKey.M, ShortcutModifiers.Control, sliderCtx));
+
+        var buttonCtx = DefaultContext(isSpaceConsumerFocused: true);
+        Assert.Equal(WindowShortcutAction.None, WindowShortcutResolver.Resolve(ShortcutKey.Space, ShortcutModifiers.None, buttonCtx));
+        Assert.Equal(WindowShortcutAction.SeekBackward, WindowShortcutResolver.Resolve(ShortcutKey.Left, ShortcutModifiers.None, buttonCtx));
+        Assert.Equal(WindowShortcutAction.SeekForward, WindowShortcutResolver.Resolve(ShortcutKey.Right, ShortcutModifiers.None, buttonCtx));
+        Assert.Equal(WindowShortcutAction.PreviousTrack, WindowShortcutResolver.Resolve(ShortcutKey.Left, ShortcutModifiers.Control, buttonCtx));
+    }
+}

@@ -12,6 +12,9 @@ public sealed record AppSettings
     /// <summary>默认音量 0.0~1.0，VM 启动时套用并随用户拖动音量条持久化。</summary>
     public float DefaultVolume { get; init; } = 0.8f;
 
+    /// <summary>点击主窗口关闭按钮时是否最小化到系统托盘而非退出应用（默认关闭）。</summary>
+    public bool CloseToTray { get; init; } = false;
+
     /// <summary>音频输出模式：WasapiShared / WasapiExclusive / Asio。</summary>
     public string OutputMode { get; init; } = "WasapiShared";
 

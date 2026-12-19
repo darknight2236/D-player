@@ -96,4 +96,30 @@ public sealed class JsonSettingsPersistenceTests : IDisposable
         Assert.Equal("wasapi-1", roundTripped.PreferredDeviceId);
         Assert.Equal("USB DAC", roundTripped.PreferredDeviceName);
     }
+
+    [Fact]
+    public async Task LoadAndUpdate_CloseToTray_DefaultsFalseOnLegacyJson_AndRoundTripsTrue()
+    {
+        Directory.CreateDirectory(_dir);
+        var path = Path.Combine(_dir, "settings.json");
+        await File.WriteAllTextAsync(
+            path,
+            """
+            {
+              "DefaultVolume": 0.75,
+              "OutputMode": "WasapiShared"
+            }
+            """,
+            TestContext.Current.CancellationToken);
+
+        var persistence = new JsonSettingsPersistence(new DPlayerDataPaths { Root = _dir });
+
+        var legacy = await persistence.LoadAsync();
+        Assert.False(legacy.CloseToTray);
+
+        await persistence.UpdateAsync(s => s with { CloseToTray = true });
+
+        var roundTripped = await persistence.LoadAsync();
+        Assert.True(roundTripped.CloseToTray);
+    }
 }

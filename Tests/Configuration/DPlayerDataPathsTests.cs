@@ -25,4 +25,26 @@ public sealed class DPlayerDataPathsTests
         => Assert.Equal(
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "D-player"),
             new DPlayerDataPaths { FolderName = "D-player" }.Directory);
+
+    [Fact]
+    public void GetSingleInstanceIdentifiers_NormalizesCaseAndSeparators_AndIsolatesDifferentDataDirectories()
+    {
+        var canonical = new DPlayerDataPaths(@"C:\Users\A\AppData\Local", "D-player")
+            .GetSingleInstanceIdentifiers();
+        var variant = new DPlayerDataPaths(@"c:/users/a/appdata/local/", @"d-player\")
+            .GetSingleInstanceIdentifiers();
+        var winui = new DPlayerDataPaths(@"C:\Users\A\AppData\Local", "D-player-winui")
+            .GetSingleInstanceIdentifiers();
+
+        Assert.StartsWith(@"Local\DPlayer.SingleInstance.", canonical.MutexName);
+        Assert.StartsWith("DPlayer.Activate.", canonical.ActivateMessageName);
+        Assert.Equal(@"Local\DPlayer.SingleInstance.".Length + 16, canonical.MutexName.Length);
+        Assert.Equal("DPlayer.Activate.".Length + 16, canonical.ActivateMessageName.Length);
+
+        Assert.Equal(canonical.MutexName, variant.MutexName);
+        Assert.Equal(canonical.ActivateMessageName, variant.ActivateMessageName);
+
+        Assert.NotEqual(canonical.MutexName, winui.MutexName);
+        Assert.NotEqual(canonical.ActivateMessageName, winui.ActivateMessageName);
+    }
 }

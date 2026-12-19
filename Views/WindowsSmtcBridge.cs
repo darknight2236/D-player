@@ -26,6 +26,7 @@ internal sealed class WindowsSmtcBridge : IDisposable
     private PlaylistViewModel? _hookedViewedPlaylist;
     private Track? _lastMetadataTrack;
     private byte[]? _lastAlbumArtBytes;
+    private bool _metadataInitialized;
     private InMemoryRandomAccessStream? _thumbnailStream;
     private int _metadataVersion;
 
@@ -222,9 +223,10 @@ internal sealed class WindowsSmtcBridge : IDisposable
         if (_smtc is null) return;
         var track = _vm.Player.CurrentTrack;
         var art = _vm.Player.AlbumArtBytes;
-        if (ReferenceEquals(track, _lastMetadataTrack) && ReferenceEquals(art, _lastAlbumArtBytes))
+        if (_metadataInitialized && ReferenceEquals(track, _lastMetadataTrack) && ReferenceEquals(art, _lastAlbumArtBytes))
             return;
 
+        _metadataInitialized = true;
         _lastMetadataTrack = track;
         _lastAlbumArtBytes = art;
         var version = ++_metadataVersion;
@@ -234,6 +236,8 @@ internal sealed class WindowsSmtcBridge : IDisposable
         {
             ReplaceThumbnailStream(null);
             updater.ClearAll();
+            updater.Type = MediaPlaybackType.Music;
+            updater.MusicProperties.Title = "D-player";
             updater.Update();
             return;
         }

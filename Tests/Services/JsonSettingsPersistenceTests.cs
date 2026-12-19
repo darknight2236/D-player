@@ -59,4 +59,41 @@ public sealed class JsonSettingsPersistenceTests : IDisposable
             TestContext.Current.CancellationToken);
         Assert.Contains("0.5", text);
     }
+
+    [Fact]
+    public async Task LoadAndUpdate_PreferredAsioDriver_DefaultsNullOnLegacyJson_AndRoundTripsOrthogonallyWithWasapiDevice()
+    {
+        Directory.CreateDirectory(_dir);
+        var path = Path.Combine(_dir, "settings.json");
+        await File.WriteAllTextAsync(
+            path,
+            """
+            {
+              "DefaultVolume": 0.75,
+              "OutputMode": "WasapiShared",
+              "PreferredDeviceId": "wasapi-1",
+              "PreferredDeviceName": "USB DAC"
+            }
+            """,
+            TestContext.Current.CancellationToken);
+
+        var persistence = new JsonSettingsPersistence(new DPlayerDataPaths { Root = _dir });
+
+        var legacy = await persistence.LoadAsync();
+        Assert.Null(legacy.PreferredAsioDriver);
+        Assert.Equal("wasapi-1", legacy.PreferredDeviceId);
+
+        await persistence.UpdateAsync(s => s with
+        {
+            OutputMode = "Asio",
+            PreferredAsioDriver = "Gustard USB Audio Device",
+            PreferredDeviceId = "wasapi-1",
+        });
+
+        var roundTripped = await persistence.LoadAsync();
+        Assert.Equal("Asio", roundTripped.OutputMode);
+        Assert.Equal("Gustard USB Audio Device", roundTripped.PreferredAsioDriver);
+        Assert.Equal("wasapi-1", roundTripped.PreferredDeviceId);
+        Assert.Equal("USB DAC", roundTripped.PreferredDeviceName);
+    }
 }

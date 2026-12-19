@@ -59,10 +59,11 @@ public sealed class JsonContractParityTests
         var settings = new AppSettings
         {
             DefaultVolume = 0.35f,
-            OutputMode = "WasapiExclusive",
+            OutputMode = "Asio",
             LibraryFolders = new[] { @"C:\Music" },
             PreferredDeviceId = "dev-1",
             PreferredDeviceName = "USB DAC",
+            PreferredAsioDriver = "Gustard USB Audio Device",
             EqualizerBands = new double[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 },
         };
 

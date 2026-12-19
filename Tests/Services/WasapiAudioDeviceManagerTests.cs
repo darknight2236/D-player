@@ -124,18 +124,22 @@ public sealed class WasapiAudioDeviceManagerTests
     {
         Assert.Equal(AudioOutputMode.WasapiExclusive, AudioOutputModes.ParseOrDefault("WasapiExclusive"));
         Assert.Equal(AudioOutputMode.WasapiExclusive, AudioOutputModes.ParseOrDefault("  wasapiexclusive "));
+        Assert.Equal(AudioOutputMode.Asio, AudioOutputModes.ParseOrDefault("Asio"));
+        Assert.Equal(AudioOutputMode.Asio, AudioOutputModes.ParseOrDefault("  asio "));
 
         Assert.Equal(AudioOutputMode.WasapiShared, AudioOutputModes.ParseOrDefault(null));
         Assert.Equal(AudioOutputMode.WasapiShared, AudioOutputModes.ParseOrDefault(""));
         Assert.Equal(AudioOutputMode.WasapiShared, AudioOutputModes.ParseOrDefault("   "));
         Assert.Equal(AudioOutputMode.WasapiShared, AudioOutputModes.ParseOrDefault("WasapiShared"));
-        Assert.Equal(AudioOutputMode.WasapiShared, AudioOutputModes.ParseOrDefault("Asio"));
+        Assert.Equal(AudioOutputMode.WasapiShared, AudioOutputModes.ParseOrDefault("UnknownMode"));
 
         Assert.Equal(AudioOutputMode.WasapiExclusive, AudioOutputModes.Normalize(AudioOutputMode.WasapiExclusive));
+        Assert.Equal(AudioOutputMode.Asio, AudioOutputModes.Normalize(AudioOutputMode.Asio));
         Assert.Equal(AudioOutputMode.WasapiShared, AudioOutputModes.Normalize(AudioOutputMode.WasapiShared));
         Assert.Equal(AudioOutputMode.WasapiShared, AudioOutputModes.Normalize((AudioOutputMode)99));
 
         Assert.Equal(AudioOutputModes.WasapiExclusiveValue, AudioOutputMode.WasapiExclusive.ToSettingValue());
+        Assert.Equal(AudioOutputModes.AsioValue, AudioOutputMode.Asio.ToSettingValue());
         Assert.Equal(AudioOutputModes.WasapiSharedValue, AudioOutputMode.WasapiShared.ToSettingValue());
         Assert.Equal(AudioOutputModes.WasapiSharedValue, ((AudioOutputMode)99).ToSettingValue());
     }

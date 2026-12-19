@@ -12,17 +12,20 @@ public sealed record AppSettings
     /// <summary>默认音量 0.0~1.0，VM 启动时套用并随用户拖动音量条持久化。</summary>
     public float DefaultVolume { get; init; } = 0.8f;
 
-    /// <summary>WASAPI 输出模式：WasapiShared / WasapiExclusive。</summary>
+    /// <summary>音频输出模式：WasapiShared / WasapiExclusive / Asio。</summary>
     public string OutputMode { get; init; } = "WasapiShared";
 
     /// <summary>音乐库根目录（多根、递归扫描）；空数组 = 尚未配置。</summary>
     public string[] LibraryFolders { get; init; } = Array.Empty<string>();
 
-    /// <summary>用户首选输出设备 ID；null 表示「系统默认输出」。</summary>
+    /// <summary>用户首选 WASAPI 输出设备 ID；null 表示「系统默认输出」。</summary>
     public string? PreferredDeviceId { get; init; }
 
-    /// <summary>用户首选输出设备的友好名称快照（供设备离线时显示）；<see cref="PreferredDeviceId"/> 为 null 时应为 null。</summary>
+    /// <summary>用户首选 WASAPI 输出设备的友好名称快照（供设备离线时显示）；<see cref="PreferredDeviceId"/> 为 null 时应为 null。</summary>
     public string? PreferredDeviceName { get; init; }
+
+    /// <summary>用户首选 ASIO 驱动名称（与 WASAPI 设备偏好正交独立）；null 表示尚未选择。</summary>
+    public string? PreferredAsioDriver { get; init; }
 
     /// <summary>上次播放的文件路径（断点续播：暂停/停止/切歌/关闭时写入，启动时据此就位）。</summary>
     public string? LastPlayedPath { get; init; }

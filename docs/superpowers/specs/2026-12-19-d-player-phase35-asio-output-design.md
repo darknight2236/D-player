@@ -1,7 +1,7 @@
 # Phase 35 设计：ASIO 音频输出模式支持（Core + WPF）
 
 - 日期：2026-12-19
-- 状态：草案 · 待评审
+- 状态：已交付并验收（2026-12-19，详见 [Phase 35 验收](../../PHASE35-ACCEPTANCE.md)）
 - 代码基线：`master` / `b125ebe`（Phase 34 同规格采样级无缝播放已合入；默认 472 + 真实音频 8 = 480 测；`D-player.WinUI` 壳继续冻结）
 - 规格尺度：完整特性项目（Project）
 - 关联：[Phase 34 验收](../../PHASE34-ACCEPTANCE.md) · [Phase 32 验收](../../PHASE32-ACCEPTANCE.md) · [架构耦合分析](../../COUPLING.md)

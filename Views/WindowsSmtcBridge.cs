@@ -108,7 +108,19 @@ internal sealed class WindowsSmtcBridge : IDisposable
     private void OnPlayerPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (_disposed || _smtc is null) return;
-        switch (e.PropertyName)
+        if (!_dispatcher.CheckAccess())
+        {
+            var propertyName = e.PropertyName;
+            _ = _dispatcher.BeginInvoke(() => HandlePlayerPropertyChanged(propertyName));
+            return;
+        }
+        HandlePlayerPropertyChanged(e.PropertyName);
+    }
+
+    private void HandlePlayerPropertyChanged(string? propertyName)
+    {
+        if (_disposed || _smtc is null) return;
+        switch (propertyName)
         {
             case nameof(PlayerViewModel.CurrentTrack):
                 SyncButtonsAndStatus();
@@ -134,16 +146,36 @@ internal sealed class WindowsSmtcBridge : IDisposable
     private void OnPlaylistsPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (_disposed || _smtc is null) return;
-        if (e.PropertyName is nameof(PlaylistsViewModel.CurrentPlaylistId) or nameof(PlaylistsViewModel.ViewedPlaylist))
+        if (e.PropertyName is not (nameof(PlaylistsViewModel.CurrentPlaylistId) or nameof(PlaylistsViewModel.ViewedPlaylist)))
+            return;
+
+        if (!_dispatcher.CheckAccess())
         {
-            RefreshPlaylistCommandHooks();
-            SyncButtonsAndStatus();
+            _ = _dispatcher.BeginInvoke(() =>
+            {
+                if (_disposed || _smtc is null) return;
+                RefreshPlaylistCommandHooks();
+                SyncButtonsAndStatus();
+            });
+            return;
         }
+        RefreshPlaylistCommandHooks();
+        SyncButtonsAndStatus();
     }
 
     private void OnPlaylistsStateChanged(object? sender, EventArgs e)
     {
         if (_disposed || _smtc is null) return;
+        if (!_dispatcher.CheckAccess())
+        {
+            _ = _dispatcher.BeginInvoke(() =>
+            {
+                if (_disposed || _smtc is null) return;
+                RefreshPlaylistCommandHooks();
+                SyncButtonsAndStatus();
+            });
+            return;
+        }
         RefreshPlaylistCommandHooks();
         SyncButtonsAndStatus();
     }
@@ -151,6 +183,15 @@ internal sealed class WindowsSmtcBridge : IDisposable
     private void OnPlaylistCommandCanExecuteChanged(object? sender, EventArgs e)
     {
         if (_disposed || _smtc is null) return;
+        if (!_dispatcher.CheckAccess())
+        {
+            _ = _dispatcher.BeginInvoke(() =>
+            {
+                if (_disposed || _smtc is null) return;
+                SyncButtonsAndStatus();
+            });
+            return;
+        }
         SyncButtonsAndStatus();
     }
 

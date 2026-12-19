@@ -27,6 +27,9 @@ public partial class PlayerBar : UserControl
     private const double MidVolumeWidth = 56;
     private const double WheelVolumeStep = 0.05;
     private const int VolumePopupCloseDelayMs = 180;
+    // MenuPopupAnimation=Fade 下 Popup.HideWindow 约 150ms 后才触发 Closed，用于阻断同次按钮重击反弹。
+    private const int OutputMenuReopenSuppressMs = 250;
+    private const int OutputMenuClosedSuppressMs = 120;
 
     private sealed record OfflineItemTag(string Value);
 
@@ -270,7 +273,7 @@ public partial class PlayerBar : UserControl
         if (_activeOutputMenu is not { } activeMenu)
             return false;
         _activeOutputMenu = null;
-        _suppressReopenUntilTick = Environment.TickCount64 + 250;
+        _suppressReopenUntilTick = Environment.TickCount64 + OutputMenuReopenSuppressMs;
         if (activeMenu.IsOpen)
             activeMenu.IsOpen = false;
         return true;
@@ -310,8 +313,8 @@ public partial class PlayerBar : UserControl
             if (!ReferenceEquals(_activeOutputMenu, menu))
                 return;
             _activeOutputMenu = null;
-            if (!closedExplicitly)
-                _suppressReopenUntilTick = Math.Max(_suppressReopenUntilTick, Environment.TickCount64 + 120);
+            if (!closedExplicitly && OutputDeviceButton.IsMouseOver)
+                _suppressReopenUntilTick = Math.Max(_suppressReopenUntilTick, Environment.TickCount64 + OutputMenuClosedSuppressMs);
         };
 
         var sharedModeItem = new MenuItem { Header = "WASAPI 共享模式", IsChecked = vm.OutputMode == AudioOutputMode.WasapiShared };
@@ -352,10 +355,7 @@ public partial class PlayerBar : UserControl
         defaultItem.Click += (_, _) => SelectOutputDeviceFromMenuAsync(menu, vm, null, null);
         menu.Items.Add(defaultItem);
 
-        menu.Items.Add(new Separator
-        {
-            Style = (Style)FindResource("OutputDeviceMenuSeparatorStyle")
-        });
+        menu.Items.Add(new Separator { Style = (Style)FindResource("OutputDeviceMenuSeparatorStyle") });
 
         var devices = vm.GetAvailableOutputDevices();
         var hasSelectedOnline = false;
@@ -370,9 +370,7 @@ public partial class PlayerBar : UserControl
             var deviceName = device.Name;
             var item = new MenuItem
             {
-                Header = device.IsDefault
-                    ? CreateTaggedMenuHeader(deviceName, "（系统默认）")
-                    : deviceName,
+                Header = device.IsDefault ? CreateTaggedMenuHeader(deviceName, "（系统默认）") : deviceName,
                 Tag = deviceId,
                 IsChecked = isSelected
             };
@@ -395,13 +393,7 @@ public partial class PlayerBar : UserControl
         }
 
         if (devices.Count == 0 && vm.SelectedDeviceId is null)
-        {
-            menu.Items.Add(new MenuItem
-            {
-                IsEnabled = false,
-                Header = "未检测到可用音频输出设备"
-            });
-        }
+            menu.Items.Add(new MenuItem { IsEnabled = false, Header = "未检测到可用音频输出设备" });
     }
 
     private void PopulateAsioDriversMenu(ContextMenu menu, PlayerViewModel vm)
@@ -441,18 +433,12 @@ public partial class PlayerBar : UserControl
         }
 
         if (drivers.Count == 0 && vm.SelectedAsioDriver is null)
-        {
-            menu.Items.Add(new MenuItem
-            {
-                IsEnabled = false,
-                Header = "未检测到已安装的 ASIO 驱动"
-            });
-        }
+            menu.Items.Add(new MenuItem { IsEnabled = false, Header = "未检测到已安装的 ASIO 驱动" });
     }
 
     private void UpdateDeviceSectionChecks(ContextMenu menu, PlayerViewModel vm)
     {
-        var hasStaleOffline = false;
+        List<MenuItem>? staleOfflineItems = null;
         for (var i = 4; i < menu.Items.Count; i++)
         {
             if (menu.Items[i] is not MenuItem item || !item.IsEnabled)
@@ -479,15 +465,27 @@ public partial class PlayerBar : UserControl
 
             item.IsChecked = shouldCheck;
             if (item.Tag is OfflineItemTag && !shouldCheck)
-                hasStaleOffline = true;
+                (staleOfflineItems ??= new List<MenuItem>(1)).Add(item);
         }
 
-        if (hasStaleOffline)
+        if (staleOfflineItems is not null)
         {
             _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
             {
-                if (menu.IsOpen)
+                if (!menu.IsOpen) return;
+                foreach (var stale in staleOfflineItems)
+                {
+                    if (!stale.IsChecked)
+                        menu.Items.Remove(stale);
+                }
+
+                // 若移除失效离线项后下方无任何在线设备/驱动，补回空列表提示。
+                var hasRemainingTarget = menu.Items.Count > (vm.IsAsioMode ? 4 : 6);
+                if (!hasRemainingTarget &&
+                    ((vm.IsAsioMode && vm.SelectedAsioDriver is null) || (!vm.IsAsioMode && vm.SelectedDeviceId is null)))
+                {
                     RebuildOutputDeviceSection(menu, vm);
+                }
             }));
         }
     }

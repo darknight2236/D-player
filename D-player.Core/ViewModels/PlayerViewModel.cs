@@ -95,7 +95,11 @@ public partial class PlayerViewModel : ObservableObject
 
     public string SampleRateText =>
         CurrentTrack?.SampleRate is { } sr
-            ? (IsExclusiveMode ? $"{sr:N0} Hz · 独占" : $"{sr:N0} Hz")
+            ? (IsAsioMode
+                ? $"{sr:N0} Hz · ASIO"
+                : IsExclusiveMode
+                    ? $"{sr:N0} Hz · 独占"
+                    : $"{sr:N0} Hz")
             : "";
 
     /// <summary>音量百分比展示文本（0%–100% 整数，供窄窗悬浮音量胶囊绑定）。</summary>

@@ -262,7 +262,7 @@ public partial class PlayerBar : UserControl
         var sharedModeItem = new MenuItem
         {
             Header = "WASAPI 共享模式",
-            IsChecked = !vm.IsExclusiveMode
+            IsChecked = vm.OutputMode == AudioOutputMode.WasapiShared
         };
         sharedModeItem.Click += (_, _) => SelectOutputModeFromMenuAsync(vm, AudioOutputMode.WasapiShared);
         menu.Items.Add(sharedModeItem);
@@ -270,16 +270,38 @@ public partial class PlayerBar : UserControl
         var exclusiveModeItem = new MenuItem
         {
             Header = "WASAPI 独占模式",
-            IsChecked = vm.IsExclusiveMode
+            IsChecked = vm.OutputMode == AudioOutputMode.WasapiExclusive
         };
         exclusiveModeItem.Click += (_, _) => SelectOutputModeFromMenuAsync(vm, AudioOutputMode.WasapiExclusive);
         menu.Items.Add(exclusiveModeItem);
+
+        var asioModeItem = new MenuItem
+        {
+            Header = "ASIO 模式",
+            IsChecked = vm.OutputMode == AudioOutputMode.Asio
+        };
+        asioModeItem.Click += (_, _) => SelectOutputModeFromMenuAsync(vm, AudioOutputMode.Asio);
+        menu.Items.Add(asioModeItem);
 
         menu.Items.Add(new Separator
         {
             Style = (Style)FindResource("OutputDeviceMenuSeparatorStyle")
         });
 
+        if (vm.IsAsioMode)
+        {
+            PopulateAsioDriversMenu(menu, vm);
+        }
+        else
+        {
+            PopulateWasapiDevicesMenu(menu, vm);
+        }
+
+        menu.IsOpen = true;
+    }
+
+    private void PopulateWasapiDevicesMenu(ContextMenu menu, PlayerViewModel vm)
+    {
         var defaultItem = new MenuItem
         {
             Header = "系统默认输出",
@@ -336,8 +358,50 @@ public partial class PlayerBar : UserControl
                 Header = "未检测到可用音频输出设备"
             });
         }
+    }
 
-        menu.IsOpen = true;
+    private void PopulateAsioDriversMenu(ContextMenu menu, PlayerViewModel vm)
+    {
+        var drivers = vm.GetAvailableAsioDrivers();
+        var hasSelectedInstalled = false;
+
+        foreach (var driver in drivers)
+        {
+            var isSelected = vm.SelectedAsioDriver is not null &&
+                string.Equals(vm.SelectedAsioDriver, driver, StringComparison.OrdinalIgnoreCase);
+            if (isSelected)
+                hasSelectedInstalled = true;
+
+            var driverName = driver;
+            var item = new MenuItem
+            {
+                Header = driverName,
+                IsChecked = isSelected
+            };
+            item.Click += (_, _) => SelectAsioDriverFromMenuAsync(vm, driverName);
+            menu.Items.Add(item);
+        }
+
+        if (vm.SelectedAsioDriver is not null && !hasSelectedInstalled)
+        {
+            var missingDriver = vm.SelectedAsioDriver;
+            var missingItem = new MenuItem
+            {
+                Header = CreateTaggedMenuHeader(missingDriver, "（未安装）"),
+                IsChecked = true
+            };
+            missingItem.Click += (_, _) => SelectAsioDriverFromMenuAsync(vm, missingDriver);
+            menu.Items.Add(missingItem);
+        }
+
+        if (drivers.Count == 0 && vm.SelectedAsioDriver is null)
+        {
+            menu.Items.Add(new MenuItem
+            {
+                IsEnabled = false,
+                Header = "未检测到已安装的 ASIO 驱动"
+            });
+        }
     }
 
     private StackPanel CreateTaggedMenuHeader(string name, string suffix)
@@ -369,6 +433,23 @@ public partial class PlayerBar : UserControl
             var owner = Window.GetWindow(this);
             if (owner is { IsLoaded: true } || owner is null)
                 ConfirmDialog.ShowError(owner, "错误", $"切换输出设备失败：{ex.Message}");
+            else
+                System.Diagnostics.Trace.TraceError(ex.ToString());
+        }
+    }
+
+    private async void SelectAsioDriverFromMenuAsync(
+        PlayerViewModel vm, string? driverName)
+    {
+        try
+        {
+            await vm.SelectAsioDriverAsync(driverName);
+        }
+        catch (Exception ex)
+        {
+            var owner = Window.GetWindow(this);
+            if (owner is { IsLoaded: true } || owner is null)
+                ConfirmDialog.ShowError(owner, "错误", $"切换 ASIO 驱动失败：{ex.Message}");
             else
                 System.Diagnostics.Trace.TraceError(ex.ToString());
         }

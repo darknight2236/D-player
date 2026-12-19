@@ -1,0 +1,217 @@
+using DPlayer.Configuration;
+using DPlayer.Models;
+using DPlayer.Services;
+using DPlayer.ViewModels;
+using Microsoft.Extensions.Options;
+using NSubstitute;
+using Xunit;
+
+namespace DPlayer.Tests.ViewModels;
+
+public sealed class PlayerViewModelAsioTests
+{
+    private static (PlayerViewModel Vm, IPlaybackService Player, ISettingsPersistence Persistence, IAudioDeviceManager DeviceManager)
+        CreateFixture(AppSettings? initialSettings = null)
+    {
+        var player = Substitute.For<IPlaybackService>();
+        var persistence = Substitute.For<ISettingsPersistence>();
+        var deviceManager = Substitute.For<IAudioDeviceManager>();
+        var settings = initialSettings ?? new AppSettings();
+
+        persistence.LoadAsync().Returns(Task.FromResult(settings));
+        persistence.UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>())
+            .Returns(ci =>
+            {
+                var updater = ci.Arg<Func<AppSettings, AppSettings>>();
+                settings = updater(settings);
+                return Task.CompletedTask;
+            });
+
+        var vm = new PlayerViewModel(player, persistence, Options.Create(settings), deviceManager);
+        return (vm, player, persistence, deviceManager);
+    }
+
+    [Fact]
+    public void Initialize_RestoresAsioModeAndPreferredDriver_AndFormatsToolTipAndSampleRateBadge()
+    {
+        var initial = new AppSettings
+        {
+            OutputMode = AudioOutputModes.AsioValue,
+            PreferredAsioDriver = "Gustard USB Audio Device"
+        };
+        var (vm, player, _, deviceManager) = CreateFixture(initial);
+        Assert.Equal(AudioOutputMode.Asio, vm.OutputMode);
+        Assert.True(vm.IsAsioMode);
+        Assert.False(vm.IsExclusiveMode);
+        Assert.True(vm.HasCustomOutputSettings);
+        Assert.Equal("Gustard USB Audio Device", vm.SelectedAsioDriver);
+        Assert.Equal("音频输出：Gustard USB Audio Device（ASIO）", vm.OutputDeviceToolTip);
+        deviceManager.DidNotReceive().EnumerateDevices();
+        deviceManager.DidNotReceive().EnumerateAsioDrivers();
+
+        player.TrackChanged += Raise.Event<Action<Track?>>(new Track(
+            @"D:\Music\hi-res.flac",
+            "HiRes",
+            "Artist",
+            "Album",
+            null,
+            null,
+            96000,
+            null,
+            TimeSpan.FromMinutes(3),
+            1));
+        Assert.Equal("96,000 Hz · ASIO", vm.SampleRateText);
+    }
+
+    [Fact]
+    public async Task SelectOutputModeAsync_FirstSwitchToAsio_AutoSelectsOnlyWhenSingleDriverInstalled_AndNeverBlindPicksAmongMultipleDrivers()
+    {
+        // 1) 多驱动：绝不盲选首项 DSDTranscoder
+        var multiState = new AppSettings();
+        var (multiVm, multiPlayer, multiPersistence, multiMgr) = CreateFixture(multiState);
+        multiPersistence.UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>())
+            .Returns(ci =>
+            {
+                multiState = ci.Arg<Func<AppSettings, AppSettings>>()(multiState);
+                return Task.CompletedTask;
+            });
+        multiMgr.EnumerateAsioDrivers().Returns(new[] { "DSDTranscoder", "Gustard USB Audio Device" });
+
+        await multiVm.SelectOutputModeAsync(AudioOutputMode.Asio);
+
+        Assert.Equal(AudioOutputMode.Asio, multiVm.OutputMode);
+        Assert.Null(multiVm.SelectedAsioDriver);
+        Assert.Equal(AudioOutputModes.AsioValue, multiState.OutputMode);
+        Assert.Null(multiState.PreferredAsioDriver);
+        await multiPlayer.Received(1).SwitchOutputAsync();
+
+        // 2) 单驱动：自动选中并同步持久化
+        var singleState = new AppSettings();
+        var (singleVm, singlePlayer, singlePersistence, singleMgr) = CreateFixture(singleState);
+        singlePersistence.UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>())
+            .Returns(ci =>
+            {
+                singleState = ci.Arg<Func<AppSettings, AppSettings>>()(singleState);
+                return Task.CompletedTask;
+            });
+        singleMgr.EnumerateAsioDrivers().Returns(new[] { "Gustard USB Audio Device" });
+
+        await singleVm.SelectOutputModeAsync(AudioOutputMode.Asio);
+
+        Assert.Equal(AudioOutputMode.Asio, singleVm.OutputMode);
+        Assert.Equal("Gustard USB Audio Device", singleVm.SelectedAsioDriver);
+        Assert.Equal(AudioOutputModes.AsioValue, singleState.OutputMode);
+        Assert.Equal("Gustard USB Audio Device", singleState.PreferredAsioDriver);
+        singleMgr.Received(1).SelectAsioDriver("Gustard USB Audio Device");
+        await singlePlayer.Received(1).SwitchOutputAsync();
+    }
+
+    [Fact]
+    public async Task SelectAsioDriverAsync_UpdatesPreferenceOrthogonallyFromWasapi_AndSharesGenerationGuardWithModeSwitch()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var initial = new AppSettings
+        {
+            OutputMode = AudioOutputModes.AsioValue,
+            PreferredDeviceId = "wasapi-dac-1",
+            PreferredDeviceName = "USB DAC"
+        };
+        var (vm, player, persistence, _) = CreateFixture(initial);
+
+        var firstPersistGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondPersistGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int persistCalls = 0;
+
+        persistence.UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>())
+            .Returns(_ =>
+            {
+                int call = Interlocked.Increment(ref persistCalls);
+                return call == 1 ? firstPersistGate.Task : secondPersistGate.Task;
+            });
+
+        var t1 = vm.SelectAsioDriverAsync("Topping USB Audio Device");
+        var t2 = vm.SelectAsioDriverAsync("Gustard USB Audio Device");
+
+        // 旧调用先落盘返回 → 因代际已被新调用递增，不得触发过期 SwitchOutputAsync
+        firstPersistGate.TrySetResult();
+        await t1.WaitAsync(ct);
+        await player.DidNotReceive().SwitchOutputAsync();
+
+        // 最新调用落盘返回 → 仅触发 1 次切流，且 WASAPI 设备偏好完整保留
+        secondPersistGate.TrySetResult();
+        await t2.WaitAsync(ct);
+
+        Assert.Equal("Gustard USB Audio Device", vm.SelectedAsioDriver);
+        Assert.Equal("wasapi-dac-1", vm.SelectedDeviceId);
+        Assert.Equal("USB DAC", vm.SelectedDeviceName);
+        await player.Received(1).SwitchOutputAsync();
+    }
+
+    [Fact]
+    public async Task SwitchingBetweenWasapiAndAsio_PreservesBothDeviceAndDriverPreferencesIndependently()
+    {
+        var initial = new AppSettings
+        {
+            OutputMode = AudioOutputModes.AsioValue,
+            PreferredAsioDriver = "Gustard USB Audio Device",
+            PreferredDeviceId = "dac-1",
+            PreferredDeviceName = "Gustard WASAPI"
+        };
+        var (vm, _, _, _) = CreateFixture(initial);
+
+        await vm.SelectOutputModeAsync(AudioOutputMode.WasapiShared);
+        Assert.Equal(AudioOutputMode.WasapiShared, vm.OutputMode);
+        Assert.Equal("dac-1", vm.SelectedDeviceId);
+        Assert.Equal("Gustard WASAPI", vm.SelectedDeviceName);
+        Assert.Equal("Gustard USB Audio Device", vm.SelectedAsioDriver);
+
+        await vm.SelectOutputModeAsync(AudioOutputMode.Asio);
+        Assert.Equal(AudioOutputMode.Asio, vm.OutputMode);
+        Assert.Equal("Gustard USB Audio Device", vm.SelectedAsioDriver);
+        Assert.Equal("dac-1", vm.SelectedDeviceId);
+    }
+
+    [Fact]
+    public async Task ApplyDialogOutputDeviceAsync_PreservesStartupHeadlessStandby_AndSkipsSwitchWhenOnlyInactiveModeDraftChanged()
+    {
+        var initial = new AppSettings
+        {
+            OutputMode = AudioOutputModes.WasapiSharedValue,
+            PreferredDeviceId = "dac-1",
+            PreferredDeviceName = "DAC"
+        };
+        var (vm, player, _, _) = CreateFixture(initial);
+        // 模拟启动断点续播 attachOutput: false 无输出待命态
+        player.IsOutputUnavailable.Returns(true);
+
+        await vm.ApplyDialogOutputDeviceAsync(
+            "dac-1", "DAC", AudioOutputMode.WasapiShared, "Gustard USB Audio Device", updateAsioDriver: true);
+
+        Assert.Equal("Gustard USB Audio Device", vm.SelectedAsioDriver);
+        await player.DidNotReceive().SwitchOutputAsync();
+
+        // 切入 ASIO 模式后才真正变更活动输出目标 → 触发 1 次切流
+        await vm.ApplyDialogOutputDeviceAsync(
+            "dac-1", "DAC", AudioOutputMode.Asio, "Gustard USB Audio Device", updateAsioDriver: true);
+
+        Assert.Equal(AudioOutputMode.Asio, vm.OutputMode);
+        await player.Received(1).SwitchOutputAsync();
+    }
+
+    [Fact]
+    public async Task OpenAsioControlPanelAsync_DelegatesToDeviceManager_AndPropagatesTranslatedException()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (vm, _, _, deviceManager) = CreateFixture();
+        deviceManager.OpenAsioControlPanelAsync("Gustard USB Audio Device").Returns(Task.CompletedTask);
+        deviceManager.OpenAsioControlPanelAsync("Topping USB Audio Device")
+            .Returns(Task.FromException(new AudioOutputUnavailableException("Topping USB Audio Device", "硬件未连接")));
+
+        await vm.OpenAsioControlPanelAsync("Gustard USB Audio Device").WaitAsync(ct);
+        await deviceManager.Received(1).OpenAsioControlPanelAsync("Gustard USB Audio Device");
+
+        var ex = await Assert.ThrowsAsync<AudioOutputUnavailableException>(
+            () => vm.OpenAsioControlPanelAsync("Topping USB Audio Device").WaitAsync(ct));
+        Assert.Contains("硬件未连接", ex.Message);
+    }
+}

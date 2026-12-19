@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using DPlayer.Models;
@@ -8,7 +9,7 @@ using DPlayer.ViewModels;
 namespace DPlayer.Views.Dialogs;
 
 /// <summary>
-/// 设置对话框。模态显示，支持默认音量、音频输出设备、音乐库根目录与频谱可视化配置。
+/// 设置对话框。模态显示，支持默认音量、音频输出设备与三态输出模式、ASIO 控制面板、音乐库根目录与频谱可视化配置。
 /// 与 PromptDialog 模式一致：静态 Show() 工厂 + modal ShowDialog()。
 /// </summary>
 public partial class SettingsDialog : Window
@@ -29,10 +30,14 @@ public partial class SettingsDialog : Window
     private const string ExclusiveModeHint =
         "WASAPI 独占模式 · 绕过系统混音器按原生采样率直通，播放/暂停期间其他程序无法使用该设备";
 
+    private const string AsioModeHint =
+        "ASIO 模式 · 绕过 Windows 音频栈按原生采样率直通驱动，需对应硬件已连接并开启电源";
+
     private static readonly OutputModeOption[] OutputModeOptions =
     {
         new(AudioOutputMode.WasapiShared, "WASAPI 共享模式"),
         new(AudioOutputMode.WasapiExclusive, "WASAPI 独占模式"),
+        new(AudioOutputMode.Asio, "ASIO 模式"),
     };
 
     private readonly ISettingsPersistence _persistence;
@@ -40,10 +45,22 @@ public partial class SettingsDialog : Window
     private readonly PlayerViewModel? _playerViewModel;
     private readonly IFileDialogService _fileDialog;
     private readonly ObservableCollection<string> _libraryFoldersDraft = new();
+
     private bool _libraryFoldersLoaded;
     private bool _outputDeviceLoaded;
     private bool _outputModeLoaded;
+    private bool _isUpdatingDeviceCombo;
+    private bool _isOpeningControlPanel;
+
+    private List<OutputDeviceOption> _wasapiOptions = new();
+    private OutputDeviceOption _wasapiDraftSelection = new(null, null, "系统默认输出");
+    private IReadOnlyList<string> _installedAsioDrivers = Array.Empty<string>();
+    private string? _asioDraftDriver;
+    private AudioOutputMode _activeDraftMode = AudioOutputMode.WasapiShared;
+
     private OutputDeviceOption? _savedOutputSelection;
+    private string? _savedAsioDriver;
+    private bool _hasSavedAsioDriver;
     private AudioOutputMode? _savedOutputMode;
 
     public SettingsDialog(
@@ -60,7 +77,6 @@ public partial class SettingsDialog : Window
         ArgumentNullException.ThrowIfNull(fileDialog);
         _fileDialog = fileDialog;
         InitializeComponent();
-        // 草稿集合在构造期就绑定：设置加载失败时列表仍可用（只是为空）。
         LibraryFoldersList.ItemsSource = _libraryFoldersDraft;
         OutputModeComboBox.ItemsSource = OutputModeOptions;
         OutputModeComboBox.SelectedItem = OutputModeOptions[0];
@@ -84,26 +100,50 @@ public partial class SettingsDialog : Window
         };
         var saved = dlg.ShowDialog() == true;
         if (saved && playerViewModel is not null &&
-            (dlg._savedOutputSelection is not null || dlg._savedOutputMode is not null))
+            (dlg._savedOutputSelection is not null || dlg._savedOutputMode is not null || dlg._hasSavedAsioDriver))
         {
             var selection = dlg._savedOutputSelection
                 ?? new OutputDeviceOption(playerViewModel.SelectedDeviceId, playerViewModel.SelectedDeviceName, "");
             var savedMode = dlg._savedOutputMode ?? playerViewModel.OutputMode;
-            _ = ApplySavedOutputDeviceAsync(owner, playerViewModel, selection, savedMode);
+            _ = ApplySavedOutputDeviceAsync(
+                owner,
+                playerViewModel,
+                selection,
+                savedMode,
+                dlg._savedAsioDriver,
+                dlg._hasSavedAsioDriver);
         }
 
         return saved;
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (_isOpeningControlPanel)
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        base.OnClosing(e);
     }
 
     private static async Task ApplySavedOutputDeviceAsync(
         Window? owner,
         PlayerViewModel playerViewModel,
         OutputDeviceOption selection,
-        AudioOutputMode savedMode)
+        AudioOutputMode savedMode,
+        string? savedAsioDriver,
+        bool updateAsioDriver)
     {
         try
         {
-            await playerViewModel.ApplyDialogOutputDeviceAsync(selection.Id, selection.Name, savedMode);
+            await playerViewModel.ApplyDialogOutputDeviceAsync(
+                selection.Id,
+                selection.Name,
+                savedMode,
+                savedAsioDriver,
+                updateAsioDriver);
         }
         catch (Exception ex)
         {
@@ -138,14 +178,14 @@ public partial class SettingsDialog : Window
                 _libraryFoldersDraft.Add(root);
             _libraryFoldersLoaded = true;
 
-            // Phase 31: 音频输出设备下拉列表（保留断电/未连接设备的持久化偏好）
+            // Phase 31: 构建 WASAPI 输出设备选项快照与初始草稿
             var defaultOption = new OutputDeviceOption(null, null, "系统默认输出");
-            var options = new List<OutputDeviceOption> { defaultOption };
+            var wasapiOptions = new List<OutputDeviceOption> { defaultOption };
             var devices = _playerViewModel?.GetAvailableOutputDevices() ?? Array.Empty<AudioDeviceInfo>();
             foreach (var device in devices)
             {
                 var displayName = device.IsDefault ? $"{device.Name}（系统默认）" : device.Name;
-                options.Add(new OutputDeviceOption(device.Id, device.Name, displayName));
+                wasapiOptions.Add(new OutputDeviceOption(device.Id, device.Name, displayName));
             }
 
             var preferredId = string.IsNullOrWhiteSpace(settings.PreferredDeviceId)
@@ -155,36 +195,54 @@ public partial class SettingsDialog : Window
                 ? null
                 : settings.PreferredDeviceName.Trim();
 
-            var selectedOption = defaultOption;
+            var selectedWasapi = defaultOption;
             if (preferredId is not null)
             {
-                var matched = options.FirstOrDefault(
+                var matched = wasapiOptions.FirstOrDefault(
                     o => o.Id is not null && string.Equals(o.Id, preferredId, StringComparison.OrdinalIgnoreCase));
                 if (matched is not null)
                 {
-                    selectedOption = matched;
+                    selectedWasapi = matched;
                 }
                 else
                 {
-                    selectedOption = new OutputDeviceOption(
+                    selectedWasapi = new OutputDeviceOption(
                         preferredId,
                         preferredName,
                         $"{preferredName ?? "已选设备"}（未连接）");
-                    options.Add(selectedOption);
+                    wasapiOptions.Add(selectedWasapi);
                 }
             }
 
-            OutputDeviceComboBox.ItemsSource = options;
-            OutputDeviceComboBox.SelectedItem = selectedOption;
-            _outputDeviceLoaded = true;
+            _wasapiOptions = wasapiOptions;
+            _wasapiDraftSelection = selectedWasapi;
 
-            // Phase 32: 输出模式下拉回显与动态说明文案
+            // Phase 35: 构建已安装 ASIO 驱动快照与独立草稿
+            _installedAsioDrivers = _playerViewModel?.GetAvailableAsioDrivers() ?? Array.Empty<string>();
+            _asioDraftDriver = string.IsNullOrWhiteSpace(settings.PreferredAsioDriver)
+                ? null
+                : settings.PreferredAsioDriver.Trim();
+
             var parsedMode = AudioOutputModes.ParseOrDefault(settings.OutputMode);
-            var selectedModeOption = OutputModeOptions.FirstOrDefault(o => o.Mode == parsedMode)
-                ?? OutputModeOptions[0];
-            OutputModeComboBox.SelectedItem = selectedModeOption;
-            UpdateOutputModeHint(selectedModeOption.Mode);
+            _activeDraftMode = parsedMode;
+
+            _isUpdatingDeviceCombo = true;
+            try
+            {
+                var selectedModeOption = OutputModeOptions.FirstOrDefault(o => o.Mode == parsedMode)
+                    ?? OutputModeOptions[0];
+                OutputModeComboBox.SelectedItem = selectedModeOption;
+                PopulateOutputDeviceComboForMode(parsedMode);
+            }
+            finally
+            {
+                _isUpdatingDeviceCombo = false;
+            }
+
+            UpdateOutputModeHint(parsedMode);
+            _outputDeviceLoaded = true;
             _outputModeLoaded = true;
+            UpdateAsioControlPanelButtonState();
         }
         catch
         {
@@ -200,8 +258,115 @@ public partial class SettingsDialog : Window
 
     private void OutputModeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (OutputModeComboBox.SelectedItem is OutputModeOption option)
+        if (OutputModeComboBox.SelectedItem is not OutputModeOption option)
+            return;
+
+        if (!_outputModeLoaded || _isUpdatingDeviceCombo)
+        {
             UpdateOutputModeHint(option.Mode);
+            return;
+        }
+
+        CaptureCurrentModeDraft();
+        _activeDraftMode = option.Mode;
+
+        _isUpdatingDeviceCombo = true;
+        try
+        {
+            PopulateOutputDeviceComboForMode(option.Mode);
+        }
+        finally
+        {
+            _isUpdatingDeviceCombo = false;
+        }
+
+        UpdateOutputModeHint(option.Mode);
+        UpdateAsioControlPanelButtonState();
+    }
+
+    private void OutputDeviceComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isUpdatingDeviceCombo || !_outputDeviceLoaded)
+            return;
+
+        CaptureCurrentModeDraft();
+        UpdateAsioControlPanelButtonState();
+    }
+
+    private void CaptureCurrentModeDraft()
+    {
+        if (OutputDeviceComboBox.SelectedItem is not OutputDeviceOption selected)
+            return;
+
+        if (_activeDraftMode == AudioOutputMode.Asio)
+            _asioDraftDriver = string.IsNullOrWhiteSpace(selected.Id) ? null : selected.Id.Trim();
+        else
+            _wasapiDraftSelection = selected;
+    }
+
+    private void PopulateOutputDeviceComboForMode(AudioOutputMode mode)
+    {
+        if (mode != AudioOutputMode.Asio)
+        {
+            OutputDeviceComboBox.ItemsSource = _wasapiOptions;
+            OutputDeviceComboBox.SelectedItem = _wasapiDraftSelection;
+            OutputDeviceComboBox.IsEnabled = !_isOpeningControlPanel;
+            return;
+        }
+
+        var options = new List<OutputDeviceOption>();
+        OutputDeviceOption selected;
+
+        if (_installedAsioDrivers.Count == 0 && _asioDraftDriver is null)
+        {
+            selected = new OutputDeviceOption(null, null, "未检测到已安装的 ASIO 驱动");
+            options.Add(selected);
+            OutputDeviceComboBox.ItemsSource = options;
+            OutputDeviceComboBox.SelectedItem = selected;
+            OutputDeviceComboBox.IsEnabled = false;
+            return;
+        }
+
+        if (_asioDraftDriver is null && _installedAsioDrivers.Count == 1)
+            _asioDraftDriver = _installedAsioDrivers[0];
+
+        OutputDeviceOption? placeholder = null;
+        if (_asioDraftDriver is null && _installedAsioDrivers.Count >= 2)
+        {
+            placeholder = new OutputDeviceOption(null, null, "请选择 ASIO 驱动…");
+            options.Add(placeholder);
+        }
+
+        OutputDeviceOption? matched = null;
+        foreach (var driver in _installedAsioDrivers)
+        {
+            var opt = new OutputDeviceOption(driver, driver, driver);
+            options.Add(opt);
+            if (_asioDraftDriver is not null &&
+                string.Equals(driver, _asioDraftDriver, StringComparison.OrdinalIgnoreCase))
+            {
+                matched = opt;
+                _asioDraftDriver = driver;
+            }
+        }
+
+        if (matched is not null)
+        {
+            selected = matched;
+        }
+        else if (_asioDraftDriver is not null)
+        {
+            selected = new OutputDeviceOption(_asioDraftDriver, _asioDraftDriver, $"{_asioDraftDriver}（未安装）");
+            options.Add(selected);
+        }
+        else
+        {
+            selected = placeholder ?? options[0];
+        }
+
+        OutputDeviceComboBox.ItemsSource = options;
+        OutputDeviceComboBox.SelectedItem = selected;
+        OutputDeviceComboBox.IsEnabled = !_isOpeningControlPanel;
     }
 
     private void UpdateOutputModeHint(AudioOutputMode mode)
@@ -209,9 +374,72 @@ public partial class SettingsDialog : Window
         if (OutputModeHintText is null)
             return;
 
-        OutputModeHintText.Text = mode == AudioOutputMode.WasapiExclusive
-            ? ExclusiveModeHint
-            : SharedModeHint;
+        OutputModeHintText.Text = mode switch
+        {
+            AudioOutputMode.WasapiExclusive => ExclusiveModeHint,
+            AudioOutputMode.Asio => AsioModeHint,
+            _ => SharedModeHint
+        };
+    }
+
+    private void UpdateAsioControlPanelButtonState()
+    {
+        if (OpenAsioControlPanelButton is null)
+            return;
+
+        bool isAsio = _activeDraftMode == AudioOutputMode.Asio;
+        OpenAsioControlPanelButton.Visibility = isAsio ? Visibility.Visible : Visibility.Collapsed;
+        bool hasInstalledSelection = isAsio &&
+            _asioDraftDriver is not null &&
+            _installedAsioDrivers.Contains(_asioDraftDriver, StringComparer.OrdinalIgnoreCase);
+        OpenAsioControlPanelButton.IsEnabled = !_isOpeningControlPanel && hasInstalledSelection;
+    }
+
+    private void SetControlPanelBusy(bool busy)
+    {
+        _isOpeningControlPanel = busy;
+        DialogTitleBar.IsEnabled = !busy;
+        SaveButton.IsEnabled = !busy;
+        CancelButton.IsEnabled = !busy;
+        OutputModeComboBox.IsEnabled = !busy;
+        if (busy)
+        {
+            OutputDeviceComboBox.IsEnabled = false;
+        }
+        else
+        {
+            bool emptyAsio = _activeDraftMode == AudioOutputMode.Asio &&
+                _installedAsioDrivers.Count == 0 &&
+                _asioDraftDriver is null;
+            OutputDeviceComboBox.IsEnabled = !emptyAsio;
+        }
+
+        UpdateAsioControlPanelButtonState();
+    }
+
+    private async void OpenAsioControlPanel_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isOpeningControlPanel || _playerViewModel is null || _activeDraftMode != AudioOutputMode.Asio)
+            return;
+
+        CaptureCurrentModeDraft();
+        var driver = _asioDraftDriver;
+        if (driver is null || !_installedAsioDrivers.Contains(driver, StringComparer.OrdinalIgnoreCase))
+            return;
+
+        SetControlPanelBusy(true);
+        try
+        {
+            await _playerViewModel.OpenAsioControlPanelAsync(driver).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            ConfirmDialog.ShowError(this, "音频输出", ex.Message);
+        }
+        finally
+        {
+            SetControlPanelBusy(false);
+        }
     }
 
     private void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -225,15 +453,20 @@ public partial class SettingsDialog : Window
 
     private async void Save_Click(object sender, RoutedEventArgs e)
     {
+        if (_isOpeningControlPanel)
+            return;
+
         try
         {
+            CaptureCurrentModeDraft();
+
             var volume = (float)VolumeSlider.Value;
             var spectrumEnabled = SpectrumEnabledCheckBox.IsChecked ?? true;
             var spectrumSensitivity = SensitivitySlider.Value;
             var spectrumColorTheme = ColorThemeComboBox.SelectedIndex;
             var spectrumSmoothing = SmoothingSlider.Value;
-            var selectedOutput = OutputDeviceComboBox.SelectedItem as OutputDeviceOption
-                ?? new OutputDeviceOption(null, null, "系统默认输出");
+            var selectedWasapi = _wasapiDraftSelection;
+            var selectedAsio = _asioDraftDriver;
             var selectedMode = (OutputModeComboBox.SelectedItem as OutputModeOption)?.Mode
                 ?? AudioOutputMode.WasapiShared;
 
@@ -253,11 +486,12 @@ public partial class SettingsDialog : Window
                     ? _libraryFoldersDraft.ToArray()
                     : s.LibraryFolders,
 
-                // Phase 31/32: 保存音频输出设备与模式偏好（加载失败时不覆盖磁盘既有选择）
-                PreferredDeviceId = _outputDeviceLoaded ? selectedOutput.Id : s.PreferredDeviceId,
+                // Phase 31/32/35: 原子保存 WASAPI 与 ASIO 双轨输出偏好及三态输出模式
+                PreferredDeviceId = _outputDeviceLoaded ? selectedWasapi.Id : s.PreferredDeviceId,
                 PreferredDeviceName = _outputDeviceLoaded
-                    ? (selectedOutput.Id is null ? null : selectedOutput.Name)
+                    ? (selectedWasapi.Id is null ? null : selectedWasapi.Name)
                     : s.PreferredDeviceName,
+                PreferredAsioDriver = _outputDeviceLoaded ? selectedAsio : s.PreferredAsioDriver,
                 OutputMode = _outputModeLoaded ? selectedMode.ToSettingValue() : s.OutputMode,
             });
 
@@ -267,7 +501,12 @@ public partial class SettingsDialog : Window
                 volume, spectrumEnabled, spectrumSensitivity, spectrumColorTheme, spectrumSmoothing);
 
             if (_outputDeviceLoaded)
-                _savedOutputSelection = selectedOutput;
+            {
+                _savedOutputSelection = selectedWasapi;
+                _savedAsioDriver = selectedAsio;
+                _hasSavedAsioDriver = true;
+            }
+
             if (_outputModeLoaded)
                 _savedOutputMode = selectedMode;
 

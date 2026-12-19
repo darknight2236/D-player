@@ -132,6 +132,7 @@
                  单击跳转的 PreviewMouseLeftButtonDown 由 code-behind 用
                  AddHandler(handledEventsToo:true) 挂接 —— 原因见 PlayerBar.xaml.cs。 -->
             <Slider x:Name="SeekBar" Grid.Column="1" Margin="8,0"
+                    Focusable="False"
                     Minimum="0" Maximum="1"
                     Value="{Binding PositionNormalized, Mode=OneWay}"
                     Thumb.DragStarted="SeekBar_DragStarted"
@@ -173,12 +174,13 @@
             <!-- 居中：上一首、播放/暂停 (圆形紫色)、下一首 -->
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                 <Button Command="{Binding DataContext.Playlists.CurrentPlaylist.PrevTrackCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                        Focusable="False"
                         Width="48" Height="48" ToolTip="上一首">
                     <Path Style="{StaticResource IconPath}" Width="20" Height="20" Data="{StaticResource Icon.Prev}" Stroke="{StaticResource ForegroundPrimary}"/>
                 </Button>
 
                 <!-- 圆形播放键：紫色背景 + 圆角 24px -->
-                <Button Width="48" Height="48" Margin="8,0,0,0">
+                <Button Width="48" Height="48" Margin="8,0,0,0" Focusable="False">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                             <Setter Property="Command" Value="{Binding PlayPauseCommand}"/>
@@ -214,14 +216,17 @@
                 </Button>
 
                 <Button Command="{Binding DataContext.Playlists.CurrentPlaylist.NextTrackCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                        Focusable="False"
                         Width="48" Height="48" Margin="8,0,0,0" ToolTip="下一首">
                     <Path Style="{StaticResource IconPath}" Width="20" Height="20" Data="{StaticResource Icon.Next}" Stroke="{StaticResource ForegroundPrimary}"/>
                 </Button>
                 <Button Command="{Binding DataContext.Playlists.ToggleShuffleCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                        Focusable="False"
                         Width="48" Height="48" Margin="8,0,0,0" ToolTip="随机播放">
                     <Path Style="{StaticResource IconPath}" Width="18" Height="18" Data="{StaticResource Icon.Shuffle}" Stroke="{Binding DataContext.Playlists.ShuffleEnabled, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToAccentBrush}}"/>
                 </Button>
                 <Button Command="{Binding DataContext.Playlists.CycleRepeatCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                        Focusable="False"
                         Width="48" Height="48" Margin="8,0,0,0" ToolTip="循环模式">
                     <Path Style="{StaticResource IconPath}" Width="18" Height="18" Data="{Binding DataContext.Playlists.RepeatMode, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource RepeatModeToIcon}}" Stroke="{Binding DataContext.Playlists.RepeatActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToAccentBrush}}"/>
                 </Button>
@@ -230,6 +235,7 @@
             <!-- 右对齐：音量/静音切换 + 音量滑块（IsMoveToPointEnabled：单击即跳） -->
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <Button x:Name="MuteButton"
+                        Focusable="False"
                         Command="{Binding ToggleMuteCommand}" Width="32" Height="32"
                         Padding="0" Background="Transparent" BorderThickness="0"
                         AutomationProperties.Name="静音"
@@ -239,10 +245,12 @@
                     <Path Style="{StaticResource IconPath}" Width="16" Height="16" Data="{Binding IsMuted, Converter={StaticResource BoolToVolumeIcon}}" Stroke="{StaticResource ForegroundPrimary}"/>
                 </Button>
                 <Slider x:Name="VolumeSlider" Width="100" VerticalAlignment="Center"
+                        Focusable="False"
                         Minimum="0" Maximum="1" IsMoveToPointEnabled="True"
                         Value="{Binding Volume, Mode=TwoWay}"/>
                 <!-- 输出设备按钮：Phase 31/32；选定具体设备或开启独占模式时高亮强调色 -->
                 <Button x:Name="OutputDeviceButton" Width="32" Height="32"
+                        Focusable="False"
                         Padding="0" Margin="8,0,0,0"
                         Background="Transparent" BorderThickness="0"
                         PreviewMouseLeftButtonDown="OutputDeviceBtn_PreviewMouseLeftButtonDown"
@@ -254,6 +262,7 @@
                 </Button>
                 <!-- 均衡器按钮：Phase 14；启用态高亮（BoolToAccentBrush，同 Shuffle/Repeat） -->
                 <Button x:Name="EqualizerButton" Width="32" Height="32"
+                        Focusable="False"
                         Padding="0" Margin="8,0,0,0"
                         Background="Transparent" BorderThickness="0"
                         Click="EqualizerBtn_Click"
@@ -262,6 +271,7 @@
                 </Button>
                 <!-- 设置按钮：Phase 11 -->
                 <Button x:Name="SettingsButton" Width="32" Height="32"
+                        Focusable="False"
                         Padding="0" Margin="8,0,0,0"
                         Background="Transparent" BorderThickness="0"
                         Click="SettingsBtn_Click"
@@ -298,6 +308,7 @@
                                        HorizontalAlignment="Center"
                                        Margin="0,0,0,8"/>
                             <Slider x:Name="PopupVolumeSlider"
+                                    Focusable="False"
                                     AutomationProperties.Name="悬浮音量"
                                     Orientation="Vertical"
                                     Height="100"

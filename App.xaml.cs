@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,10 +16,15 @@ namespace DPlayer;
 /// Phase 6 新增 GetService&lt;T&gt; 静态入口 —— 给 View 层 code-behind 在事件
 /// 处理(双击播放等)中按需取 PlaylistsViewModel, 避免 PlaylistView 与
 /// PlaylistsViewModel 之间硬绑 DataContext 通道。
+/// Phase 36 新增按数据目录隔离的单实例守卫与跨进程唤醒。
 /// </summary>
 public partial class App : Application
 {
+    private const int AsfwAny = -1;
+    private static readonly nint HwndBroadcast = (nint)0xFFFF;
+
     private static ServiceProvider? _services;
+    private Mutex? _singleInstanceMutex;
 
     /// <summary>
     /// 取一个 DI 单例/瞬态。仅供 View 层 code-behind 在事件处理中使用 ——
@@ -33,8 +40,23 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         // WPF 壳的数据目录 = %LocalAppData%\D-player（与更名前落盘位置一致，老用户数据不搬家）。
-        // 同一个实例同时喂给迁移与 DI，避免两处字面量各改一半。
+        // 同一个实例同时喂给单实例分桶、迁移与 DI，避免两处字面量各改一半。
         var dataPaths = new DPlayerDataPaths { FolderName = "D-player" };
+
+        var (mutexName, activateMsgName) = dataPaths.GetSingleInstanceIdentifiers();
+        var activateMsg = RegisterWindowMessageW(activateMsgName);
+        _singleInstanceMutex = new Mutex(initiallyOwned: true, mutexName, out var createdNew);
+        if (!createdNew)
+        {
+            // 将前台激活权限移交给已有实例，再广播唤醒信号并立即退出（不碰迁移、JSON 或音频设备）
+            AllowSetForegroundWindow(AsfwAny);
+            if (activateMsg != 0)
+                PostMessageW(HwndBroadcast, activateMsg, nint.Zero, nint.Zero);
+            _singleInstanceMutex.Dispose();
+            _singleInstanceMutex = null;
+            Shutdown();
+            return;
+        }
 
         // 更名 UmaPlayer → D-player：在持久化服务被 DI 构造前，先把旧数据目录迁移到新目录
         LegacyDataMigration.MigrateIfNeeded(dataPaths);
@@ -54,7 +76,7 @@ public partial class App : Application
         // queue 持久化已下沉到 MainViewModel.InitializeAsync/CleanupAsync, 不再在此显式拉取。
         var vm = _services.GetRequiredService<MainViewModel>();
         var persistence = _services.GetRequiredService<ISettingsPersistence>();
-        var mainWindow = new Views.MainWindow(vm, persistence);
+        var mainWindow = new Views.MainWindow(vm, persistence, activateMsg);
         mainWindow.Show();
     }
 
@@ -63,6 +85,26 @@ public partial class App : Application
         // 触发 Singleton 服务的 Dispose(NAudioPlaybackService 借此释放音频设备)
         (_services as IDisposable)?.Dispose();
         _services = null;
+
+        if (_singleInstanceMutex is not null)
+        {
+            try { _singleInstanceMutex.ReleaseMutex(); }
+            catch (ApplicationException) { /* 异常退出路径或线程切换时安全兜底 */ }
+            _singleInstanceMutex.Dispose();
+            _singleInstanceMutex = null;
+        }
+
         base.OnExit(e);
     }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint RegisterWindowMessageW(string lpString);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AllowSetForegroundWindow(int dwProcessId);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessageW(nint hWnd, uint msg, nint wParam, nint lParam);
 }

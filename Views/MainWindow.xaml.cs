@@ -1,30 +1,45 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
+using DPlayer.Models;
 using DPlayer.Services;
 using DPlayer.ViewModels;
+using DPlayer.Views.Controls;
 using DPlayer.Views.Dialogs;
 
 namespace DPlayer.Views;
 
 /// <summary>
-/// 主窗口 —— 仅作为 PlayerBar 的容器。
-/// 负责窗口尺寸/位置的恢复与保存，以及关闭时触发 VM 清理。
-///
-/// 为什么不让 DI 解析窗口？
-///   因为窗口的构造需要 persistence 提前同步读取设置（拿到位置），
-///   而 DI 容器无法表达"先读盘再 new"，由 App.OnStartup 显式编排更清晰。
+/// 主窗口 —— 承载内容区与 PlayerBar，管理窗口几何、快捷键路由、Windows SMTC 桥接、
+/// 系统托盘宿主以及关闭/退出生命周期。
 /// </summary>
 public partial class MainWindow : Window
 {
     private readonly MainViewModel _vm;
     private readonly ISettingsPersistence _persistence;
+    private readonly uint _activateMessageId;
 
-    public MainWindow(MainViewModel vm, ISettingsPersistence persistence)
+    private WindowsSmtcBridge? _smtcBridge;
+    private SystemTrayHost? _trayHost;
+    private Rect _lastNormalBounds;
+    private bool _hasValidNormalBounds;
+    private WindowState _lastNonMinimizedState = WindowState.Normal;
+    private bool _sessionEndingSubscribed;
+    private bool _exitRequested;
+    private bool _isClosing;
+    private bool _cleanupCompleted;
+    private bool _isShowingOutputError;
+    private bool _outputErrorSubscribed;
+
+    public MainWindow(MainViewModel vm, ISettingsPersistence persistence, uint activateMessageId = 0)
     {
         InitializeComponent();
         _vm = vm;
         _persistence = persistence;
+        _activateMessageId = activateMessageId;
         DataContext = _vm;
 
         // 同步加载窗口几何 —— 文件极小，启动期阻塞可忽略
@@ -34,32 +49,138 @@ public partial class MainWindow : Window
             Left = settings.WindowLeft;
             Top = settings.WindowTop;
             Width = settings.WindowWidth;
-
-            // Phase 2 一次性迁移: Phase 1 持久化的高度可能 < 500 (PlaylistView 不可见)
-            // 检测并提升到 650, 让用户首次看到完整 UI。
             Height = settings.WindowHeight < 500 ? 650 : settings.WindowHeight;
-
             EnsureVisible();
+
+            if (IsValidBounds(Left, Top, Width, Height))
+            {
+                _lastNormalBounds = new Rect(Left, Top, Width, Height);
+                _hasValidNormalBounds = true;
+            }
         }
         catch
         {
-            // 读盘失败 → 让 WPF 自己居中
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        }
+
+        LocationChanged += (_, _) => UpdateLastNormalBounds();
+        SizeChanged += (_, _) => UpdateLastNormalBounds();
+        StateChanged += (_, _) =>
+        {
+            if (WindowState != WindowState.Minimized)
+                _lastNonMinimizedState = WindowState;
+            UpdateLastNormalBounds();
+        };
+
+        if (Application.Current is not null)
+        {
+            Application.Current.SessionEnding += OnSessionEnding;
+            _sessionEndingSubscribed = true;
         }
 
         Loaded += MainWindow_Loaded;
     }
 
+    internal bool HasOpenModalChild =>
+        !IsEnabled || OwnedWindows.OfType<Window>().Any(w => w.IsVisible);
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == nint.Zero) return;
+
+        _smtcBridge = new WindowsSmtcBridge(hwnd, _vm, Dispatcher);
+        _trayHost = new SystemTrayHost(
+            this,
+            hwnd,
+            _vm,
+            _activateMessageId,
+            () => HasOpenModalChild,
+            RestoreFromTray,
+            RequestExit);
+    }
+
+    private void OnSessionEnding(object? sender, SessionEndingCancelEventArgs e)
+        => _exitRequested = true;
+
+    private static bool IsValidBounds(double left, double top, double width, double height)
+        => double.IsFinite(left) && double.IsFinite(top)
+           && double.IsFinite(width) && double.IsFinite(height)
+           && left > -10000 && top > -10000
+           && width >= 600 && height >= 500;
+
+    private void UpdateLastNormalBounds()
+    {
+        if (WindowState != WindowState.Normal || !IsVisible)
+            return;
+
+        var width = ActualWidth > 0 ? ActualWidth : Width;
+        var height = ActualHeight > 0 ? ActualHeight : Height;
+        if (IsValidBounds(Left, Top, width, height))
+        {
+            _lastNormalBounds = new Rect(Left, Top, width, height);
+            _hasValidNormalBounds = true;
+        }
+    }
+
+    internal void RestoreFromTray()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.BeginInvoke(RestoreFromTray);
+            return;
+        }
+
+        if (_isClosing) return;
+
+        if (!IsVisible)
+            Show();
+        if (WindowState == WindowState.Minimized)
+            WindowState = _lastNonMinimizedState;
+
+        var activeModal = OwnedWindows.OfType<Window>().LastOrDefault(w => w.IsVisible);
+        var target = activeModal ?? this;
+        var wasTopmost = target.Topmost;
+        if (!wasTopmost)
+        {
+            target.Topmost = true;
+            target.Topmost = false;
+        }
+        target.Activate();
+        target.Focus();
+    }
+
+    internal void RequestExit()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.BeginInvoke(RequestExit);
+            return;
+        }
+
+        if (_isClosing) return;
+        if (HasOpenModalChild)
+        {
+            RestoreFromTray();
+            return;
+        }
+
+        _exitRequested = true;
+        Close();
+    }
+
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
+        UpdateLastNormalBounds();
+
         if (!_outputErrorSubscribed)
         {
             _vm.Player.OutputDeviceError += HandleOutputDeviceError;
             _outputErrorSubscribed = true;
         }
 
-        // 异步水化多歌单容器(读 queue.json + 可能的 v1→v2 迁移)。
-        // 失败 → JsonPlaylistService 内部已回 seed; UI 仍能用。
         try
         {
             var restoreWarning = await _vm.InitializeAsync();
@@ -75,31 +196,32 @@ public partial class MainWindow : Window
         }
     }
 
-    private bool _isClosing;
-    private bool _cleanupCompleted;
-    private bool _isShowingOutputError;
-    private bool _outputErrorSubscribed;
-
     /// <summary>
-    /// 关闭时：合并最新窗口几何到设置文件，再让 VM 清理播放器资源，最后写队列快照。
-    ///
-    /// 关键纪律（cancel-and-close 模式）：本方法是 async void，多次 await 会让 WPF
-    /// 在第一个 await yield 后立即继续关闭流程 —— ShutdownMode.OnLastWindowClose 会
-    /// 触发 Application.Shutdown → Dispatcher.InvokeShutdown，把后续 await 的
-    /// 续延扔进死消息循环。Phase 3 时仅有 2 个 await，settings 写盘抢在 dispatcher
-    /// 关停前完成；Phase 4 加入 queue.json 写盘后 await 链变深，必须把首次 Closing
-    /// 取消、做完异步工作再 Close()。Phase 6 把 queue.json 写盘下沉到 MainViewModel.CleanupAsync,
-    /// 此处 await 链变成 settings UpdateAsync + CleanupAsync 两段, cancel-and-close 模式继续保护。
+    /// 关闭时：若启用了 CloseToTray 且并非显式退出/系统关机，则保存断点并隐藏到托盘；
+    /// 真实退出走 cancel-and-close，立即销毁托盘与 SMTC，写入有效几何坐标并 flush 队列。
     /// </summary>
     private async void Window_Closing(object? sender, CancelEventArgs e)
     {
-        // 清理已完成：放行第二次 Closing。
         if (_cleanupCompleted) return;
 
-        // 首次进入：拦下关闭，跑完所有异步写盘。
+        if (!_exitRequested && !_isClosing && _vm.Player.CloseToTray)
+        {
+            e.Cancel = true;
+            UpdateLastNormalBounds();
+            _vm.Player.SaveLastPlayedState();
+            Hide();
+            return;
+        }
+
         e.Cancel = true;
         if (_isClosing) return;
         _isClosing = true;
+
+        if (_sessionEndingSubscribed && Application.Current is not null)
+        {
+            Application.Current.SessionEnding -= OnSessionEnding;
+            _sessionEndingSubscribed = false;
+        }
 
         if (_outputErrorSubscribed)
         {
@@ -107,27 +229,31 @@ public partial class MainWindow : Window
             _outputErrorSubscribed = false;
         }
 
-        // 提前在 UI 线程读出 WPF DependencyProperty —— UpdateAsync 内部
-        // ConfigureAwait(false) 后 mutator 会在 thread-pool 上执行，
-        // 那里读 Left/Top/Width/ActualHeight 会抛 InvalidOperationException
-        var left = Left;
-        var top = Top;
-        var width = Width;
-        var height = ActualHeight;
+        _trayHost?.Dispose();
+        _trayHost = null;
+        _smtcBridge?.Dispose();
+        _smtcBridge = null;
+
+        UpdateLastNormalBounds();
+        var bounds = ResolveBoundsToPersist();
 
         Exception? cleanupError = null;
         try
         {
-            // 锁内 read-modify-write：仅改窗口几何，DefaultVolume 等其他字段保留磁盘最新值
-            try
+            if (bounds is { } b)
             {
-                await _persistence.UpdateAsync(s => s with
+                try
                 {
-                    WindowLeft = left, WindowTop = top,
-                    WindowWidth = width, WindowHeight = height
-                });
+                    await _persistence.UpdateAsync(s => s with
+                    {
+                        WindowLeft = b.Left,
+                        WindowTop = b.Top,
+                        WindowWidth = b.Width,
+                        WindowHeight = b.Height,
+                    });
+                }
+                catch { /* 关闭流程不打扰用户 */ }
             }
-            catch { /* 关闭流程不打扰用户 */ }
 
             await _vm.CleanupAsync();
         }
@@ -137,7 +263,6 @@ public partial class MainWindow : Window
         }
         finally
         {
-            // 即使清理异常也必须放行关闭，并留下可观察记录，避免窗口永久卡死。
             _cleanupCompleted = true;
             if (cleanupError is not null)
                 System.Diagnostics.Trace.TraceError(cleanupError.ToString());
@@ -145,7 +270,20 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>单实例展示输出设备不可用或断开提示；关闭中或已有弹窗在显示时不堆叠。</summary>
+    private Rect? ResolveBoundsToPersist()
+    {
+        if (_hasValidNormalBounds)
+            return _lastNormalBounds;
+
+        if (IsValidBounds(RestoreBounds.Left, RestoreBounds.Top, RestoreBounds.Width, RestoreBounds.Height))
+            return RestoreBounds;
+
+        var width = ActualWidth > 0 ? ActualWidth : Width;
+        var height = ActualHeight > 0 ? ActualHeight : Height;
+        return IsValidBounds(Left, Top, width, height) ? new Rect(Left, Top, width, height) : null;
+    }
+
+    /// <summary>单实例展示输出设备不可用或断开提示；隐藏在托盘时先自动唤出主窗，防止隐藏 owner 锁死模态循环。</summary>
     private void HandleOutputDeviceError(string message)
     {
         if (!Dispatcher.CheckAccess())
@@ -160,6 +298,8 @@ public partial class MainWindow : Window
         _isShowingOutputError = true;
         try
         {
+            if (!IsVisible)
+                RestoreFromTray();
             ConfirmDialog.ShowInfo(this, "音频输出", message);
         }
         finally
@@ -168,10 +308,6 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>
-    /// 防外接屏拔掉后窗口"飘到屏外"：
-    /// 检查窗口中心是否在虚拟屏（所有显示器合集）内，不在则回落到主屏居中。
-    /// </summary>
     private void EnsureVisible()
     {
         var centerX = Left + Width / 2;
@@ -186,8 +322,7 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>侧边栏拖拽中实时限制列宽，到达上限时锁死。</summary>
-    private void SidebarSplitter_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
+    private void SidebarSplitter_DragDelta(object sender, DragDeltaEventArgs e)
     {
         var max = ContentGrid.ActualWidth / 2;
         if (SidebarCol.Width.Value >= max && e.HorizontalChange > 0)
@@ -197,11 +332,9 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>曲目信息拖拽中实时限制列宽，到达上限时锁死。</summary>
-    private void TrackInfoSplitter_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
+    private void TrackInfoSplitter_DragDelta(object sender, DragDeltaEventArgs e)
     {
         var max = ContentGrid.ActualWidth / 2;
-        // 右侧 splitter 向左拖时 HorizontalChange < 0（列变宽）
         if (TrackInfoCol.Width.Value >= max && e.HorizontalChange < 0)
         {
             TrackInfoCol.Width = new GridLength(max);
@@ -209,7 +342,6 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>窗口大小变化时也限制列宽。</summary>
     private void ContentGrid_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         var max = ContentGrid.ActualWidth / 2;
@@ -219,28 +351,107 @@ public partial class MainWindow : Window
             TrackInfoCol.Width = new GridLength(max);
     }
 
-    /// <summary>Ctrl+F 聚焦搜索框；Ctrl+, 打开设置对话框。</summary>
-    private void MainWindow_KeyDown(object sender, KeyEventArgs e)
+    private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control &&
-            _vm.IsLibraryViewActive && IsEnabled)
-        {
-            LibraryPanel.FocusSearch();
-            e.Handled = true;
+        if (e.Key is Key.ImeProcessed or Key.System)
             return;
-        }
 
-        if (e.Key == Key.OemComma && Keyboard.Modifiers == ModifierKeys.Control)
+        var rawModifiers = Keyboard.Modifiers;
+        if ((rawModifiers & ModifierKeys.Windows) != 0)
+            return;
+
+        var shortcutKey = MapKey(e.Key);
+        if (shortcutKey == ShortcutKey.Other)
+            return;
+
+        var modifiers = ShortcutModifiers.None;
+        if ((rawModifiers & ModifierKeys.Control) != 0) modifiers |= ShortcutModifiers.Control;
+        if ((rawModifiers & ModifierKeys.Alt) != 0) modifiers |= ShortcutModifiers.Alt;
+        if ((rawModifiers & ModifierKeys.Shift) != 0) modifiers |= ShortcutModifiers.Shift;
+
+        var focused = Keyboard.FocusedElement as DependencyObject;
+        var captured = Mouse.Captured as DependencyObject;
+        var isMenuOpen = VisualTreeHelpers.FindAncestor<MenuBase>(focused) is not null
+                         || VisualTreeHelpers.FindAncestor<MenuBase>(captured) is not null;
+        var isTextInput = VisualTreeHelpers.FindAncestor<TextBoxBase>(focused) is not null
+                          || VisualTreeHelpers.FindAncestor<PasswordBox>(focused) is not null
+                          || VisualTreeHelpers.FindAncestor<ComboBox>(focused) is { IsEditable: true };
+        var isSlider = VisualTreeHelpers.FindAncestor<Slider>(focused) is not null;
+        var isSpaceConsumer = VisualTreeHelpers.FindAncestor<ButtonBase>(focused) is not null
+                              || VisualTreeHelpers.FindAncestor<ComboBox>(focused) is not null
+                              || VisualTreeHelpers.FindAncestor<MenuItem>(focused) is not null;
+
+        var context = new ShortcutFocusContext(
+            IsBlockedByModalOrMenu: HasOpenModalChild || _isClosing || isMenuOpen,
+            IsTextInputFocused: isTextInput,
+            IsSliderFocused: isSlider,
+            IsSpaceConsumerFocused: isSpaceConsumer,
+            IsLibraryViewActive: _vm.IsLibraryViewActive,
+            IsRepeat: e.IsRepeat);
+
+        var action = WindowShortcutResolver.Resolve(shortcutKey, modifiers, context);
+        if (action == WindowShortcutAction.None)
+            return;
+
+        DispatchShortcut(action);
+        e.Handled = true;
+    }
+
+    private static ShortcutKey MapKey(Key key) => key switch
+    {
+        Key.Space => ShortcutKey.Space,
+        Key.Left => ShortcutKey.Left,
+        Key.Right => ShortcutKey.Right,
+        Key.Up => ShortcutKey.Up,
+        Key.Down => ShortcutKey.Down,
+        Key.M => ShortcutKey.M,
+        Key.F => ShortcutKey.F,
+        Key.OemComma => ShortcutKey.Comma,
+        _ => ShortcutKey.Other,
+    };
+
+    private void DispatchShortcut(WindowShortcutAction action)
+    {
+        switch (action)
         {
-            var playbackService = App.GetService<IPlaybackService>();
-            var fileDialog = App.GetService<IFileDialogService>();
-            if (SettingsDialog.Show(
-                    this, _persistence, playbackService, _vm.Player, fileDialog))
-            {
-                // 只有库根目录真的变了才重扫；频谱/音量保存不应触发整库刷新
-                _ = _vm.Library.RefreshIfRootsChangedAsync();
-            }
-            e.Handled = true;
+            case WindowShortcutAction.TogglePlayPause:
+                _vm.TogglePlayPause();
+                break;
+            case WindowShortcutAction.SeekBackward:
+                _vm.Player.SeekByOffset(-MainViewModel.ShortcutSeekStep);
+                break;
+            case WindowShortcutAction.SeekForward:
+                _vm.Player.SeekByOffset(MainViewModel.ShortcutSeekStep);
+                break;
+            case WindowShortcutAction.PreviousTrack:
+                _vm.PreviousTrack();
+                break;
+            case WindowShortcutAction.NextTrack:
+                _vm.NextTrack();
+                break;
+            case WindowShortcutAction.VolumeUp:
+                _vm.Player.AdjustVolumeByStep(MainViewModel.ShortcutVolumeStep);
+                break;
+            case WindowShortcutAction.VolumeDown:
+                _vm.Player.AdjustVolumeByStep(-MainViewModel.ShortcutVolumeStep);
+                break;
+            case WindowShortcutAction.ToggleMute:
+                _vm.Player.ToggleMuteCommand.Execute(null);
+                break;
+            case WindowShortcutAction.FocusLibrarySearch:
+                LibraryPanel.FocusSearch();
+                break;
+            case WindowShortcutAction.OpenSettings:
+                OpenSettingsDialog();
+                break;
         }
+    }
+
+    private void OpenSettingsDialog()
+    {
+        var playbackService = App.GetService<IPlaybackService>();
+        var fileDialog = App.GetService<IFileDialogService>();
+        if (SettingsDialog.Show(this, _persistence, playbackService, _vm.Player, fileDialog))
+            _ = _vm.Library.RefreshIfRootsChangedAsync();
     }
 }

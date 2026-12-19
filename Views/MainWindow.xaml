@@ -22,7 +22,7 @@
         Foreground="{StaticResource ForegroundPrimary}"
         WindowStartupLocation="Manual"
         Closing="Window_Closing"
-        KeyDown="MainWindow_KeyDown">
+        PreviewKeyDown="MainWindow_PreviewKeyDown">
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="32" UseAeroCaptionButtons="False" GlassFrameThickness="0"/>
     </shell:WindowChrome.WindowChrome>

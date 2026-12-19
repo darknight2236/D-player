@@ -163,6 +163,7 @@ public partial class SettingsDialog : Window
             var settings = await _persistence.LoadAsync().ConfigureAwait(true);
             VolumeSlider.Value = settings.DefaultVolume;
             VolumePercent.Text = $"{settings.DefaultVolume:P0}";
+            CloseToTrayCheckBox.IsChecked = settings.CloseToTray;
 
             // Phase 13: 加载频谱设置
             SpectrumEnabledCheckBox.IsChecked = settings.SpectrumEnabled;
@@ -461,6 +462,7 @@ public partial class SettingsDialog : Window
             CaptureCurrentModeDraft();
 
             var volume = (float)VolumeSlider.Value;
+            var closeToTray = CloseToTrayCheckBox.IsChecked ?? false;
             var spectrumEnabled = SpectrumEnabledCheckBox.IsChecked ?? true;
             var spectrumSensitivity = SensitivitySlider.Value;
             var spectrumColorTheme = ColorThemeComboBox.SelectedIndex;
@@ -473,6 +475,7 @@ public partial class SettingsDialog : Window
             await _persistence.UpdateAsync(s => s with
             {
                 DefaultVolume = volume,
+                CloseToTray = closeToTray,
 
                 // Phase 13: 保存频谱设置
                 SpectrumEnabled = spectrumEnabled,
@@ -498,7 +501,7 @@ public partial class SettingsDialog : Window
             // 同步更新 PlayerViewModel 属性，使 UI 立即反映新设置；
             // 持久化已由上面的 UpdateAsync 完成，批量同步不再逐字段写盘。
             _playerViewModel?.ApplyDialogSettings(
-                volume, spectrumEnabled, spectrumSensitivity, spectrumColorTheme, spectrumSmoothing);
+                volume, spectrumEnabled, spectrumSensitivity, spectrumColorTheme, spectrumSmoothing, closeToTray);
 
             if (_outputDeviceLoaded)
             {

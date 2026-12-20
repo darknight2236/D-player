@@ -15,6 +15,9 @@ public sealed record AppSettings
     /// <summary>点击主窗口关闭按钮时是否最小化到系统托盘而非退出应用（默认关闭）。</summary>
     public bool CloseToTray { get; init; } = false;
 
+    /// <summary>右栏 TrackInfoView 封面是否收起为紧凑横条（默认展开）。</summary>
+    public bool TrackInfoCoverCollapsed { get; init; } = false;
+
     /// <summary>音频输出模式：WasapiShared / WasapiExclusive / Asio。</summary>
     public string OutputMode { get; init; } = "WasapiShared";
 

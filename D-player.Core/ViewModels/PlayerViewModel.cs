@@ -45,7 +45,7 @@ public partial class PlayerViewModel : ObservableObject
     private PlayState _playState;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SampleRateText))]
+    [NotifyPropertyChangedFor(nameof(SampleRateText), nameof(CollapsedSubtitleText))]
     private Track? _currentTrack;
 
     /// <summary>封面原始字节数组；XAML 通过 BytesToBitmapImageConverter 转为 Frozen BitmapImage。</summary>
@@ -118,12 +118,14 @@ public partial class PlayerViewModel : ObservableObject
         IPlaybackService player,
         ISettingsPersistence persistence,
         IOptions<AppSettings> options,
-        IAudioDeviceManager? deviceManager = null)
+        IAudioDeviceManager? deviceManager = null,
+        ILyricsService? lyricsService = null)
     {
         _player = player;
         _persistence = persistence;
         _options = options;
         _deviceManager = deviceManager;
+        _lyricsService = lyricsService;
 
         // 订阅播放服务事件 —— 所有事件已由服务封送到 UI 线程，handler 可直接更新属性
         _player.PositionChanged += HandlePositionChanged;
@@ -165,6 +167,9 @@ public partial class PlayerViewModel : ObservableObject
 
         // Phase 31 / 32: 同步输出设备与输出模式偏好到内存与管理器（构造期零硬件调用）
         InitializeOutputPreferences(settings);
+
+        // Phase 37: 加载右栏封面折叠偏好（构造期不写盘）
+        LoadLyricsPreferences(settings);
 
         _isInitializing = false;
     }
@@ -218,10 +223,14 @@ public partial class PlayerViewModel : ObservableObject
     private void HandleDurationChanged(TimeSpan duration)
         => Duration = duration;
 
+    partial void OnPositionChanged(TimeSpan value)
+        => UpdateActiveLyricIndex(value);
+
     private void HandleTrackChanged(Track? track)
     {
         AlbumArtBytes = track?.AlbumArt;
         CurrentTrack = track;
+        OnCurrentTrackChangedForLyrics(track);
         SaveLastPlayedState();
     }
 
@@ -474,6 +483,9 @@ public partial class PlayerViewModel : ObservableObject
 
         // Phase 13: 解绑频谱事件
         _player.SpectrumDataAvailable -= HandleSpectrumData;
+
+        // Phase 37: 取消挂起的歌词加载
+        CleanupLyrics();
 
         SaveLastPlayedState(); // 关闭兜底：最后一次位置必须在 IPlaybackService.Dispose 之前读出
 

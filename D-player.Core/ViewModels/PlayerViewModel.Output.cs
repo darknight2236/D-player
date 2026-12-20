@@ -34,7 +34,8 @@ public partial class PlayerViewModel
         nameof(IsAsioMode),
         nameof(HasCustomOutputSettings),
         nameof(OutputDeviceToolTip),
-        nameof(SampleRateText))]
+        nameof(SampleRateText),
+        nameof(CollapsedSubtitleText))]
     private AudioOutputMode _outputMode = AudioOutputMode.WasapiShared;
 
     public bool IsExclusiveMode => OutputMode == AudioOutputMode.WasapiExclusive;

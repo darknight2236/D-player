@@ -1,0 +1,79 @@
+# Phase 37 验收记录（本地歌词显示与右栏折叠封面布局 · Core + WPF，2026-12-20）
+
+- 日期：2026-12-20
+- 分支：`feat/phase37-lyrics-display`（隔离 worktree `.worktrees/phase37-lyrics-display`，基线 `master` / `353d6f7`）
+- 设计：[2026-12-20-d-player-phase37-lyrics-display-design.md](./superpowers/specs/2026-12-20-d-player-phase37-lyrics-display-design.md)
+- 范围：`D-player.Core`（维持 `net11.0-windows` 100% WPF-free，零新增 NuGet 包，新增 `LyricsDocument` 模型、`LyricsParser` 纯解析器、`ILyricsService` / `LyricsService` 惰性本地服务、`AppSettings.TrackInfoCoverCollapsed` 持久化契约、`LyricLineItem` 与 `PlayerViewModel.Lyrics.cs`）+ WPF 主壳（`Themes/Icons.xaml` 新增 `Icon.ChevronUp` / `Icon.ChevronDown`，`Views/Controls/TrackInfoView.xaml(.cs)` 实现外层两行保频谱 + 内层两行可折叠头部 + 双语同步歌词 + `220ms` cubic ease-out 居中滚动 + 4s 手动翻看让位 + 防隐形焦点陷阱）。
+- 严格 0 diff：`D-player.WinUI/`、`Views/Controls/PlayerBar.xaml.cs`（590 LOC）、`Views/Dialogs/SettingsDialog.xaml.cs`（540 LOC）、`D-player.Core/Services/IPlaybackService.cs`（25 成员）。
+
+---
+
+## 1. 门禁读数
+
+入口：`pwsh -NoProfile -ExecutionPolicy Bypass -File tools/verify-gates.ps1 -Full -Audio`，末行：
+
+```text
+all requested steps passed.
+```
+
+| 关 | 命令 | 实测（2026-12-20） |
+|---|---|---|
+| 门禁 1 | `dotnet build D-player.slnf -c Debug --nologo -v q` | **0 个警告 / 0 个错误**（1.72 s） |
+| 门禁 2 | `dotnet test D-player.slnf -c Debug -v q --filter Category!=AudioDevice` | **638 通过 / 0 失败 / 0 跳过**（2.04 s） |
+| 音频 | `dotnet test D-player.slnf -c Debug -v q --filter Category=AudioDevice` | **9 通过 / 0 失败 / 0 跳过**（9.95 s） |
+| 门禁 3 | `dotnet build D-player.WinUI/D-player.WinUI.csproj -c Debug --nologo -v q` | **0 个警告 / 0 个错误**（10.23 s） |
+
+- 全量测试口径：**647 = 638 默认 + 9 真实音频**。基线 `353d6f7` 为 `614 = 605 默认 + 9 真实音频`，本阶段新增 **+33 条默认单元测试**（`638 − 605 = 33`）。
+- 测试命令未传 `--nologo`（MTP 不识别该参数，会退出码 8）。
+
+---
+
+## 2. 新增与扩充测试清单（+33 默认用例）
+
+| 文件 | 新增 | 覆盖内容 |
+|---|---|---|
+| `Tests/Models/LyricsDocumentTests.cs`（新建） | +4 | `Empty` / `HasLyrics`、`FindActiveLineIndex` 二分边界（首句前、命中、重复时间戳取末条、句间、末句后、非同步/空表）、`HasSecondaryText` |
+| `Tests/Services/JsonContractParityTests.cs`（扩充） | — | `AppSettings_SourceGenMatchesReflection` 补入 `TrackInfoCoverCollapsed = true` |
+| `Tests/Services/JsonSettingsPersistenceTests.cs`（扩充） | +1 | `LoadAndUpdate_TrackInfoCoverCollapsed_DefaultsFalseOnLegacyJson_AndRoundTripsTrue` |
+| `Tests/Services/LyricsParserTests.cs`（新建） | +11 | 空/纯空白/仅元数据（3 组 Theory）、时间戳变体与 `>=60m` 与秒 `>=60` 拒识、多时间戳展开与稳定排序、正/负 `[offset:]` 取最后合法值与零钳制、BOM/增强 `<...>` 清洗与空行丢弃、同时间戳双语合并及 `"//"` 与重复行跳过、纯文本回退、`ParseEmbedded` 优先级与去重、内嵌 `Metadata["Offset"]` 与内嵌 LRC 文本 |
+| `Tests/Services/LyricsServiceTests.cs`（新建） | +7 | UTF-8 BOM / UTF-16LE / UTF-16BE / 无 BOM UTF-8 / GBK 5 编码探测、外部 `.lrc` 优先内嵌、仅元数据 `.lrc` 回落内嵌、真实 `ATL.Track` MP3 `[offset:2000]` 往返（仅施加一次 offset → `00:08.000` / `00:13.500`）、`> 2 MB` 跳过回落、缺失/损坏/空路径零抛异常、`OperationCanceledException` 传播 |
+| `Tests/ViewModels/PlayerViewModelLyricsTests.cs`（新建） | +10 | 断点续播加载后立即定位、快速切歌丢弃旧曲目结果、同路径不重载、空曲目清空、`AlbumArtBytes` 先于 `CurrentTrack`、同活动行零通知与跨行仅翻转旧/新两行、`SeekToLyricLineCommand`、`IsCoverCollapsed` 初始化不写盘与切换落盘、`CollapsedSubtitleText` 四组合及输出模式联动、空服务安全 |
+
+- 合计新增：`4 + 1 + 11 + 7 + 10 = +33` 条默认用例（`605 + 33 = 638`）。
+
+---
+
+## 3. 独立静态核对、耦合审计与单文件发布
+
+| 项 | 方法 / 命令 | 实测结果（2026-12-20） |
+|---|---|---|
+| 零抑制项 | 扫描手写 `.cs` / `.csproj`（排除 `bin`/`obj`/`.worktrees`/`.superpowers`） | **`SOURCE_PRAGMA_HITS=0`** |
+| 受保护文件 0 diff | `git diff 353d6f7 -- D-player.WinUI/ Views/Controls/PlayerBar.xaml.cs Views/Dialogs/SettingsDialog.xaml.cs D-player.Core/Services/IPlaybackService.cs` | **`PROTECTED_DIFF_LINES=0`** |
+| 耦合审计 | `pwsh -NoProfile -ExecutionPolicy Bypass -File tools/coupling-audit/Invoke-CouplingAudit.ps1` | 退出码 `0`；`M2 = 0 cycles`；`M3 = 0 violations`；`M4 IPlaybackService = 25 members`；`M6 = none`；`M5 files >600 LOC` 仍仅 4 个既有历史观察项，零新增 `> 600 LOC` 文件 |
+| Release 单文件发布 | `dotnet publish D-player.csproj -c Release -r win-x64 --self-contained false /p:PublishSingleFile=true` | 退出码 `0`（**0 警告 / 0 错误**）；`bin\Release\net11.0-windows10.0.19041.0\win-x64\publish\D-player.exe` = **29,125,617 bytes** |
+
+---
+
+## 4. 实机 GUI / UIA 走查（2026-12-20，Release 单文件 EXE）
+
+走查环境：提前备份并 SHA-256 校验 `%LOCALAPPDATA%\D-player\{settings.json,queue.json,library-cache.json}`，设置 `DPLAYER_SKIP_SHELL_REGISTRATION=1` 避免改动开始菜单快捷方式；构造 4 条临时样本（双语同步 `.lrc`、`ATL.Track` 内嵌 `[offset:2000]` MP3、非同步纯文本 `.lrc`、无歌词 WAV）。
+
+| # | 走查项 | 实测输出 |
+|---|---|---|
+| 1 | 样本 1 双语同步歌词渲染（含过滤 `"//"`） | `CHECK_T1_BILINGUAL=True`（`光の中へ` / `向着光芒之中` / `Second Line Primary` 全可见） |
+| 2 | 折叠封面高度释放 | `CHECK_COLLAPSE_TOGGLE=True HEIGHT_BEFORE=107 HEIGHT_AFTER=327 GAIN=220`（歌词区净增 **220px**） |
+| 3 | 单击同步歌词跳转与防焦点陷阱（`Space` / `→`） | 点击 `[00:10.00]` 歌词行后按 `Space` 播放、再按 `→` 快进 5s 并暂停落盘：`POS_AFTER_RIGHT_PAUSE=15.82`（未截获快捷键） |
+| 4 | 重启记忆折叠态与重新展开 | `DEBUG_PERSISTED_COLLAPSED=True`、`CHECK_RESTART_PERSISTED_COLLAPSED=True`、`CHECK_EXPAND_RESTORED=True` |
+| 5 | `600×500` 最小窗口下底部 `SpectrumView` 不裁切 | 折叠态：`WIN_BOTTOM=580 SPEC_BOTTOM=488 INSIDE=True`；展开态（最紧高度）：`WIN_BOTTOM=580 SPEC_BOTTOM=488 INSIDE=True` |
+| 6 | 样本 2 内嵌 `[offset:2000]` MP3 | 独立启动 `p37-t2-live.ps1` 实测 UIA 树完整呈现 `02_embedded_offset` → `EmbeddedOffsetLineOne` / `EmbeddedOffsetLineTwo`（`0:18` MP3）；注：连跑脚本第 6 项重播种子切歌因重启写盘竞争首次返回 `False`，隔离重跑已确认实际正常渲染 |
+| 7 | 样本 3 非同步纯文本与样本 4 无歌词留白 | `CHECK_T3_UNSYNCED=True`、`CHECK_T4_NO_LYRICS_HIDDEN=True` |
+
+### 4.1 用户数据按字节还原（SHA-256 校验）
+
+走查结束后确认 `LEFTOVER_PROCESSES=0`，三份用户数据均在 `finally` 逐字节覆盖还原并通过 SHA-256 校验：
+
+| 文件（`%LocalAppData%\D-player\`） | SHA-256 | 核对 |
+|---|---|---|
+| `settings.json` | `EE6F72A04ED9D7294054D9A1BF107FBD66582A98E404CD12D692F1F996ABEE48` | **MATCH=True** |
+| `queue.json` | `0101AC8C12C164669E13F8A50D4076A999F8657423D3A70D5B9132146D7DCE90` | **MATCH=True** |
+| `library-cache.json` | `5D5C3E0966B481B080CA9453B8481FD41BAC179D3E761FD15FF57292EBE1533C` | **MATCH=True** |

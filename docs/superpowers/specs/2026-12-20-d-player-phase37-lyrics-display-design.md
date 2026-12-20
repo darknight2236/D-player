@@ -1,6 +1,6 @@
 # Phase 37 设计文档：本地歌词显示与右栏折叠封面布局（Core + WPF）
 
-- **状态**：待审阅确认
+- **状态**：已交付并验收（2026-12-20）
 - **日期**：2026-12-20
 - **范围**：`D-player.Core`（纯模型、LRC/内嵌解析器、`ILyricsService`、`AppSettings.TrackInfoCoverCollapsed`、`PlayerViewModel.Lyrics.cs`）+ WPF 主壳（`Views/Controls/TrackInfoView.xaml(.cs)`、`Themes/Icons.xaml`）
 - **基线**：`master`（`f345b07`），测试基线 **605 默认 + 9 真实音频 = 614**

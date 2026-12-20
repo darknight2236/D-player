@@ -2,7 +2,7 @@
 
 > 一个轻量级、本地优先的 Windows 音乐播放器（.NET 11 + NAudio，WPF / WinUI 两套壳；共享层 `D-player.Core` 是 WPF-free 的）。
 >
-> 文档日期：2026-12-20 · 分支：`master` · 当前阶段：**Phase 36 Windows 系统媒体集成与桌面快捷/托盘操控（Core + WPF，实现与验收完成——core + 实机 SMTC/UIA/托盘/单实例走查，2026-12-20，三份用户数据已按字节还原）**。Core 维持 `net11.0-windows` 零 UI/WinRT 依赖，新增 `AppSettings.CloseToTray`（默认 `false`）、`DPlayerDataPaths.GetSingleInstanceIdentifiers`、纯函数 `WindowShortcutResolver` / `TrayTooltipFormatter`、`PlayerViewModel.SeekTo` / `SeekByOffset` 及 `MainViewModel` 统一传输门面；WPF 主壳 TFM 升级至 `net11.0-windows10.0.19041.0`（零新增包、不开 WinForms），新增 `Views/WindowsSmtcBridge.cs`（CsWinRT `SystemMediaTransportControlsInterop.GetForWindow`、内嵌封面内存流、节流时间轴与硬件多媒体键）和 `Views/SystemTrayHost.cs`（纯 Win32 `Shell_NotifyIconW` + DPI 矢量图标 + 模态守卫深色右键菜单 + `TaskbarCreated` 自动重挂），串联 `MainWindow` 智能焦点避让快捷键、后台输出错误自动唤出、`SessionEnding` 退出放行、有效几何坐标持久化、`PlayerBar.xaml` 防隐形焦点陷阱与 `App.xaml.cs` 按数据目录隔离的单实例唤醒（`PlayerBar.xaml.cs` 590 LOC 与冻结 `D-player.WinUI/` 严格 0 diff）。**2026-11-02 路线决策：WinUI 壳开发搁置（Phase 23 是最后一个 WinUI 功能阶段），后续回归 Core + WPF；Avalonia 重构仅保留为未来可能（未排期）。** 测试 **586 = 577 默认 + 9 真实音频**（Phase 36 新增 60 条默认测试）。WinUI 只由 `verify-gates.ps1 -Full` 门禁 3 编译，行为仍需真机验收。最近验收见 [Phase 36](./PHASE36-ACCEPTANCE.md)；上一阶段见 [Phase 35](./PHASE35-ACCEPTANCE.md)；历史验收见 [Phase 34](./PHASE34-ACCEPTANCE.md) / [Phase 33](./PHASE33-ACCEPTANCE.md) / [Phase 32](./PHASE32-ACCEPTANCE.md) / [Phase 31（含 31.1 / 31.2）](./PHASE31-ACCEPTANCE.md) / [Phase 30](./PHASE30-ACCEPTANCE.md) / [Phase 29](./PHASE29-ACCEPTANCE.md) / [Phase 28](./PHASE28-ACCEPTANCE.md) / [Phase 27](./PHASE27-ACCEPTANCE.md) / [Phase 26](./PHASE26-ACCEPTANCE.md) / [Phase 25](./PHASE25-ACCEPTANCE.md) / [24](./PHASE24-ACCEPTANCE.md) / [23](./PHASE23-ACCEPTANCE.md) / [22](./PHASE22-ACCEPTANCE.md) / [21](./PHASE21-ACCEPTANCE.md) / [20 对比](./PHASE20-COMPARISON.md)；历史结论不回改。**项目名：D-player（原 UmaPlayer；C# 命名空间 DPlayer）**
+> 文档日期：2026-12-20 · 分支：`master` · 当前阶段：**Phase 37 本地歌词显示与右栏折叠封面布局（Core + WPF，实现与验收完成——core + 实机 UIA 走查，2026-12-20，三份用户数据已按字节还原）**。Core 维持 `net11.0-windows` 100% WPF-free（零新增 NuGet 包），新增 `LyricsDocument` 模型、`LyricsParser` 纯解析器、`ILyricsService` / `LyricsService` 惰性本地服务（外部 `.lrc` 优先、复用 `PlaylistFileEncoding.Decode` 探测与 2 MB 限额、内嵌 `ATL.Track.Lyrics` 回落并按实测语义施加一次 `[offset:±ms]`）、`AppSettings.TrackInfoCoverCollapsed` 持久化、`LyricLineItem` 与 `PlayerViewModel.Lyrics.cs`（可选构造参数兼容既有测试与冻结 WinUI 壳）；WPF 主壳新增 `Icon.ChevronUp` / `Icon.ChevronDown`，`Views/Controls/TrackInfoView.xaml(.cs)` 改为外层两行保频谱 + 内层两行可折叠头部 + 双语同步歌词、`220ms` cubic ease-out 居中滚动、4s 手动翻看让位、单击跳转恢复跟随及防隐形焦点陷阱（`PlayerBar.xaml.cs` 590 LOC、`SettingsDialog.xaml.cs` 540 LOC、`IPlaybackService` 25 成员及冻结 `D-player.WinUI/` 均严格 0 diff）。**2026-11-02 路线决策：WinUI 壳开发搁置（Phase 23 是最后一个 WinUI 功能阶段），后续回归 Core + WPF；Avalonia 重构仅保留为未来可能（未排期）。** 测试 **647 = 638 默认 + 9 真实音频**（Phase 37 新增 33 条默认测试；Phase 36 收官含补强基线为 605 + 9）。WinUI 只由 `verify-gates.ps1 -Full` 门禁 3 编译，行为仍需真机验收。最近验收见 [Phase 37](./PHASE37-ACCEPTANCE.md)；上一阶段见 [Phase 36](./PHASE36-ACCEPTANCE.md)；历史验收见 [Phase 35](./PHASE35-ACCEPTANCE.md) / [Phase 34](./PHASE34-ACCEPTANCE.md) / [Phase 33](./PHASE33-ACCEPTANCE.md) / [Phase 32](./PHASE32-ACCEPTANCE.md) / [Phase 31（含 31.1 / 31.2）](./PHASE31-ACCEPTANCE.md) / [Phase 30](./PHASE30-ACCEPTANCE.md) / [Phase 29](./PHASE29-ACCEPTANCE.md) / [Phase 28](./PHASE28-ACCEPTANCE.md) / [Phase 27](./PHASE27-ACCEPTANCE.md) / [Phase 26](./PHASE26-ACCEPTANCE.md) / [Phase 25](./PHASE25-ACCEPTANCE.md) / [24](./PHASE24-ACCEPTANCE.md) / [23](./PHASE23-ACCEPTANCE.md) / [22](./PHASE22-ACCEPTANCE.md) / [21](./PHASE21-ACCEPTANCE.md) / [20 对比](./PHASE20-COMPARISON.md)；历史结论不回改。**项目名：D-player（原 UmaPlayer；C# 命名空间 DPlayer）**
 
 ---
 
@@ -33,7 +33,7 @@
 | 文件夹绑定歌单 | 指定文件夹扫描 → 创建歌单; 启动后台自动同步增删; 手动刷新; 元数据缓存; 导入文件夹添加到当前歌单 (Phase 10) |
 | 设置 | 模态对话框：默认音量、双轨音频输出设备（WASAPI 离线保留 / ASIO 多驱动不盲选与未安装保留）与三态输出模式动态说明、ASIO 控制面板呼出（模态锁定）、频谱设置、音乐库根目录；Ctrl+, 快捷键 (Phase 11/13/24/31/32/35) |
 | 输出设备与模式 | 底栏一键输出菜单（顶部 `WASAPI 共享模式` / `WASAPI 独占模式` / `ASIO 模式` 单选区 + 按模式动态切换在线/离线 WASAPI 设备或已安装 ASIO 驱动列表）与设置弹窗双轨草稿同步；WASAPI 独占与 ASIO 模式均按原生采样率直通并采用软件静音门控暂停，离线/未安装/不兼容时严防静默回退并弹 `ConfirmDialog("音频输出", ...)`；信息栏采样率徽标区分 `Hz` / `Hz · 独占` / `Hz · ASIO`；三档窄窗布局防重叠 + `< 685px` 悬停喇叭弹出竖向音量胶囊及滚轮步进调音 (Phase 31 / 31.1 / 32 / 35) |
-| 曲目信息面板 | 右侧独立 TrackInfoView：封面（ViewBox 自动缩放）+ 标题/艺术家/专辑/采样率；BackgroundSecondary 背景 (Phase 12 continued) |
+| 曲目信息面板 | 右侧独立 TrackInfoView：稳态三段布局（外层两行保底部 120px 频谱永不裁切 + 内层两行可折叠头部与本地双语同步歌词），支持收起/展开封面（`TrackInfoCoverCollapsed` 持久化）、`220ms` 平滑居中跟随、4s 手动翻看让位、单击跳转恢复跟随及非同步纯文本滚动 (Phase 12 continued/37) |
 | 音频可视化 | 32 条垂直频谱柱（8192 点 FFT + 汉宁窗 + 50% 重叠 + 对数分组 20Hz–16kHz + RMS/gamma）；4 种颜色主题（紫/蓝/绿/彩虹，彩虹为红→紫水平渐变）；灵敏度/平滑度配置；启用/禁用开关；置于 TrackInfoView 底部（高 120px）；设置持久化 (Phase 13) |
 | 均衡器 | 10 段图形 EQ（ISO 倍频程 31Hz–16kHz ±12dB 峰值滤波 Q≈1.1 + preamp −12~+12dB）；9 个内置预设（Flat/Rock/Pop/Jazz/Classical/Dance/Bass Boost/Treble Boost/Vocal）+ 手动 Custom；实时生效（拖动即时听感）；启用开关（默认关，透明旁路）；独立 EqualizerDialog（PlayerBar 🎚 按钮打开，启用态高亮）；设置持久化 (Phase 14) |
 | 图标 | 全量描边矢量图标集（Themes/Icons.xaml，25 个 `Icon.*`，Feather/Lucide 几何）；随机/循环/输出设备/EQ 活跃态 accent 着色；▶ 标记实心三角 (Phase 16/31) |
@@ -102,6 +102,7 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
 │   │   ├── EqualizerPresets.cs      # 均衡器频段常量 + 9 个内置预设 (ISO 倍频程中心频率/Q=1.1/±12dB) (Phase 14)
 │   │   ├── AudioDeviceInfo.cs       # 不可变 record: 设备信息 (Id, Name, IsDefault) (Phase 31)
 │   │   ├── AudioOutputMode.cs       # enum: WasapiShared / WasapiExclusive / Asio + AudioOutputModes 三态归一化/双向映射辅助 (Phase 32/35)
+│   │   ├── LyricsDocument.cs        # 不可变歌词文档模型（LyricsKind / LyricsSource / LyricLine / FindActiveLineIndex 二分查找）(Phase 37)
 │   │   └── WindowShortcutAction.cs  # 纯函数主窗口快捷键决策器 WindowShortcutResolver 与托盘提示词截断器 TrayTooltipFormatter (Phase 36)
 │
 │   ├── Services/                    # 业务/基础设施服务（全部基于接口；Phase 20 起在 Core 里，实现一律不得依赖 UI 类型）
@@ -139,6 +140,8 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
 │   │   ├── JsonLibraryCache.cs            # JSON 缓存实现 (Phase 10；Phase 33 按根校验 "DiscNumber" 键触发旧缓存一次性升级)
 │   │   ├── ITrackMetadataReader.cs # 元数据读取抽象 (Phase 3)
 │   │   ├── AtlMetadataReader.cs    # 基于 z440.atl.core 的实现 (Phase 3)
+│   │   ├── LyricsParser.cs         # 纯函数 LRC/增强 LRC/纯文本与 ATL.LyricsInfo 解析器（offset 单次施加 + 双语合并）(Phase 37)
+│   │   ├── ILyricsService.cs / LyricsService.cs # 惰性纯本地歌词加载服务（外部 .lrc 优先、复用 PlaylistFileEncoding.Decode、2 MB 限额、内嵌回落）(Phase 37)
 │   │   ├── IAudioDeviceManager.cs   # 设备枚举与输出偏好接口（SelectedDeviceId/SelectedDeviceName/OutputMode/EnumerateDevices/SelectDevice/SelectOutputMode/SelectedDeviceChanged）(Phase 31/32)
 │   │   ├── WasapiAudioDeviceManager.cs # 基于 MMDeviceEnumerator 按需枚举 Render+Active 终端，锁内维护设备与输出模式偏好，构造期零硬件调用 (Phase 31/32)
 │   │   ├── IAudioOutputFactory.cs   # 输出后端工厂接口（Phase 30 起由 NAudioPlaybackService 消费）
@@ -158,6 +161,8 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
 │   │   ├── MainViewModel.cs        # Strict Facade：Player/Playlists/Library + IsLibraryViewActive + ShowLibrary/ShowPlaylist + InitializeAsync/CleanupAsync + debounce save (Phase 3/6/24)
 │   │   ├── OneShotCleanup.cs       # 单次异步清理门闩，统一三处关闭排空模板 (Phase 29)
 │   │   ├── PlayerViewModel.cs      # Transport 子 VM：播放/暂停/进度/音量(含 VolumePercentText/AdjustVolumeByStep)/频谱/EQ + 独占采样率文案 (Phase 3/31/31.1/32)
+│   │   ├── PlayerViewModel.Lyrics.cs # partial：惰性歌词加载、竞态守卫、快路径行翻转、折叠封面偏好与跳转命令 (Phase 37)
+│   │   ├── LyricLineItem.cs        # 歌词单行可观察项（仅 IsActive 触发变更通知）(Phase 37)
 │   │   ├── PlayerViewModel.Output.cs # partial：输出设备与输出模式属性、UI Context 封送、共用 _deviceSelectVersion 并发热切与设置弹窗同步 (< 600 LOC) (Phase 32)
 │   │   ├── PlaylistViewModel.cs    # 队列子 VM：Queue/推进算法 + Id/Name/IsActivePlaylist + SortBy（物理重排 Queue，Phase 20 删掉 SortedView）+ ImportFolderToCurrent + ImportPlaylistFileAsync/ExportPlaylistFileAsync (Phase 3/6/12 continued/18/20)
 │   │   ├── PlaylistImportReport.cs # 一次导入的结构化报告 record（只带数据不带文案）(Phase 18)
@@ -190,7 +195,7 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
 │       ├── PlaylistView.xaml(.cs)    # 播放队列（Phase 2 + Phase 5 拖拽 + Phase 6 IsActivePlaylist guard + #列/表头排序/导入文件夹；Phase 16 ▶ 标记改 Path；Phase 18 导入列表/导出列表按钮 + 拖拽分流播放列表文件；Phase 31.2 双列防撞工具栏与三态宽窄自适应）
 │       ├── PlaylistsSidebarView.xaml(.cs) # 左侧栏（Phase 24 起三行：固定「音乐库/艺术家/专辑」节点 + 歌单工具栏 + 歌单 ListBox，库播放时 音乐库 旁显示 ▶；双击重命名、▶ 标记、文件夹/扫描图标；Phase 18 拖入播放列表文件新建歌单）(Phase 6/10/12 continued/18/24)
 │       ├── LibraryView.xaml(.cs)     # 音乐库视图（艺术家列表 / 专辑封面网格 / 艺术家详情 / 专辑详情 / 搜索页）+ 状态行 + 空态；双击/Enter 导航与按索引播放、封面 Loaded 惰性读取、返回/刷新；Phase 25 搜索框/清空、分组虚拟化结果、IME/手势与 Ctrl+F；Phase 33 多碟详情页 CollectionViewSource + GroupStyle 渲染 Disc 1 / Disc 2 分组头与真实 row.Index 映射 (Phase 24/25/33)
-│       ├── TrackInfoView.xaml(.cs)   # 右侧曲目信息面板（封面 ViewBox 缩放 + 标题/艺术家/专辑/采样率 + 底部 SpectrumView）(Phase 12 continued/13)
+│       ├── TrackInfoView.xaml(.cs)   # 右侧曲目信息面板（外层两行保频谱 + 可折叠封面头部 + 双语同步歌词与 220ms 平滑居中 + 底部 SpectrumView）(Phase 12 continued/13/37)
 │       ├── SpectrumView.xaml(.cs)    # 频谱可视化控件：32 柱 Canvas + CompositionTarget.Rendering 60fps + 4 色主题 (Phase 13)
 │       ├── DragDropExtensions.cs     # IsDragOver attached DP + 音频/播放列表后缀白名单与过滤（FilterAudioPaths / FilterPlaylistPaths）(Phase 5/18)
 │       ├── PlaylistImportUi.cs       # 导入共用执行器：跑导入 → 聚合报告 → ConfirmDialog.ShowInfo → 兜住 async void 异常 (Phase 18)
@@ -210,7 +215,7 @@ D-player/                        # 仓库根 = WPF 壳工程目录（D-player.cs
 │   ├── Colors.xaml              # #1E1E2E 背景 + 深紫强调色板
 │   ├── Fonts.xaml               # Segoe UI + Header/Body/Caption 文本样式
 │   ├── Controls.xaml            # Window/Button/Slider(含横竖双模板) + ComboBox/CheckBox/ScrollBar/ToolTip/ContextMenu 深色模板 (Phase 17/31.1)
-│   └── Icons.xaml               # 矢量图标集：25 个 Icon.* Geometry + IconPath 样式 (Phase 16；Feather/Lucide 署名；Phase 18 加 Import/Export；Phase 31 加 OutputDevice)
+│   └── Icons.xaml               # 矢量图标集：27 个 Icon.* Geometry + IconPath 样式 (Phase 16；Feather/Lucide 署名；Phase 18 加 Import/Export；Phase 31 加 OutputDevice；Phase 37 加 ChevronUp/ChevronDown)
 │
 ├── D-player/Services/
 │   └── Win32FileDialogService.cs # Microsoft.Win32.OpenFileDialog / OpenFolderDialog / SaveFileDialog 封装（只属 WPF 壳，命名空间仍是 DPlayer.Services）(Phase 20 从 Core 搬回壳里)

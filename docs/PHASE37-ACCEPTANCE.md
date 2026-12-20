@@ -170,3 +170,30 @@ all requested steps passed.
   - 耦合审计：`M2 = 0 cycles`、`M3 = 0 violations`、`M4 IPlaybackService = 25 members`、`M5` 零新增 `> 600 LOC`、`M6 = none`。
   - 视觉树与真实 GPU 截帧复测（零运行时属性覆盖，外层 `Window.UseLayoutRounding = False`）：`svY = 354.0000`、`hostY = 354.0000`；`PART_ScrollContentPresenter`、`LyricsContentHost` 与主/副歌词 `TextBlock` 均为 `Hint=Fixed / VHint=Fixed / VCT=Enabled`；`0_Static`、`1_MidScroll`、`2_Post150ms`、`3_Post1500ms` 四个采样点全部为 `sharpRows=9`、`blurryRows=0`、`max=CE`（`GPU_CHECK_PASSED=True`）。
   - Release 单文件直接覆盖发布：**0 警告 / 0 错误**（`29,138,929` bytes，`2026-12-20 23:36:11`）。
+
+---
+
+## 13. 补充修复：冷启动、折叠封面与切歌时同步歌词垂直居中时序（2026-12-20）
+
+- **根因（多处 WPF 布局/滚动时序叠加）**：
+  1. `ScrollViewer` 首次显示时先触发 `SizeChanged`（此时 `ActualHeight` 已就绪但 `ViewportHeight` 仍为 `0.0`），`ViewportHeight` 在随后的 `ScrollChanged` 才提交；此前 `UpdateLyricsVerticalPadding()` 仅监听 `SizeChanged` 且仅判断 `ViewportHeight > 0`，导致冷启动首曲留白卡在默认 `24 / 36`。
+  2. `TryCenterLine` 未校验 `ViewportHeight` 与 `ActualHeight`、`ExtentHeight` 与 `LyricsContentHost.ActualHeight` 是否已同步提交，导致冷启动/切歌在 `ScrollableHeight == 0` 窗口期被夹成 `0.0`，折叠封面时用旧 `ViewportHeight` 误算目标。
+  3. `QueueCenterLine` 在 `TryCenterLine` 成功后未注销旧的 `LayoutUpdated` 钩子，残留 `_pendingCenterIndex` 会打断新切行动画并回弹。
+  4. `TryCenterLine` 中的 `!container.IsLoaded` 检查拦截了新生成的 `ItemsControl` 容器（WPF 在 `LayoutUpdated` 与 `ScrollChanged` 结束后才于 `DispatcherPriority.Loaded` 置位 `IsLoaded`，且不再触发 `LayoutUpdated`），导致冷启动与切歌首句永久挂起。
+- **改动**：
+  - `Views/Controls/TrackInfoView.xaml.cs`：
+    - 订阅 `LyricsScrollViewer.ScrollChanged`，在 `ViewportHeightChange > 0.5` 时刷新半屏留白并重算居中，在 `ExtentHeightChange > 0.5` 时重试挂起的 `_pendingCenterIndex`；
+    - `UpdateLyricsVerticalPadding()` 优先取实时 `LyricsScrollViewer.ActualHeight`（回落 `ViewportHeight`）；
+    - `HandleLyricItemsChanged()` 改调 `QueueCenterLine(index, immediate: true)`；
+    - `QueueCenterLine()` 成功时调用 `DetachLayoutUpdatedHook()`；
+    - `TryCenterLine()` 新增 `UpdateLyricsVerticalPadding()`、`ViewportHeight vs ActualHeight` 及 `ExtentHeight vs LyricsContentHost.ActualHeight` 同步守卫，并移除多余的 `!container.IsLoaded` 拦截（保留 `ActualHeight > 0`、`IsMeasureValid && IsArrangeValid` 与 `IsAncestorOf`）。
+- **验证**：
+  - `tools/verify-gates.ps1 -Full -Audio` 全绿：Gate 1（`1.12s`）与 Gate 3 WinUI（`9.88s`）均 **0 警告 / 0 错误**，Gate 2 **650 / 650**（`2.38s`），真实音频 **9 / 9**（`13.36s`，合计 **659 / 659**）。
+  - 耦合审计：`M2 = 0 cycles`、`M3 = 0 violations`、`M4 IPlaybackService = 25 members`、`M5` 零新增 `> 600 LOC`、`M6 = none`。
+  - 四场景真实 `PlayerViewModel` + `TrackInfoView` 实测（`verify-lyrics-centering.ps1`，**`CENTERING_ALL_PASSED=True`**）：
+    - `S1_ColdStart_Line0`：`VP=318.0`、`Pad=(159.0,159.0)`、`centerY=159.0`、`errCenter=0.00`、`off=25.0`；
+    - `S2_LastLine_Idx11`：`VP=318.0`、`Pad=(159.0,159.0)`、`centerY=157.0`、`errCenter=2.00`、`off=533.0`；
+    - `S3_CoverCollapsed_Idx11`：`VP=605.0`、`Pad=(303.0,303.0)`、`centerY=302.0`、`errCenter=0.50`、`off=532.0`；
+    - `S4_TrackSwitch_B_Line0`：`VP=605.0`、`Pad=(303.0,303.0)`、`centerY=302.0`、`errCenter=0.50`、`off=26.0`。
+  - GPU 清晰度回归校验（`verify-lyrics-crisp.ps1`）：`svY=354.0000`、`hostY=354.0000`、`Hint=Fixed / VHint=Fixed / VCT=Enabled`、`0_Static` / `1_MidScroll` / `2_Post150ms` / `3_Post1500ms` 全为 `sharpRows=9`、`blurryRows=0`、`max=CE`（`GPU_CHECK_PASSED=True`）。
+  - Release 单文件打包：因用户当前正在运行 `D-player.exe`（PID `29740`），未强杀进程；已于 `%TEMP%\dplayer-publish-verify` 独立验证 **0 警告 / 0 错误**（`29,138,929` bytes，`2026-12-20 23:57:08`）并清理临时目录，待用户关闭应用后可直接覆盖 `publish\D-player.exe`。

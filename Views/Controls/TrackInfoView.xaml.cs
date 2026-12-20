@@ -45,6 +45,7 @@ public partial class TrackInfoView : UserControl
 
         ContentHostGrid.SizeChanged += (_, _) => UpdateExpandedHeaderMaxHeight();
         LyricsScrollViewer.SizeChanged += OnLyricsScrollViewerSizeChanged;
+        LyricsScrollViewer.ScrollChanged += OnLyricsScrollViewerScrollChanged;
         LyricsScrollViewer.PreviewMouseWheel += OnLyricsUserScrollStarted;
         LyricsScrollViewer.AddHandler(
             Thumb.DragStartedEvent,
@@ -159,7 +160,7 @@ public partial class TrackInfoView : UserControl
                 if (_vm is { HasLyrics: true } && _vm.ActiveLyricIndex == index && !IsManualScrollPaused())
                 {
                     _snapNextCenter = false;
-                    TryCenterLine(index, immediate: true);
+                    QueueCenterLine(index, immediate: true);
                 }
             });
         }
@@ -209,15 +210,37 @@ public partial class TrackInfoView : UserControl
             QueueCenterLine(_vm.ActiveLyricIndex, immediate: true);
     }
 
+    private void OnLyricsScrollViewerScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        bool viewportChanged = Math.Abs(e.ViewportHeightChange) > 0.5;
+        bool extentChanged = Math.Abs(e.ExtentHeightChange) > 0.5;
+        if (!viewportChanged && !extentChanged)
+            return;
+
+        if (viewportChanged)
+        {
+            UpdateLyricsVerticalPadding();
+            if (_vm is { HasLyrics: true, ActiveLyricIndex: >= 0 } && !IsManualScrollPaused())
+                QueueCenterLine(_vm.ActiveLyricIndex, immediate: true);
+            return;
+        }
+
+        if (_pendingCenterIndex >= 0 && !IsManualScrollPaused())
+            QueueCenterLine(_pendingCenterIndex, _pendingCenterImmediate);
+    }
+
     private bool UpdateLyricsVerticalPadding()
     {
         double top;
         double bottom;
+        double viewportHeight = LyricsScrollViewer.ActualHeight > 0.0
+            ? LyricsScrollViewer.ActualHeight
+            : LyricsScrollViewer.ViewportHeight;
 
-        if (_vm is { HasLyrics: true, IsSyncedLyrics: true } && LyricsScrollViewer.ViewportHeight > 0.0)
+        if (_vm is { HasLyrics: true, IsSyncedLyrics: true } && viewportHeight > 0.0)
         {
             double dpiScaleY = GetDpiScaleY();
-            double halfViewport = Math.Round((LyricsScrollViewer.ViewportHeight / 2.0) * dpiScaleY, MidpointRounding.AwayFromZero) / dpiScaleY;
+            double halfViewport = Math.Round((viewportHeight / 2.0) * dpiScaleY, MidpointRounding.AwayFromZero) / dpiScaleY;
             double verticalPad = Math.Max(DefaultLyricsTopPadding, halfViewport);
             top = verticalPad;
             bottom = verticalPad;
@@ -259,12 +282,15 @@ public partial class TrackInfoView : UserControl
 
     private void QueueCenterLine(int index, bool immediate)
     {
-        if (!TryCenterLine(index, immediate))
+        if (TryCenterLine(index, immediate))
         {
-            _pendingCenterIndex = index;
-            _pendingCenterImmediate = immediate;
-            AttachLayoutUpdatedHook();
+            DetachLayoutUpdatedHook();
+            return;
         }
+
+        _pendingCenterIndex = index;
+        _pendingCenterImmediate = immediate;
+        AttachLayoutUpdatedHook();
     }
 
     private bool TryCenterLine(int index, bool immediate)
@@ -275,13 +301,29 @@ public partial class TrackInfoView : UserControl
         if (LyricsScrollViewer.ViewportHeight <= 0)
             return false;
 
+        if (LyricsScrollViewer.ActualHeight > 0.0 &&
+            Math.Abs(LyricsScrollViewer.ViewportHeight - LyricsScrollViewer.ActualHeight) > 1.0)
+        {
+            return false;
+        }
+
+        if (UpdateLyricsVerticalPadding())
+            return false;
+
         if (!LyricsContentHost.IsMeasureValid || !LyricsContentHost.IsArrangeValid)
             return false;
+
+        double expectedExtent = LyricsContentHost.ActualHeight;
+        if (expectedExtent > LyricsScrollViewer.ViewportHeight + 1.0 &&
+            Math.Abs(LyricsScrollViewer.ExtentHeight - expectedExtent) > 1.0)
+        {
+            return false;
+        }
 
         if (LyricsItemsControl.ItemContainerGenerator.ContainerFromIndex(index) is not FrameworkElement container)
             return false;
 
-        if (!container.IsLoaded || container.ActualHeight <= 0)
+        if (container.ActualHeight <= 0)
             return false;
 
         if (!LyricsContentHost.IsAncestorOf(container))

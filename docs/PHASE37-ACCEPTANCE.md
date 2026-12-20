@@ -139,3 +139,19 @@ all requested steps passed.
   - `Views/Controls/TrackInfoView.xaml`：将展开态头部简化回单层 `ExpandedHeaderScroll`，把 `CollapseCoverButton`（`24×24`，`Margin="0,0,12,0"`）移至 `SampleRateText` 同一行最右侧垂直居中齐平（与收起态 `ExpandCoverButton` 水平位置完全对齐且不压封面），同时给 `SampleRateText` 加 `40px` 左右对称边距防止长模式文本与按钮碰撞。
   - `Views/Controls/TrackInfoView.xaml.cs`：`UpdateExpandedHeaderMaxHeight()` 去掉单独底部手柄行预留的 `28px`。
 - **验证**：`tools/verify-gates.ps1 -Full -Audio` 全绿（Gate 1/3 均 0 警告 0 错误，Gate 2 **643 / 643**，音频 **9 / 9**）；耦合审计 `M2 = 0`、`M3 = 0`、`M4 = 25`、`M5` 零新增 `> 600 LOC`、`M6 = none`；`SOURCE_PRAGMA_HITS = 0`；受保护文件 `0 diff`；Release 单文件直接覆盖发布 **0 警告 / 0 错误**（`29,134,833` bytes，`2026-12-20 23:01:11`）。
+
+---
+
+## 11. 补充增强：设置面板管理自定义歌词路径 `LyricsFolders`（2026-12-20）
+
+- **背景**：部分歌词统一存放在独立目录（如 `D:\Music\Lyrics`）而非音频同目录。
+- **改动**：
+  - `D-player.Core/Configuration/AppSettings.cs` & `appsettings.json`：新增 `LyricsFolders`（`string[]`，默认空数组），补齐 `JsonContractParityTests` 与 `JsonSettingsPersistenceTests`（+1 用例）。
+  - `D-player.Core/Services/LyricsService.cs`：新增可选构造参数 `ISettingsPersistence? settingsPersistence = null`（保持 `ILyricsService` 零改动，DI 自动注入单例）；查找优先级扩充为「① 音频同目录精确同名 → ② 音频同目录元数据候选 → ③ `LyricsFolders` 按序逐目录精确同名 + 元数据候选（经 `LibraryPathNormalizer.NormalizeMany` 去重、跳过不存在及同目录路径） → ④ 音频内嵌标签」。
+  - `D-player.Core/ViewModels/PlayerViewModel.Lyrics.cs`：新增 `ReloadCurrentLyrics()` 供设置保存且路径变化时即时重刷当前曲目歌词。
+  - `Views/Dialogs/SettingsDialog.xaml`、新建 `Views/Dialogs/SettingsDialog.LyricsFolders.cs`（partial 拆分确保 `SettingsDialog.xaml.cs` = **548 LOC < 600**）及 `SettingsDialog.xaml.cs`（4 处最小接线）：在「音乐库」下方新增「歌词路径」卡片（列表 + 添加文件夹 + 移除 + 优先级提示，取消即丢弃）。
+  - 新增单元测试：+1 `JsonSettingsPersistenceTests`、+5 `LyricsServiceTests`、+1 `PlayerViewModelLyricsTests`（合计 +7，总默认单测 `643 → 650`）。
+- **验证**：
+  - `tools/verify-gates.ps1 -Full -Audio` 全绿：Gate 1/3 均 0 警告 0 错误，Gate 2 **650 / 650**，音频 **9 / 9**（合计 **659 / 659**）。
+  - 耦合审计：`M2 = 0 cycles`、`M3 = 0 violations`、`M4 IPlaybackService = 25 members`、`M5` 零新增 `> 600 LOC`（`SettingsDialog.xaml.cs` = `548 LOC`）、`M6 = none`；`SOURCE_PRAGMA_HITS = 0`；受保护文件 `0 diff`。
+  - Release 单文件直接覆盖发布：**0 警告 / 0 错误**（`29,138,929` bytes，`2026-12-20 23:10:34`）。

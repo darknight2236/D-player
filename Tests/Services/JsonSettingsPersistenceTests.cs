@@ -148,4 +148,30 @@ public sealed class JsonSettingsPersistenceTests : IDisposable
         var roundTripped = await persistence.LoadAsync();
         Assert.True(roundTripped.TrackInfoCoverCollapsed);
     }
+
+    [Fact]
+    public async Task LoadAndUpdate_LyricsFolders_DefaultsEmptyOnLegacyJson_AndRoundTripsArray()
+    {
+        Directory.CreateDirectory(_dir);
+        var path = Path.Combine(_dir, "settings.json");
+        await File.WriteAllTextAsync(
+            path,
+            """
+            {
+              "DefaultVolume": 0.75,
+              "OutputMode": "WasapiShared"
+            }
+            """,
+            TestContext.Current.CancellationToken);
+
+        var persistence = new JsonSettingsPersistence(new DPlayerDataPaths { Root = _dir });
+
+        var legacy = await persistence.LoadAsync();
+        Assert.Empty(legacy.LyricsFolders);
+
+        await persistence.UpdateAsync(s => s with { LyricsFolders = [@"D:\Music\Lyrics", @"E:\Lrc"] });
+
+        var roundTripped = await persistence.LoadAsync();
+        Assert.Equal([@"D:\Music\Lyrics", @"E:\Lrc"], roundTripped.LyricsFolders);
+    }
 }

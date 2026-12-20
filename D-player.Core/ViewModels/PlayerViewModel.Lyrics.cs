@@ -83,6 +83,16 @@ public partial class PlayerViewModel
         SeekTo(timestamp);
     }
 
+    /// <summary>强制重新加载当前曲目歌词（如用户在设置中修改了自定义歌词搜索目录）。</summary>
+    public void ReloadCurrentLyrics()
+    {
+        if (_disposed || CurrentTrack is null)
+            return;
+
+        _loadedLyricsTrackPath = null;
+        OnCurrentTrackChangedForLyrics(CurrentTrack);
+    }
+
     private void OnCurrentTrackChangedForLyrics(Track? track)
     {
         if (track is null || string.IsNullOrWhiteSpace(track.FilePath))

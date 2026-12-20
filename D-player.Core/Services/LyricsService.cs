@@ -12,29 +12,36 @@ using DPlayer.Services.PlaylistFiles;
 namespace DPlayer.Services;
 
 /// <summary>
-/// 纯本地歌词加载实现：同目录外部 .lrc（精确同名 → 艺术家-曲名 → 曲名-艺术家 → 曲名，
-/// 复用 <see cref="PlaylistFileEncoding.Decode"/> 编码探测，限额 2 MB）优先于音频内嵌标签
-/// （ATL.Track.Lyrics）；全程离 UI 线程且零抛 IO/解析异常。
+/// 纯本地歌词加载实现：同目录外部 .lrc → 自定义 <c>LyricsFolders</c>（精确同名 / 艺术家-曲名 /
+/// 曲名-艺术家 / 曲名，复用 <see cref="PlaylistFileEncoding.Decode"/> 编码探测，限额 2 MB）
+/// 优先于音频内嵌标签（ATL.Track.Lyrics）；全程离 UI 线程且零抛 IO/解析异常。
 /// </summary>
 public sealed partial class LyricsService : ILyricsService
 {
     private const long MaxSidecarBytes = 2L * 1024L * 1024L;
     private static readonly char[] InvalidFileNameChars = Path.GetInvalidFileNameChars();
 
+    private readonly ISettingsPersistence? _settingsPersistence;
+
     [GeneratedRegex(@"[\s\u3000]{2,}", RegexOptions.CultureInvariant)]
     private static partial Regex RepeatedWhitespaceRegex();
 
-    public Task<LyricsDocument> LoadAsync(string audioFilePath, CancellationToken ct = default)
-        => Task.Run(() => LoadCore(audioFilePath, ct), ct);
+    public LyricsService(ISettingsPersistence? settingsPersistence = null)
+    {
+        _settingsPersistence = settingsPersistence;
+    }
 
-    private static LyricsDocument LoadCore(string audioFilePath, CancellationToken ct)
+    public Task<LyricsDocument> LoadAsync(string audioFilePath, CancellationToken ct = default)
+        => Task.Run(() => LoadCoreAsync(audioFilePath, ct), ct);
+
+    private async Task<LyricsDocument> LoadCoreAsync(string audioFilePath, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
 
         if (string.IsNullOrWhiteSpace(audioFilePath))
             return LyricsDocument.Empty;
 
-        // 优先级 1：同目录精确同名 <audioStem>.lrc（快路径，无需打开 ATL）
+        // 优先级 1：同目录精确同名 <audioStem>.lrc（快路径，无需打开 ATL 或读配置）
         var exactPath = Path.ChangeExtension(audioFilePath, ".lrc");
         var exactSidecar = TryLoadSidecarFile(exactPath, audioFilePath, ct);
         if (exactSidecar.HasLyrics)
@@ -46,17 +53,42 @@ public sealed partial class LyricsService : ILyricsService
 
         // 只打开一次 ATL.Track，同时用于候选文件名标签与末尾内嵌歌词回落
         var atlTrack = TryOpenAtlTrack(audioFilePath, ct);
-        if (atlTrack is null)
-            return LyricsDocument.Empty;
+        var audioDirectory = Path.GetDirectoryName(audioFilePath);
+        var exactStem = Path.GetFileNameWithoutExtension(audioFilePath);
 
-        var candidates = BuildMetadataSidecarPaths(audioFilePath, atlTrack.Title, atlTrack.Artist);
-        foreach (var candidatePath in candidates)
+        // 优先级 2：同目录按元数据匹配（艺术家-曲名 / 曲名-艺术家 / 曲名）
+        if (atlTrack is not null && !string.IsNullOrWhiteSpace(audioDirectory))
+        {
+            var sameDirCandidates = BuildCandidatePaths(
+                audioDirectory,
+                exactStem,
+                atlTrack.Title,
+                atlTrack.Artist,
+                includeExactStem: false);
+            var matched = TryLoadFirstValid(sameDirCandidates, audioFilePath, ct);
+            if (matched.HasLyrics)
+                return matched;
+        }
+
+        // 优先级 3：设置中配置的外部歌词目录（按顺序查精确同名 + 元数据候选）
+        var extraFolders = await LoadNormalizedLyricsFoldersAsync(audioDirectory, ct).ConfigureAwait(false);
+        foreach (var folder in extraFolders)
         {
             ct.ThrowIfCancellationRequested();
-            var sidecar = TryLoadSidecarFile(candidatePath, audioFilePath, ct);
-            if (sidecar.HasLyrics)
-                return sidecar;
+            var folderCandidates = BuildCandidatePaths(
+                folder,
+                exactStem,
+                atlTrack?.Title,
+                atlTrack?.Artist,
+                includeExactStem: true);
+            var matched = TryLoadFirstValid(folderCandidates, audioFilePath, ct);
+            if (matched.HasLyrics)
+                return matched;
         }
+
+        // 优先级 4：回落到音频内嵌歌词标签
+        if (atlTrack is null)
+            return LyricsDocument.Empty;
 
         ct.ThrowIfCancellationRequested();
         try
@@ -72,6 +104,64 @@ public sealed partial class LyricsService : ILyricsService
             Trace.TraceWarning($"Failed to parse embedded lyrics for '{audioFilePath}': {ex.Message}");
             return LyricsDocument.Empty;
         }
+    }
+
+    private async Task<IReadOnlyList<string>> LoadNormalizedLyricsFoldersAsync(
+        string? audioDirectory,
+        CancellationToken ct)
+    {
+        if (_settingsPersistence is null)
+            return Array.Empty<string>();
+
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            var settings = await _settingsPersistence.LoadAsync().ConfigureAwait(false);
+            var normalized = LibraryPathNormalizer.NormalizeMany(settings?.LyricsFolders);
+            if (normalized.Count == 0)
+                return Array.Empty<string>();
+
+            var normalizedAudioDir = LibraryPathNormalizer.Normalize(audioDirectory);
+            var result = new List<string>(normalized.Count);
+            foreach (var folder in normalized)
+            {
+                if (normalizedAudioDir is not null &&
+                    string.Equals(folder, normalizedAudioDir, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (Directory.Exists(folder))
+                    result.Add(folder);
+            }
+
+            return result;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning($"Failed to read configured lyrics folders: {ex.Message}");
+            return Array.Empty<string>();
+        }
+    }
+
+    private static LyricsDocument TryLoadFirstValid(
+        IReadOnlyList<string> candidatePaths,
+        string audioFilePath,
+        CancellationToken ct)
+    {
+        foreach (var candidatePath in candidatePaths)
+        {
+            ct.ThrowIfCancellationRequested();
+            var sidecar = TryLoadSidecarFile(candidatePath, audioFilePath, ct);
+            if (sidecar.HasLyrics)
+                return sidecar;
+        }
+
+        return LyricsDocument.Empty;
     }
 
     private static ATL.Track? TryOpenAtlTrack(string audioFilePath, CancellationToken ct)
@@ -125,12 +215,26 @@ public sealed partial class LyricsService : ILyricsService
         }
     }
 
-    private static List<string> BuildMetadataSidecarPaths(string audioFilePath, string? rawTitle, string? rawArtist)
+    private static List<string> BuildCandidatePaths(
+        string directory,
+        string? exactStem,
+        string? rawTitle,
+        string? rawArtist,
+        bool includeExactStem)
     {
         var result = new List<string>();
-        var directory = Path.GetDirectoryName(audioFilePath);
-        if (string.IsNullOrWhiteSpace(directory))
-            return result;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (includeExactStem)
+        {
+            var trimmedExact = exactStem?.Trim();
+            if (!string.IsNullOrEmpty(trimmedExact) && IsSafeFileStem(trimmedExact) && seen.Add(trimmedExact))
+                TryAddCandidatePath(result, directory, trimmedExact);
+        }
+        else if (!string.IsNullOrEmpty(exactStem))
+        {
+            seen.Add(exactStem);
+        }
 
         var title = rawTitle?.Trim();
         var artist = rawArtist?.Trim();
@@ -138,11 +242,6 @@ public sealed partial class LyricsService : ILyricsService
         bool hasArtist = !string.IsNullOrEmpty(artist);
         if (!hasTitle)
             return result;
-
-        var exactStem = Path.GetFileNameWithoutExtension(audioFilePath);
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (!string.IsNullOrEmpty(exactStem))
-            seen.Add(exactStem);
 
         var basePatterns = new List<string>(4);
         if (hasArtist)
@@ -160,16 +259,19 @@ public sealed partial class LyricsService : ILyricsService
                 if (!IsSafeFileStem(variant) || !seen.Add(variant))
                     continue;
 
-                var fileName = variant + ".lrc";
-                var fullPath = Path.Combine(directory, fileName);
-                if (!string.Equals(Path.GetFileName(fullPath), fileName, StringComparison.Ordinal))
-                    continue;
-
-                result.Add(fullPath);
+                TryAddCandidatePath(result, directory, variant);
             }
         }
 
         return result;
+    }
+
+    private static void TryAddCandidatePath(List<string> result, string directory, string stem)
+    {
+        var fileName = stem + ".lrc";
+        var fullPath = Path.Combine(directory, fileName);
+        if (string.Equals(Path.GetFileName(fullPath), fileName, StringComparison.Ordinal))
+            result.Add(fullPath);
     }
 
     private static IEnumerable<string> EnumerateSanitizedStems(string rawStem)

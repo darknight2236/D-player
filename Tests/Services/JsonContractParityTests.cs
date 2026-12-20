@@ -61,6 +61,7 @@ public sealed class JsonContractParityTests
             DefaultVolume = 0.35f,
             OutputMode = "Asio",
             LibraryFolders = new[] { @"C:\Music" },
+            LyricsFolders = new[] { @"C:\Music\Lyrics" },
             PreferredDeviceId = "dev-1",
             PreferredDeviceName = "USB DAC",
             PreferredAsioDriver = "Gustard USB Audio Device",

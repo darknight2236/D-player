@@ -24,6 +24,9 @@ public sealed record AppSettings
     /// <summary>音乐库根目录（多根、递归扫描）；空数组 = 尚未配置。</summary>
     public string[] LibraryFolders { get; init; } = Array.Empty<string>();
 
+    /// <summary>自定义外部歌词搜索目录（同目录未命中时按顺序查找）；空数组 = 仅查找同目录与内嵌歌词。</summary>
+    public string[] LyricsFolders { get; init; } = Array.Empty<string>();
+
     /// <summary>用户首选 WASAPI 输出设备 ID；null 表示「系统默认输出」。</summary>
     public string? PreferredDeviceId { get; init; }
 

@@ -159,6 +159,49 @@
                            FontStyle="Italic"
                            Margin="0,4,0,16"/>
 
+                <TextBlock Text="歌词路径"
+                           Style="{StaticResource HeaderText}"
+                           Margin="0,0,0,8"/>
+
+                <Border Background="{StaticResource BackgroundSecondary}"
+                        CornerRadius="8" Padding="16">
+                    <StackPanel>
+                        <ListBox x:Name="LyricsFoldersList"
+                                 Height="86"
+                                 BorderThickness="0"
+                                 Background="Transparent"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding}"
+                                               ToolTip="{Binding}"
+                                               Foreground="{StaticResource ForegroundPrimary}"
+                                               TextTrimming="CharacterEllipsis"/>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <StackPanel Orientation="Horizontal"
+                                    HorizontalAlignment="Right"
+                                    Margin="0,8,0,0">
+                            <Button x:Name="AddLyricsFolderButton"
+                                    Content="添加文件夹"
+                                    Padding="10,4"
+                                    Click="AddLyricsFolder_Click"/>
+                            <Button x:Name="RemoveLyricsFolderButton"
+                                    Content="移除"
+                                    Padding="10,4"
+                                    Margin="8,0,0,0"
+                                    Click="RemoveLyricsFolder_Click"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="同目录未找到 .lrc 时，按顺序在这些目录查找（支持同名、艺术家 - 曲名与曲名）；均未命中则回落内嵌歌词"
+                           Style="{StaticResource CaptionText}"
+                           FontStyle="Italic"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,16"/>
+
                 <!-- 音频可视化 (Phase 13 新增) -->
                 <TextBlock Text="音频可视化"
                            Style="{StaticResource HeaderText}"

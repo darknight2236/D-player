@@ -5,8 +5,10 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using ATL;
+using DPlayer.Configuration;
 using DPlayer.Models;
 using DPlayer.Services;
+using NSubstitute;
 using Xunit;
 
 namespace DPlayer.Tests.Services;
@@ -296,6 +298,127 @@ public sealed class LyricsServiceTests : IDisposable
         var doc = await _service.LoadAsync(mp3Path, TestContext.Current.CancellationToken);
 
         Assert.Equal(LyricsDocument.Empty, doc);
+    }
+
+    [Fact]
+    public async Task LoadAsync_FindsArtistDashTitleAndExactStemInConfiguredLyricsFolders_OverEmbeddedTag()
+    {
+        var lyricsDir = Directory.CreateDirectory(Path.Combine(_dir, "lyrics-pool")).FullName;
+        var persistence = Substitute.For<ISettingsPersistence>();
+        persistence.LoadAsync().Returns(Task.FromResult(new AppSettings { LyricsFolders = [lyricsDir] }));
+        var service = new LyricsService(persistence);
+
+        var mp3A = CreateMinimalMp3("01_track.mp3", embeddedLyrics: "[00:01.00]Embedded A", title: "雲を抜け", artist: "ヨルシカ");
+        await File.WriteAllTextAsync(
+            Path.Combine(lyricsDir, "ヨルシカ - 雲を抜け.lrc"),
+            "[00:02.00]Pool artist title",
+            Encoding.UTF8,
+            TestContext.Current.CancellationToken);
+
+        var mp3B = CreateMinimalMp3("stem_match.mp3", embeddedLyrics: "[00:01.00]Embedded B");
+        await File.WriteAllTextAsync(
+            Path.Combine(lyricsDir, "stem_match.lrc"),
+            "[00:03.00]Pool exact stem",
+            Encoding.UTF8,
+            TestContext.Current.CancellationToken);
+
+        var docA = await service.LoadAsync(mp3A, TestContext.Current.CancellationToken);
+        var docB = await service.LoadAsync(mp3B, TestContext.Current.CancellationToken);
+
+        Assert.Equal(LyricsSource.SidecarLrc, docA.Source);
+        Assert.Equal("Pool artist title", Assert.Single(docA.Lines).PrimaryText);
+        Assert.Equal(LyricsSource.SidecarLrc, docB.Source);
+        Assert.Equal("Pool exact stem", Assert.Single(docB.Lines).PrimaryText);
+    }
+
+    [Fact]
+    public async Task LoadAsync_SameDirectorySidecar_TakesPriorityOverConfiguredLyricsFolders()
+    {
+        var lyricsDir = Directory.CreateDirectory(Path.Combine(_dir, "lyrics-override")).FullName;
+        var persistence = Substitute.For<ISettingsPersistence>();
+        persistence.LoadAsync().Returns(Task.FromResult(new AppSettings { LyricsFolders = [lyricsDir] }));
+        var service = new LyricsService(persistence);
+
+        var mp3 = CreateMinimalMp3("local_wins.mp3", title: "Song", artist: "Artist");
+        await File.WriteAllTextAsync(
+            Path.Combine(_dir, "Artist - Song.lrc"),
+            "[00:01.00]Same dir metadata",
+            Encoding.UTF8,
+            TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(
+            Path.Combine(lyricsDir, "local_wins.lrc"),
+            "[00:01.00]Pool stem",
+            Encoding.UTF8,
+            TestContext.Current.CancellationToken);
+
+        var doc = await service.LoadAsync(mp3, TestContext.Current.CancellationToken);
+
+        Assert.Equal(LyricsSource.SidecarLrc, doc.Source);
+        Assert.Equal("Same dir metadata", Assert.Single(doc.Lines).PrimaryText);
+    }
+
+    [Fact]
+    public async Task LoadAsync_ConfiguredLyricsFolders_SearchedInOrder_AndSkipsMissingFolders()
+    {
+        var missingDir = Path.Combine(_dir, "does-not-exist");
+        var folder1 = Directory.CreateDirectory(Path.Combine(_dir, "pool-1")).FullName;
+        var folder2 = Directory.CreateDirectory(Path.Combine(_dir, "pool-2")).FullName;
+        var persistence = Substitute.For<ISettingsPersistence>();
+        persistence.LoadAsync().Returns(Task.FromResult(new AppSettings { LyricsFolders = [missingDir, folder1, folder2] }));
+        var service = new LyricsService(persistence);
+
+        var mp3 = CreateMinimalMp3("ordered.mp3", title: "Track", artist: "Band");
+        await File.WriteAllTextAsync(
+            Path.Combine(folder1, "Band - Track.lrc"),
+            "[00:01.00]From folder 1",
+            Encoding.UTF8,
+            TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(
+            Path.Combine(folder2, "Band - Track.lrc"),
+            "[00:01.00]From folder 2",
+            Encoding.UTF8,
+            TestContext.Current.CancellationToken);
+
+        var doc = await service.LoadAsync(mp3, TestContext.Current.CancellationToken);
+
+        Assert.Equal(LyricsSource.SidecarLrc, doc.Source);
+        Assert.Equal("From folder 1", Assert.Single(doc.Lines).PrimaryText);
+    }
+
+    [Fact]
+    public async Task LoadAsync_ConfiguredLyricsFolders_MatchesSanitizedIllegalChars()
+    {
+        var lyricsDir = Directory.CreateDirectory(Path.Combine(_dir, "pool-san")).FullName;
+        var persistence = Substitute.For<ISettingsPersistence>();
+        persistence.LoadAsync().Returns(Task.FromResult(new AppSettings { LyricsFolders = [lyricsDir] }));
+        var service = new LyricsService(persistence);
+
+        var mp3 = CreateMinimalMp3("re_pool.mp3", title: "Re:Re:", artist: "結束バンド");
+        await File.WriteAllTextAsync(
+            Path.Combine(lyricsDir, "結束バンド - Re_Re_.lrc"),
+            "[00:01.00]Pool sanitized",
+            Encoding.UTF8,
+            TestContext.Current.CancellationToken);
+
+        var doc = await service.LoadAsync(mp3, TestContext.Current.CancellationToken);
+
+        Assert.Equal(LyricsSource.SidecarLrc, doc.Source);
+        Assert.Equal("Pool sanitized", Assert.Single(doc.Lines).PrimaryText);
+    }
+
+    [Fact]
+    public async Task LoadAsync_WhenSettingsPersistenceThrows_FallsBackToEmbeddedTagWithoutThrowing()
+    {
+        var persistence = Substitute.For<ISettingsPersistence>();
+        persistence.LoadAsync().Returns<AppSettings>(_ => throw new IOException("settings locked"));
+        var service = new LyricsService(persistence);
+
+        var mp3 = CreateMinimalMp3("settings_err.mp3", embeddedLyrics: "[00:02.00]Embedded safe");
+
+        var doc = await service.LoadAsync(mp3, TestContext.Current.CancellationToken);
+
+        Assert.Equal(LyricsSource.EmbeddedTag, doc.Source);
+        Assert.Equal("Embedded safe", Assert.Single(doc.Lines).PrimaryText);
     }
 
     private string CreateMinimalMp3(

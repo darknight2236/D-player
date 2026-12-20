@@ -289,4 +289,34 @@ public sealed class PlayerViewModelLyricsTests
         Assert.Empty(vm.LyricItems);
         Assert.Equal(-1, vm.ActiveLyricIndex);
     }
+
+    [Fact]
+    public async Task ReloadCurrentLyrics_ForcesReloadForSameTrackPath_AndSyncsActiveLine()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var track = MakeTrack(@"C:\Music\reload.flac");
+        var calls = 0;
+        _lyricsService.LoadAsync(track.FilePath, Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                calls++;
+                return Task.FromResult(calls == 1
+                    ? LyricsDocument.Empty
+                    : MakeSyncedLyrics((2, "L0"), (10, "L1")));
+            });
+
+        var vm = CreateVm();
+        _player.CurrentTrack.Returns(track);
+        _player.TrackChanged += Raise.Event<Action<Track?>>(track);
+        _player.PositionChanged += Raise.Event<Action<TimeSpan>>(TimeSpan.FromSeconds(12));
+        await WaitUntilAsync(() => calls == 1, ct);
+        Assert.False(vm.HasLyrics);
+
+        vm.ReloadCurrentLyrics();
+        await WaitUntilAsync(() => vm.HasLyrics, ct);
+
+        Assert.Equal(2, calls);
+        Assert.Equal(1, vm.ActiveLyricIndex);
+        Assert.True(vm.LyricItems[1].IsActive);
+    }
 }

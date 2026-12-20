@@ -78,6 +78,7 @@ public partial class SettingsDialog : Window
         _fileDialog = fileDialog;
         InitializeComponent();
         LibraryFoldersList.ItemsSource = _libraryFoldersDraft;
+        InitializeLyricsFolders();
         OutputModeComboBox.ItemsSource = OutputModeOptions;
         OutputModeComboBox.SelectedItem = OutputModeOptions[0];
         Loaded += OnLoaded;
@@ -178,6 +179,7 @@ public partial class SettingsDialog : Window
             foreach (var root in settings.LibraryFolders)
                 _libraryFoldersDraft.Add(root);
             _libraryFoldersLoaded = true;
+            LoadLyricsFolders(settings);
 
             // Phase 31: 构建 WASAPI 输出设备选项快照与初始草稿
             var defaultOption = new OutputDeviceOption(null, null, "系统默认输出");
@@ -489,6 +491,9 @@ public partial class SettingsDialog : Window
                     ? _libraryFoldersDraft.ToArray()
                     : s.LibraryFolders,
 
+                // Phase 37: 保存自定义歌词搜索目录
+                LyricsFolders = GetSavedLyricsFolders(s.LyricsFolders),
+
                 // Phase 31/32/35: 原子保存 WASAPI 与 ASIO 双轨输出偏好及三态输出模式
                 PreferredDeviceId = _outputDeviceLoaded ? selectedWasapi.Id : s.PreferredDeviceId,
                 PreferredDeviceName = _outputDeviceLoaded
@@ -502,6 +507,9 @@ public partial class SettingsDialog : Window
             // 持久化已由上面的 UpdateAsync 完成，批量同步不再逐字段写盘。
             _playerViewModel?.ApplyDialogSettings(
                 volume, spectrumEnabled, spectrumSensitivity, spectrumColorTheme, spectrumSmoothing, closeToTray);
+
+            if (HasLyricsFoldersChanged())
+                _playerViewModel?.ReloadCurrentLyrics();
 
             if (_outputDeviceLoaded)
             {

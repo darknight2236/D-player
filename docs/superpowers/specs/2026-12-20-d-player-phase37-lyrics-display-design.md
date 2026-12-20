@@ -159,6 +159,7 @@ public sealed record LyricsDocument(
       3. `<Title> - <Artist>.lrc`；
       4. `<Title>.lrc`。
       其中第 2～4 级仅打开一次 `ATL.Track`（同步复用其 `Lyrics` 作兜底），并对 Windows 非法文件名字符（`\ / : * ? " < > |`）按「替换为 `_` / 直接剔除 / 替换为全角」三种变体及空白折叠依次尝试。
+    - **自定义歌词搜索目录（`AppSettings.LyricsFolders`）**：同目录未命中时，按用户配置的目录顺序依次查找同名 `<stem>.lrc` 与上述元数据候选（经 `LibraryPathNormalizer.NormalizeMany` 规范化去重、跳过不存在或与同目录重复的路径），保存修改后即时调用 `PlayerViewModel.ReloadCurrentLyrics()` 刷新当前曲目歌词；仍未命中则回落音频内嵌标签。
     - 大小保护：超过 `2 * 1024 * 1024` 字节（2 MB）直接跳过并记 `Trace.TraceWarning`，避免异常大文件拖垮内存；
     - 编码探测：复刻 `PlaylistFileEncoding` 的探测链（UTF-8 BOM → UTF-16LE BOM → UTF-16BE BOM → 严格 UTF-8 `throwOnInvalidBytes: true` → GBK 936）；为保持模块边界干净，可在 `LyricsService` 内部封装或把 `PlaylistFileEncoding.Decode` 提升为共享内部 helper（实现时择最简洁无耦合的方式，推荐抽出共享 `TextFileEncoding.Decode` 或直接复用，避免复制代码）。
     - 若 `.lrc` 存在且解析结果 `HasLyrics == true`，直接返回；否则（缺失、空文件、仅元数据、读取失败）继续回落读内嵌标签。

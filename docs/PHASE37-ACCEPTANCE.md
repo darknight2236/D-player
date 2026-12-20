@@ -112,3 +112,11 @@ all requested steps passed.
 - **原因**：WPF 默认 `ScrollViewer` 模板将竖向滚动条放在独立右侧列中，滚动条显现后会挤占歌词区域宽度，使歌词整体中轴线向左偏移，与上方封面和标题无法对齐。
 - **改动**：`Views/Controls/TrackInfoView.xaml` 新增 `OverlayLyricsScrollViewerStyle`，让 `PART_ScrollContentPresenter` 占满 100% 宽度，将 `PART_VerticalScrollBar` 叠在右侧边缘（默认 `Opacity="0"`，鼠标悬停显露至 `0.85`、拖动时 `1.0`，保持 `Focusable="False"` / `IsTabStop="False"`）；同时将 `LyricsContentHost` 的水平内边距改为对称的 `Padding="14,24,14,36"`。
 - **验证**：`tools/verify-gates.ps1 -Full -Audio` 全绿（Gate 1/3 均 0 警告 0 错误，Gate 2 **643 / 643**，音频 **9 / 9**）；耦合审计 `M2 = 0`、`M3 = 0`、`M4 = 25`、`M5` 零新增 `> 600 LOC`、`M6 = none`；`SOURCE_PRAGMA_HITS = 0`；受保护文件 `0 diff`；Release 单文件发布 **0 警告 / 0 错误**（`29,130,737` bytes）。
+
+---
+
+## 8. 补充修复：动态半屏上下留白保持首尾同步歌词始终垂直居中（2026-12-20）
+
+- **原因**：`LyricsContentHost` 固定 `24px / 36px` 上下内边距，导致开头与结尾数句歌词的居中滚动目标被 `[0, ScrollableHeight]` 夹住而贴边显示。
+- **改动**：`Views/Controls/TrackInfoView.xaml.cs` 新增 `UpdateLyricsVerticalPadding()`（仅在 `HasLyrics && IsSyncedLyrics` 时按 DPI 像素对齐设置上下内边距为 `max(24, ViewportHeight / 2)`；非同步纯文本与无歌词维持 `24 / 36`），并在 `OnLoaded`、`OnDataContextChanged`、`HasLyrics` / `IsSyncedLyrics`、`HandleLyricItemsChanged`、`OnLyricsScrollViewerSizeChanged` 联动刷新；同时在 `TryCenterLine` 中校验 `LyricsContentHost.IsMeasureValid && IsArrangeValid`，避免留白变更后使用旧布局坐标。
+- **验证**：`tools/verify-gates.ps1 -Full -Audio` 全绿（Gate 1/3 均 0 警告 0 错误，Gate 2 **643 / 643**，音频 **9 / 9**）；耦合审计 `M2 = 0`、`M3 = 0`、`M4 = 25`、`M5` 零新增 `> 600 LOC`、`M6 = none`；`SOURCE_PRAGMA_HITS = 0`；受保护文件 `0 diff`；Release 单文件发布 **0 警告 / 0 错误**（`29,134,833` bytes）。

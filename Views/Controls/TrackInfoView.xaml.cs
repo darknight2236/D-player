@@ -17,6 +17,9 @@ namespace DPlayer.Views.Controls;
 /// </summary>
 public partial class TrackInfoView : UserControl
 {
+    private const double LyricsHorizontalPadding = 14.0;
+    private const double DefaultLyricsTopPadding = 24.0;
+    private const double DefaultLyricsBottomPadding = 36.0;
     private static readonly TimeSpan SmoothScrollDuration = TimeSpan.FromMilliseconds(220);
     private static readonly TimeSpan ManualScrollPauseDuration = TimeSpan.FromSeconds(4);
 
@@ -53,6 +56,7 @@ public partial class TrackInfoView : UserControl
     {
         AttachViewModel(DataContext as PlayerViewModel);
         UpdateExpandedHeaderMaxHeight();
+        UpdateLyricsVerticalPadding();
 
         if (_vm is { HasLyrics: true, ActiveLyricIndex: >= 0 } && !IsManualScrollPaused())
             QueueCenterLine(_vm.ActiveLyricIndex, immediate: true);
@@ -72,6 +76,7 @@ public partial class TrackInfoView : UserControl
         DetachLayoutUpdatedHook();
         AttachViewModel(e.NewValue as PlayerViewModel);
         UpdateExpandedHeaderMaxHeight();
+        UpdateLyricsVerticalPadding();
     }
 
     private void AttachViewModel(PlayerViewModel? vm)
@@ -116,11 +121,18 @@ public partial class TrackInfoView : UserControl
 
             case nameof(PlayerViewModel.HasLyrics):
                 UpdateExpandedHeaderMaxHeight();
+                UpdateLyricsVerticalPadding();
                 if (!_vm.HasLyrics)
                 {
                     StopScrollAnimation();
                     DetachLayoutUpdatedHook();
                 }
+                break;
+
+            case nameof(PlayerViewModel.IsSyncedLyrics):
+                UpdateLyricsVerticalPadding();
+                if (_vm.HasLyrics && _vm.ActiveLyricIndex >= 0 && !IsManualScrollPaused())
+                    QueueCenterLine(_vm.ActiveLyricIndex, immediate: true);
                 break;
 
             case nameof(PlayerViewModel.IsCoverCollapsed):
@@ -137,6 +149,7 @@ public partial class TrackInfoView : UserControl
         _snapNextCenter = true;
         LyricsScrollViewer.ScrollToVerticalOffset(0);
         UpdateExpandedHeaderMaxHeight();
+        UpdateLyricsVerticalPadding();
 
         if (_vm is { HasLyrics: true, ActiveLyricIndex: >= 0 })
         {
@@ -191,8 +204,38 @@ public partial class TrackInfoView : UserControl
 
     private void OnLyricsScrollViewerSizeChanged(object sender, SizeChangedEventArgs e)
     {
+        UpdateLyricsVerticalPadding();
         if (_vm is { HasLyrics: true, ActiveLyricIndex: >= 0 } && !IsManualScrollPaused())
             QueueCenterLine(_vm.ActiveLyricIndex, immediate: true);
+    }
+
+    private bool UpdateLyricsVerticalPadding()
+    {
+        double top;
+        double bottom;
+
+        if (_vm is { HasLyrics: true, IsSyncedLyrics: true } && LyricsScrollViewer.ViewportHeight > 0.0)
+        {
+            double dpiScaleY = GetDpiScaleY();
+            double halfViewport = Math.Round((LyricsScrollViewer.ViewportHeight / 2.0) * dpiScaleY, MidpointRounding.AwayFromZero) / dpiScaleY;
+            double verticalPad = Math.Max(DefaultLyricsTopPadding, halfViewport);
+            top = verticalPad;
+            bottom = verticalPad;
+        }
+        else
+        {
+            top = DefaultLyricsTopPadding;
+            bottom = DefaultLyricsBottomPadding;
+        }
+
+        if (Math.Abs(LyricsContentHost.Padding.Top - top) <= 0.5 &&
+            Math.Abs(LyricsContentHost.Padding.Bottom - bottom) <= 0.5)
+        {
+            return false;
+        }
+
+        LyricsContentHost.Padding = new Thickness(LyricsHorizontalPadding, top, LyricsHorizontalPadding, bottom);
+        return true;
     }
 
     private void UpdateExpandedHeaderMaxHeight()
@@ -230,6 +273,9 @@ public partial class TrackInfoView : UserControl
             return true;
 
         if (LyricsScrollViewer.ViewportHeight <= 0)
+            return false;
+
+        if (!LyricsContentHost.IsMeasureValid || !LyricsContentHost.IsArrangeValid)
             return false;
 
         if (LyricsItemsControl.ItemContainerGenerator.ContainerFromIndex(index) is not FrameworkElement container)

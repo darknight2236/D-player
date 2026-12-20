@@ -153,7 +153,12 @@ public sealed record LyricsDocument(
   - 注册为 `Singleton`（`ServiceCollectionExtensions.AddDPlayerCore`）。
   - 全程 `Task.Run(..., ct)` 离 UI 线程执行 IO 与 ATL 解析；**永不向调用方抛 IO/解析异常**（取消异常按 `ct.IsCancellationRequested` 正常传播，其它异常记 `Trace.TraceWarning` 并返回 `LyricsDocument.Empty`）。
   - **外部 `.lrc` 读取（优先）**：
-    - 路径：`Path.ChangeExtension(audioFilePath, ".lrc")`；
+    - 候选路径（均严格限定于音频所在目录，防路径穿越，按优先级命中即止）：
+      1. 精确同名 `<stem>.lrc`（快路径，无需打开 `ATL.Track`）；
+      2. `<Artist> - <Title>.lrc`、`<Artist>-<Title>.lrc`；
+      3. `<Title> - <Artist>.lrc`；
+      4. `<Title>.lrc`。
+      其中第 2～4 级仅打开一次 `ATL.Track`（同步复用其 `Lyrics` 作兜底），并对 Windows 非法文件名字符（`\ / : * ? " < > |`）按「替换为 `_` / 直接剔除 / 替换为全角」三种变体及空白折叠依次尝试。
     - 大小保护：超过 `2 * 1024 * 1024` 字节（2 MB）直接跳过并记 `Trace.TraceWarning`，避免异常大文件拖垮内存；
     - 编码探测：复刻 `PlaylistFileEncoding` 的探测链（UTF-8 BOM → UTF-16LE BOM → UTF-16BE BOM → 严格 UTF-8 `throwOnInvalidBytes: true` → GBK 936）；为保持模块边界干净，可在 `LyricsService` 内部封装或把 `PlaylistFileEncoding.Decode` 提升为共享内部 helper（实现时择最简洁无耦合的方式，推荐抽出共享 `TextFileEncoding.Decode` 或直接复用，避免复制代码）。
     - 若 `.lrc` 存在且解析结果 `HasLyrics == true`，直接返回；否则（缺失、空文件、仅元数据、读取失败）继续回落读内嵌标签。

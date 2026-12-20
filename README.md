@@ -17,7 +17,7 @@
 - **均衡器**：10 段图形 EQ（31 Hz–16 kHz，±12 dB + preamp）；9 个内置预设 + Custom；拖动实时生效。
 - **界面与主题**：全量描边矢量图标；无边框自定义标题栏；内置深色主题（深紫强调色），主要控件均已深色化。
 - **Windows 系统媒体集成、快捷键与深色托盘**（Phase 36）：WPF 主壳对齐 `net11.0-windows10.0.19041.0`（零新增包、不开 WinForms），接入官方 CsWinRT SMTC（曲目卡片、内嵌专辑封面流、节流时间轴、系统进度拖动及全局硬件多媒体键/耳机线控）；主窗口新增智能焦点避让快捷键（`Space` 播放/暂停、`←/→` ±5 秒、`Ctrl+←/→` 上下首、`Ctrl+↑/↓` ±5% 音量、`Ctrl+M` 静音，保留 `Ctrl+F` 与 `Ctrl+,`，并对底栏按钮/滑块防隐形焦点陷阱）；内置纯 Win32 `Shell_NotifyIconW` 深色系统托盘（DPI 矢量深紫音符图标、悬停曲目提示、模态守卫深色右键菜单、Explorer 重启自动重挂）、默认关闭的「点击关闭按钮时最小化到系统托盘」设置开关及按数据目录隔离的轻量单实例唤醒。
-- **本地歌词显示与右栏折叠封面布局**（Phase 37）：纯本地零网络歌词加载（同目录同名 `.lrc` 优先，复用 UTF-8/UTF-16 BOM/GBK 自动探测与 2 MB 限额；音频内嵌 `ATL.Track.Lyrics` 回落并按实测语义施加一次 `[offset:±ms]`），支持同时间戳双语主/译文合并、`//` 占位过滤、增强逐字时间戳清洗、`220ms` 平滑居中跟随、4s 手动翻看让位、单击同步行跳转及非同步纯文本滚动；右栏 `TrackInfoView` 采用稳态三段布局（保底部 `120px` 频谱永不裁切）+ 可持久化的「收起/展开封面」切换（`TrackInfoCoverCollapsed`，默认展开）。
+- **本地歌词显示与右栏折叠封面布局**（Phase 37）：纯本地零网络歌词加载（同目录 `.lrc` 优先，按「精确同名 → `艺术家 - 曲名` / `艺术家-曲名` → `曲名 - 艺术家` → `曲名`」匹配并兼容非法文件名字符清理变体，复用 UTF-8/UTF-16 BOM/GBK 自动探测与 2 MB 限额；音频内嵌 `ATL.Track.Lyrics` 回落并按实测语义施加一次 `[offset:±ms]`），支持同时间戳双语主/译文合并、`//` 占位过滤、增强逐字时间戳清洗、`220ms` 平滑居中跟随、4s 手动翻看让位、单击同步行跳转及非同步纯文本滚动；右栏 `TrackInfoView` 采用稳态三段布局（保底部 `120px` 频谱永不裁切）+ 可持久化的「收起/展开封面」切换（`TrackInfoCoverCollapsed`，默认展开）。
 
 ## 技术栈
 
@@ -39,13 +39,13 @@
 ```bash
 dotnet restore D-player.slnf
 dotnet build   D-player.slnf -c Debug --nologo -v q      # 门禁 1：0 警告 0 错误
-dotnet test    D-player.slnf -c Debug -v q --filter "Category!=AudioDevice"   # 门禁 2：638 通过 0 失败
+dotnet test    D-player.slnf -c Debug -v q --filter "Category!=AudioDevice"   # 门禁 2：643 通过 0 失败
 dotnet test    D-player.slnf -c Debug -v q --filter "Category=AudioDevice"    # 9 条真实音频（需设备）
 dotnet run     --project D-player.csproj                 # 运行 WPF 壳
 ```
 
 - `D-player.slnf` 只含 Core + WPF + Tests；WinUI 刻意不进日常门禁。
-- 当前 **638 默认测试 + 9 真实音频 = 647**（Phase 37 新增 33 条默认测试；Phase 36 收官含后续补强为 605 + 9，Phase 35 收官为 517 + 9，Phase 34 为 472 + 8，Phase 33 为 447 + 6，Phase 32 为 436 + 6，Phase 31.1/31.2 为 409 + 5，Phase 31 为 401 + 5，Phase 30 为 363 + 5）；默认门禁不含音频，`-Audio` 才执行 9 条音频测试。
+- 当前 **643 默认测试 + 9 真实音频 = 652**（Phase 37 含 `艺术家 - 曲名.lrc` 匹配补充共新增 38 条默认测试；Phase 36 收官含后续补强为 605 + 9，Phase 35 收官为 517 + 9，Phase 34 为 472 + 8，Phase 33 为 447 + 6，Phase 32 为 436 + 6，Phase 31.1/31.2 为 409 + 5，Phase 31 为 401 + 5，Phase 30 为 363 + 5）；默认门禁不含音频，`-Audio` 才执行 9 条音频测试。
 - 两条测试命令**不要加 `--nologo`**：MTP 不识别该参数，会零测试运行却打印“成功: 0”（退出码 8）。`--nologo` 只用于 `dotnet build`。
 - `dotnet test` 依赖仓库根 `global.json` 的 `{"test":{"runner":"Microsoft.Testing.Platform"}}`，不要删除。
 

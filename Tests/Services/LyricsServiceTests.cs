@@ -165,9 +165,154 @@ public sealed class LyricsServiceTests : IDisposable
             () => _service.LoadAsync(audioPath, cts.Token));
     }
 
-    private string CreateMinimalMp3(string fileName, string? embeddedLyrics = null)
+    [Fact]
+    public async Task LoadAsync_MatchesArtistDashTitleSidecar_WhenAudioFilenameHasTrackNumberPrefix()
     {
-        var path = Path.Combine(_dir, fileName);
+        var audioPath = CreateMinimalMp3(
+            "01_03_花も騒めく.mp3",
+            embeddedLyrics: "[00:01.00]Embedded",
+            title: "花も騒めく",
+            artist: "ヨルシカ");
+        await File.WriteAllTextAsync(
+            Path.Combine(_dir, "ヨルシカ - 花も騒めく.lrc"),
+            "[00:02.00]Sidecar matched",
+            Encoding.UTF8,
+            TestContext.Current.CancellationToken);
+
+        var doc = await _service.LoadAsync(audioPath, TestContext.Current.CancellationToken);
+
+        Assert.Equal(LyricsSource.SidecarLrc, doc.Source);
+        Assert.Equal("Sidecar matched", Assert.Single(doc.Lines).PrimaryText);
+    }
+
+    [Fact]
+    public async Task LoadAsync_ExactAudioStem_TakesPriorityOverArtistDashTitleSidecar()
+    {
+        var audioPath = CreateMinimalMp3(
+            "01_03_song.mp3",
+            title: "Song",
+            artist: "Artist");
+        await File.WriteAllTextAsync(
+            Path.Combine(_dir, "01_03_song.lrc"),
+            "[00:01.00]Exact stem",
+            Encoding.UTF8,
+            TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(
+            Path.Combine(_dir, "Artist - Song.lrc"),
+            "[00:01.00]Artist title",
+            Encoding.UTF8,
+            TestContext.Current.CancellationToken);
+
+        var doc = await _service.LoadAsync(audioPath, TestContext.Current.CancellationToken);
+
+        Assert.Equal(LyricsSource.SidecarLrc, doc.Source);
+        Assert.Equal("Exact stem", Assert.Single(doc.Lines).PrimaryText);
+    }
+
+    [Fact]
+    public async Task LoadAsync_MatchesSanitizedIllegalCharsInArtistDashTitleSidecar()
+    {
+        var subDirA = Directory.CreateDirectory(Path.Combine(_dir, "san-a")).FullName;
+        var mp3A = CreateMinimalMp3InDir(subDirA, "re.mp3", title: "Re:Re:", artist: "結束バンド");
+        await File.WriteAllTextAsync(
+            Path.Combine(subDirA, "結束バンド - Re_Re_.lrc"),
+            "[00:01.00]Underscore variant",
+            Encoding.UTF8,
+            TestContext.Current.CancellationToken);
+
+        var subDirB = Directory.CreateDirectory(Path.Combine(_dir, "san-b")).FullName;
+        var mp3B = CreateMinimalMp3InDir(subDirB, "masq.mp3", title: "Mas?uerade Rhapsody Re?uest", artist: "Ave Mujica");
+        await File.WriteAllTextAsync(
+            Path.Combine(subDirB, "Ave Mujica - Masuerade Rhapsody Reuest.lrc"),
+            "[00:01.00]Removed variant",
+            Encoding.UTF8,
+            TestContext.Current.CancellationToken);
+
+        var subDirC = Directory.CreateDirectory(Path.Combine(_dir, "san-c")).FullName;
+        var mp3C = CreateMinimalMp3InDir(subDirC, "fw.mp3", title: "A:B/C", artist: "Band");
+        await File.WriteAllTextAsync(
+            Path.Combine(subDirC, "Band - A：B／C.lrc"),
+            "[00:01.00]Fullwidth variant",
+            Encoding.UTF8,
+            TestContext.Current.CancellationToken);
+
+        var docA = await _service.LoadAsync(mp3A, TestContext.Current.CancellationToken);
+        var docB = await _service.LoadAsync(mp3B, TestContext.Current.CancellationToken);
+        var docC = await _service.LoadAsync(mp3C, TestContext.Current.CancellationToken);
+
+        Assert.Equal(LyricsSource.SidecarLrc, docA.Source);
+        Assert.Equal("Underscore variant", Assert.Single(docA.Lines).PrimaryText);
+        Assert.Equal(LyricsSource.SidecarLrc, docB.Source);
+        Assert.Equal("Removed variant", Assert.Single(docB.Lines).PrimaryText);
+        Assert.Equal(LyricsSource.SidecarLrc, docC.Source);
+        Assert.Equal("Fullwidth variant", Assert.Single(docC.Lines).PrimaryText);
+    }
+
+    [Fact]
+    public async Task LoadAsync_MatchesTitleDashArtistAndTitleOnlyFallbacks_InPriorityOrder()
+    {
+        var subDirA = Directory.CreateDirectory(Path.Combine(_dir, "fb-a")).FullName;
+        var mp3A = CreateMinimalMp3InDir(subDirA, "track1.mp3", title: "Echo", artist: "Singer");
+        await File.WriteAllTextAsync(
+            Path.Combine(subDirA, "Echo - Singer.lrc"),
+            "[00:01.00]Title dash artist",
+            Encoding.UTF8,
+            TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(
+            Path.Combine(subDirA, "Echo.lrc"),
+            "[00:01.00]Title only",
+            Encoding.UTF8,
+            TestContext.Current.CancellationToken);
+
+        var subDirB = Directory.CreateDirectory(Path.Combine(_dir, "fb-b")).FullName;
+        var mp3B = CreateMinimalMp3InDir(subDirB, "track2.mp3", title: "Echo", artist: "Singer");
+        await File.WriteAllTextAsync(
+            Path.Combine(subDirB, "Echo.lrc"),
+            "[00:01.00]Title only fallback",
+            Encoding.UTF8,
+            TestContext.Current.CancellationToken);
+
+        var docA = await _service.LoadAsync(mp3A, TestContext.Current.CancellationToken);
+        var docB = await _service.LoadAsync(mp3B, TestContext.Current.CancellationToken);
+
+        Assert.Equal(LyricsSource.SidecarLrc, docA.Source);
+        Assert.Equal("Title dash artist", Assert.Single(docA.Lines).PrimaryText);
+        Assert.Equal(LyricsSource.SidecarLrc, docB.Source);
+        Assert.Equal("Title only fallback", Assert.Single(docB.Lines).PrimaryText);
+    }
+
+    [Fact]
+    public async Task LoadAsync_PathTraversalCharsInTags_CannotEscapeAudioDirectory()
+    {
+        await File.WriteAllTextAsync(
+            Path.Combine(_dir, "secret.lrc"),
+            "[00:01.00]Should never load",
+            Encoding.UTF8,
+            TestContext.Current.CancellationToken);
+
+        var nestedDir = Directory.CreateDirectory(Path.Combine(_dir, "nested", "sub")).FullName;
+        var mp3Path = CreateMinimalMp3InDir(nestedDir, "track.mp3", title: "secret", artist: @"..\..");
+
+        var doc = await _service.LoadAsync(mp3Path, TestContext.Current.CancellationToken);
+
+        Assert.Equal(LyricsDocument.Empty, doc);
+    }
+
+    private string CreateMinimalMp3(
+        string fileName,
+        string? embeddedLyrics = null,
+        string? title = null,
+        string? artist = null)
+        => CreateMinimalMp3InDir(_dir, fileName, embeddedLyrics, title, artist);
+
+    private static string CreateMinimalMp3InDir(
+        string directory,
+        string fileName,
+        string? embeddedLyrics = null,
+        string? title = null,
+        string? artist = null)
+    {
+        var path = Path.Combine(directory, fileName);
         const int frameSize = 417;
         const int frameCount = 10;
         var buffer = new byte[frameSize * frameCount];
@@ -182,15 +327,22 @@ public sealed class LyricsServiceTests : IDisposable
 
         File.WriteAllBytes(path, buffer);
 
-        if (embeddedLyrics is not null)
+        if (embeddedLyrics is not null || title is not null || artist is not null)
         {
             var track = new ATL.Track(path);
-            track.Lyrics.Add(new LyricsInfo
+            if (title is not null)
+                track.Title = title;
+            if (artist is not null)
+                track.Artist = artist;
+            if (embeddedLyrics is not null)
             {
-                ContentType = LyricsInfo.LyricsType.LYRICS,
-                LanguageCode = "eng",
-                UnsynchronizedLyrics = embeddedLyrics,
-            });
+                track.Lyrics.Add(new LyricsInfo
+                {
+                    ContentType = LyricsInfo.LyricsType.LYRICS,
+                    LanguageCode = "eng",
+                    UnsynchronizedLyrics = embeddedLyrics,
+                });
+            }
             Assert.True(track.Save());
         }
 

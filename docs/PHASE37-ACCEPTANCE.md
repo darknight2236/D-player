@@ -77,3 +77,17 @@ all requested steps passed.
 | `settings.json` | `EE6F72A04ED9D7294054D9A1BF107FBD66582A98E404CD12D692F1F996ABEE48` | **MATCH=True** |
 | `queue.json` | `0101AC8C12C164669E13F8A50D4076A999F8657423D3A70D5B9132146D7DCE90` | **MATCH=True** |
 | `library-cache.json` | `5D5C3E0966B481B080CA9453B8481FD41BAC179D3E761FD15FF57292EBE1533C` | **MATCH=True** |
+
+---
+
+## 5. 补充增强：同目录 `艺术家 - 曲名.lrc` 与非法字符清理变体匹配（2026-12-20）
+
+- **背景**：真实曲库（`D:\Music`，111 个 `.lrc`）中仅 8 个与音频文件名完全一致，绝大多数音频带轨号前缀（如 `01_03_花も騒めく.flac`、`1-01 忘れられないの.flac`）而歌词文件采用 `艺术家 - 曲名.lrc` 命名，且存在 Windows 非法文件名字符（`:` / `?` 等）替换为 `_` 或删除的变体（如 `結束バンド - Re_Re_.lrc`、`Ave Mujica - Masuerade Rhapsody Reuest.lrc`）。
+- **改动**：
+  - `D-player.Core/Services/LyricsService.cs`（不改动 `ILyricsService` / `PlayerViewModel` / UI 视图）：扩充四级同目录候选匹配（精确同名 → `<Artist> - <Title>` / `<Artist>-<Title>` → `<Title> - <Artist>` → `<Title>`），仅打开一次 `ATL.Track` 复用标签与兜底内嵌歌词；对 `\ / : * ? " < > |` 及控制字符生成 `_` 替换、直接剔除、全角替换三种变体及空白折叠变体，严格限定于音频所在目录防路径穿越。
+  - `Tests/Services/LyricsServiceTests.cs` 新增 5 条单元测试（共 12 条）：轨号前缀命中 `艺术家 - 曲名.lrc`、精确文件名优先、三种非法字符清理变体、`曲名 - 艺术家` / `曲名` 回落顺序、防路径穿越守卫。
+- **验证**：
+  - 真实曲库只读实测（`D:\Music` 共 18 个含 `.lrc` 目录 / 111 个 `.lrc` 文件）：**109 / 111** 全部命中 `SidecarLrc`（含 `01_03_花も騒めく.flac` 39 行、`1-01 忘れられないの.flac` 35 行、`結束バンド - Re：Re：.flac` 30 行、`Ave Mujica - Mas_uerade Rhapsody Re_uest.flac` 34 行）；剩余 2 个为独立目录 `D:\Music\Lyrics` 下的歌词与无对应音频的孤立 `ヨルシカ - 靴の花火.lrc`。
+  - `tools/verify-gates.ps1 -Full -Audio` 全绿：门禁 1/3 均 0 警告 0 错误，门禁 2 **643 / 643**（+5），真实音频 **9 / 9**（合计 **652 / 652**）。
+  - 耦合审计：`M2 = 0 cycles`、`M3 = 0 violations`、`M4 IPlaybackService = 25 members`、`M5` 零新增 `> 600 LOC`、`M6 = none`；`SOURCE_PRAGMA_HITS = 0`；受保护文件 `0 diff`。
+  - Release 单文件发布：`0 警告 / 0 错误`（`29,130,737` bytes）。

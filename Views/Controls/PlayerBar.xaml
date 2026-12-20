@@ -175,12 +175,12 @@
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                 <Button Command="{Binding DataContext.Playlists.CurrentPlaylist.PrevTrackCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                         Focusable="False"
-                        Width="48" Height="48" ToolTip="上一首">
+                        Width="48" Height="48" ToolTip="上一首 (Ctrl+←)">
                     <Path Style="{StaticResource IconPath}" Width="20" Height="20" Data="{StaticResource Icon.Prev}" Stroke="{StaticResource ForegroundPrimary}"/>
                 </Button>
 
                 <!-- 圆形播放键：紫色背景 + 圆角 24px -->
-                <Button Width="48" Height="48" Margin="8,0,0,0" Focusable="False">
+                <Button Width="48" Height="48" Margin="8,0,0,0" Focusable="False" ToolTip="播放 / 暂停 (Space)">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                             <Setter Property="Command" Value="{Binding PlayPauseCommand}"/>
@@ -217,7 +217,7 @@
 
                 <Button Command="{Binding DataContext.Playlists.CurrentPlaylist.NextTrackCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                         Focusable="False"
-                        Width="48" Height="48" Margin="8,0,0,0" ToolTip="下一首">
+                        Width="48" Height="48" Margin="8,0,0,0" ToolTip="下一首 (Ctrl+→)">
                     <Path Style="{StaticResource IconPath}" Width="20" Height="20" Data="{StaticResource Icon.Next}" Stroke="{StaticResource ForegroundPrimary}"/>
                 </Button>
                 <Button Command="{Binding DataContext.Playlists.ToggleShuffleCommand, RelativeSource={RelativeSource AncestorType=Window}}"
@@ -239,9 +239,21 @@
                         Command="{Binding ToggleMuteCommand}" Width="32" Height="32"
                         Padding="0" Background="Transparent" BorderThickness="0"
                         AutomationProperties.Name="静音"
+                        ToolTip="静音 / 取消静音 (Ctrl+M)"
                         MouseEnter="MuteButton_MouseEnter"
                         MouseLeave="MuteButton_MouseLeave"
                         PreviewMouseWheel="VolumeHover_PreviewMouseWheel">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                            <Setter Property="ToolTipService.IsEnabled" Value="True"/>
+                            <Style.Triggers>
+                                <!-- 窄窗 (<685px) 悬停喇叭会弹竖向音量胶囊，此时禁用 ToolTip 避免浮层打架 -->
+                                <DataTrigger Binding="{Binding Visibility, ElementName=VolumeSlider}" Value="Collapsed">
+                                    <Setter Property="ToolTipService.IsEnabled" Value="False"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
                     <Path Style="{StaticResource IconPath}" Width="16" Height="16" Data="{Binding IsMuted, Converter={StaticResource BoolToVolumeIcon}}" Stroke="{StaticResource ForegroundPrimary}"/>
                 </Button>
                 <Slider x:Name="VolumeSlider" Width="100" VerticalAlignment="Center"

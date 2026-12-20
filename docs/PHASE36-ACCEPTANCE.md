@@ -116,3 +116,18 @@ all requested steps passed.
   - 耦合审计：`M2 = 0 cycles`、`M3 = 0 violations`、`M4 IPlaybackService = 25 members`、`M5` 零新增 `> 600 LOC`、`M6 = none`；源码 `#pragma warning disable` / `NoWarn` 0 命中；`D-player.WinUI/` 与 `Views/Controls/PlayerBar.xaml.cs` 0 diff。
   - `ExtractIconExW`：Debug EXE `Count=1, Extracted=2, LargeOk=True, SmallOk=True`；Release 单文件发布 0 警告（`29,060,593` bytes，`RELEASE_ICON_COUNT=1`）。
   - 实机验证：`D-player.lnk` COM 回读 `TargetPath`/`IconPath`/`IconIndex=0`/`AUMID=DPlayer.Desktop` 全对；`HKCU` `DisplayName=[D-player]`；`shell:AppsFolder\DPlayer.Desktop` 返回 **`HR=0x00000000 Name=[D-player]`**；`Get-StartApps` 含 `D-player` / `DPlayer.Desktop`；活跃 SMTC 会话 `SourceAppUserModelId=[DPlayer.Desktop]`；二次启动 `D-player.lnk` 的 `LastWriteTimeUtc` 未变（幂等）；三份 `%LocalAppData%\D-player\` JSON 全量 SHA-256 还原且 `LEFTOVER_PROCESSES=0`。
+
+---
+
+## 6. 补充增强：应用内快捷键总表与悬停提示（2026-12-20，方案一）
+
+- **设计稿**：[2026-12-20-d-player-shortcut-discoverability-design.md](./superpowers/specs/2026-12-20-d-player-shortcut-discoverability-design.md)
+- **改动**：
+  - `D-player.Core/Models/WindowShortcutAction.cs` 新增不可变只读模型 `ShortcutHintItem` / `ShortcutHintGroup` 与同源静态目录 `WindowShortcutCatalog.Groups`（播放控制 + 导航与列表共 11 项，含硬件多媒体键与 `Esc`/`Enter`/`Delete`）。
+  - `Tests/Models/WindowShortcutCatalogTests.cs` 新增 3 条防漂移单元测试，断言除 `None` 外每个 `WindowShortcutAction` 恰好出现一次且无空文案。
+  - 纯 XAML 接线：`Views/Dialogs/SettingsDialog.xaml` 底部新增 `x:Static` 绑定的深色「快捷键」卡片与键帽样式；`Views/Controls/PlayerBar.xaml` 补齐 `上一首 (Ctrl+←)`、`播放 / 暂停 (Space)`、`下一首 (Ctrl+→)`、`静音 / 取消静音 (Ctrl+M)`（窄窗 `< 685px` 音量条折叠时通过 `DataTrigger` 自动禁用 `ToolTip`）；`Views/Controls/LibraryView.xaml` 补齐 `搜索艺术家、专辑或曲目 (Ctrl+F)`。`SettingsDialog.xaml.cs`（540 LOC）、`PlayerBar.xaml.cs`（590 LOC）与 `D-player.WinUI/` 均保持 **0 行改动**。
+- **验证**：
+  - `tools/verify-gates.ps1 -Full -Audio` 全绿：门禁 1/3 均 0 警告 0 错误，门禁 2 **605/605**，真实音频 **9/9**（合计 **614/614**）。
+  - 耦合审计：`M2 = 0 cycles`、`M3 = 0 violations`、`M4 IPlaybackService = 25 members`、`M5` 零新增 `> 600 LOC`、`M6 = none`；源码 `#pragma warning disable` / `NoWarn` 0 命中。
+  - Release 单文件发布：`0 警告 / 0 错误`（`29,071,345` bytes）。
+  - 真机 UIA 验证：主窗口 `PlayerBar` 5 个按钮 `HelpText` 全命中；点击「设置」后弹窗 `Text` 节点检出「快捷键」「播放控制」「导航与列表」及全部 11 组键帽文案（`SETTINGS_SHORTCUTS_ALL_FOUND=True`）；三份 `%LocalAppData%\D-player\` JSON 全量 SHA-256 还原，`LEFTOVER_PROCESSES=0`。

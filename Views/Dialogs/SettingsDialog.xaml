@@ -4,6 +4,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:controls="clr-namespace:DPlayer.Views.Controls"
+        xmlns:models="clr-namespace:DPlayer.Models;assembly=D-player.Core"
         Title="设置"
         Width="420" Height="660"
         WindowStartupLocation="CenterOwner"
@@ -224,6 +225,69 @@
                         </DockPanel>
                     </StackPanel>
                 </Border>
+
+                <!-- 快捷键总表（同源绑定 DPlayer.Models.WindowShortcutCatalog，零 code-behind 增量） -->
+                <TextBlock Text="快捷键"
+                           Style="{StaticResource HeaderText}"
+                           Margin="0,16,0,8"/>
+
+                <Border Background="{StaticResource BackgroundSecondary}"
+                        CornerRadius="8" Padding="16,16,16,4">
+                    <ItemsControl x:Name="ShortcutsGroupList"
+                                  ItemsSource="{x:Static models:WindowShortcutCatalog.Groups}"
+                                  Focusable="False"
+                                  IsTabStop="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="0,0,0,6">
+                                    <TextBlock Text="{Binding Title}"
+                                               Style="{StaticResource CaptionText}"
+                                               FontWeight="SemiBold"
+                                               Margin="0,0,0,8"/>
+                                    <ItemsControl ItemsSource="{Binding Items}"
+                                                  Focusable="False"
+                                                  IsTabStop="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="0,0,0,6">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0"
+                                                               Text="{Binding Description}"
+                                                               Style="{StaticResource BodyText}"
+                                                               TextWrapping="Wrap"
+                                                               VerticalAlignment="Center"
+                                                               Margin="0,0,12,0"/>
+                                                    <Border Grid.Column="1"
+                                                            Background="{StaticResource BackgroundPrimary}"
+                                                            BorderBrush="{StaticResource BackgroundTertiary}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="4"
+                                                            Padding="7,2"
+                                                            VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding KeyGesture}"
+                                                                   Foreground="{StaticResource ForegroundPrimary}"
+                                                                   FontFamily="Consolas, Segoe UI"
+                                                                   FontSize="11.5"
+                                                                   VerticalAlignment="Center"/>
+                                                    </Border>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Border>
+
+                <TextBlock Text="输入框聚焦时自动避让文字输入；硬件多媒体键与 Windows 系统媒体卡片全局生效"
+                           Style="{StaticResource CaptionText}"
+                           FontStyle="Italic"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,8"/>
 
             </StackPanel>
         </ScrollViewer>

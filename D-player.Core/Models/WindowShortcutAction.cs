@@ -121,6 +121,44 @@ public static class WindowShortcutResolver
     }
 }
 
+/// <summary>单条快捷键说明项（Actions 用于与 WindowShortcutAction 枚举做防漂移校验）。</summary>
+public sealed record ShortcutHintItem(
+    string KeyGesture,
+    string Description,
+    IReadOnlyList<WindowShortcutAction> Actions);
+
+/// <summary>设置页快捷键总表分组。</summary>
+public sealed record ShortcutHintGroup(
+    string Title,
+    IReadOnlyList<ShortcutHintItem> Items);
+
+/// <summary>应用内快捷键只读同源目录（供 WPF 设置页 x:Static 直接绑定，与 Core 保持零 UI 依赖）。</summary>
+public static class WindowShortcutCatalog
+{
+    public static IReadOnlyList<ShortcutHintGroup> Groups { get; } =
+    [
+        new(
+            "播放控制",
+            [
+                new("Space", "播放 / 暂停", [WindowShortcutAction.TogglePlayPause]),
+                new("← / →", "快退 / 快进 5 秒", [WindowShortcutAction.SeekBackward, WindowShortcutAction.SeekForward]),
+                new("Ctrl + ← / →", "上一首 / 下一首", [WindowShortcutAction.PreviousTrack, WindowShortcutAction.NextTrack]),
+                new("Ctrl + ↑ / ↓", "音量 +5% / -5%", [WindowShortcutAction.VolumeUp, WindowShortcutAction.VolumeDown]),
+                new("Ctrl + M", "静音 / 取消静音", [WindowShortcutAction.ToggleMute]),
+                new("多媒体键", "系统媒体控制", []),
+            ]),
+        new(
+            "导航与列表",
+            [
+                new("Ctrl + F", "聚焦音乐库搜索框", [WindowShortcutAction.FocusLibrarySearch]),
+                new("Ctrl + ,", "打开设置", [WindowShortcutAction.OpenSettings]),
+                new("Esc", "清空搜索（搜索框内）", []),
+                new("Enter", "打开选中项 / 播放选中曲目", []),
+                new("Delete", "从当前歌单移除选中曲目", []),
+            ]),
+    ];
+}
+
 /// <summary>托盘悬停提示词格式化器，确保严格适配 Win32 NOTIFYICONDATAW.szTip[128] 且不劈裂 UTF-16 代理对。</summary>
 public static class TrayTooltipFormatter
 {

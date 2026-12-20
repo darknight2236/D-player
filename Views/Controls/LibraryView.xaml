@@ -412,7 +412,7 @@
                                  Padding="8,5"
                                  Text="{Binding SearchQuery, Mode=OneWay}"
                                  AutomationProperties.Name="搜索艺术家、专辑或曲目"
-                                 ToolTip="搜索艺术家、专辑或曲目"
+                                 ToolTip="搜索艺术家、专辑或曲目 (Ctrl+F)"
                                  TextChanged="SearchBox_TextChanged"
                                  PreviewKeyDown="SearchBox_PreviewKeyDown"/>
                         <TextBlock Text="搜索艺术家、专辑或曲目"

@@ -243,13 +243,15 @@ public partial class TrackInfoView : UserControl
 
         var topLeft = container.TransformToAncestor(LyricsContentHost).Transform(new Point(0, 0));
         double center = topLeft.Y + (container.ActualHeight / 2.0);
-        double target = center - (LyricsScrollViewer.ViewportHeight / 2.0);
-        target = Math.Clamp(target, 0.0, LyricsScrollViewer.ScrollableHeight);
+        double dpiScaleY = GetDpiScaleY();
+        double target = SnapToDevicePixel(center - (LyricsScrollViewer.ViewportHeight / 2.0), dpiScaleY);
+        double onePixel = 1.0 / dpiScaleY;
 
-        if (immediate || Math.Abs(target - LyricsScrollViewer.VerticalOffset) < 0.5)
+        if (immediate || Math.Abs(target - LyricsScrollViewer.VerticalOffset) < onePixel)
         {
             StopScrollAnimation();
-            LyricsScrollViewer.ScrollToVerticalOffset(target);
+            if (Math.Abs(target - LyricsScrollViewer.VerticalOffset) > 1e-4)
+                LyricsScrollViewer.ScrollToVerticalOffset(target);
             return true;
         }
 
@@ -292,11 +294,25 @@ public partial class TrackInfoView : UserControl
         double t = Math.Clamp(elapsedMs / SmoothScrollDuration.TotalMilliseconds, 0.0, 1.0);
         double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
         double current = _animStartOffset + ((_animTargetOffset - _animStartOffset) * eased);
+        double snapped = SnapToDevicePixel(t >= 1.0 ? _animTargetOffset : current, GetDpiScaleY());
 
-        LyricsScrollViewer.ScrollToVerticalOffset(Math.Clamp(current, 0.0, LyricsScrollViewer.ScrollableHeight));
+        if (Math.Abs(snapped - LyricsScrollViewer.VerticalOffset) > 1e-4)
+            LyricsScrollViewer.ScrollToVerticalOffset(snapped);
 
         if (t >= 1.0)
             StopScrollAnimation();
+    }
+
+    private double GetDpiScaleY()
+    {
+        double dpiScaleY = VisualTreeHelper.GetDpi(this).DpiScaleY;
+        return dpiScaleY > 0.0 ? dpiScaleY : 1.0;
+    }
+
+    private double SnapToDevicePixel(double offset, double dpiScaleY)
+    {
+        double snapped = Math.Round(offset * dpiScaleY, MidpointRounding.AwayFromZero) / dpiScaleY;
+        return Math.Clamp(snapped, 0.0, LyricsScrollViewer.ScrollableHeight);
     }
 
     private void AttachLayoutUpdatedHook()

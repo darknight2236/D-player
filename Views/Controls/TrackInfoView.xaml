@@ -13,6 +13,12 @@
         <converters:BytesToBitmapImageConverter x:Key="BytesToBitmapImage"/>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
 
+        <!-- 预混不透明歌词画刷（基于 BackgroundSecondary #2A2A3C），避免元素级 Opacity 降级 ClearType -->
+        <SolidColorBrush x:Key="LyricActiveSecondaryBrush" Color="#CECED0"/>
+        <SolidColorBrush x:Key="LyricInactivePrimaryBrush" Color="#7F7F90"/>
+        <SolidColorBrush x:Key="LyricUnsyncedPrimaryBrush" Color="#CACACC"/>
+        <SolidColorBrush x:Key="LyricUnsyncedSecondaryBrush" Color="#828293"/>
+
         <!-- 轻量折叠/展开图标按钮（防隐形焦点陷阱） -->
         <Style x:Key="CoverToggleButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Width" Value="24"/>
@@ -55,16 +61,14 @@
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="FontWeight" Value="Normal"/>
-            <Setter Property="Foreground" Value="{StaticResource ForegroundPrimary}"/>
-            <Setter Property="Opacity" Value="0.88"/>
+            <Setter Property="Foreground" Value="{StaticResource LyricUnsyncedPrimaryBrush}"/>
             <Style.Triggers>
                 <MultiDataTrigger>
                     <MultiDataTrigger.Conditions>
                         <Condition Binding="{Binding IsSynced}" Value="True"/>
                         <Condition Binding="{Binding IsActive}" Value="False"/>
                     </MultiDataTrigger.Conditions>
-                    <Setter Property="Foreground" Value="{StaticResource ForegroundSecondary}"/>
-                    <Setter Property="Opacity" Value="0.72"/>
+                    <Setter Property="Foreground" Value="{StaticResource LyricInactivePrimaryBrush}"/>
                     <Setter Property="FontSize" Value="12.5"/>
                 </MultiDataTrigger>
                 <MultiDataTrigger>
@@ -73,7 +77,6 @@
                         <Condition Binding="{Binding IsActive}" Value="True"/>
                     </MultiDataTrigger.Conditions>
                     <Setter Property="Foreground" Value="{StaticResource AccentPrimary}"/>
-                    <Setter Property="Opacity" Value="1.0"/>
                     <Setter Property="FontSize" Value="13.5"/>
                     <Setter Property="FontWeight" Value="SemiBold"/>
                 </MultiDataTrigger>
@@ -86,8 +89,7 @@
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="Margin" Value="0,2,0,0"/>
             <Setter Property="FontSize" Value="11"/>
-            <Setter Property="Foreground" Value="{StaticResource ForegroundSecondary}"/>
-            <Setter Property="Opacity" Value="0.75"/>
+            <Setter Property="Foreground" Value="{StaticResource LyricUnsyncedSecondaryBrush}"/>
             <Style.Triggers>
                 <MultiDataTrigger>
                     <MultiDataTrigger.Conditions>
@@ -95,7 +97,6 @@
                         <Condition Binding="{Binding IsActive}" Value="False"/>
                     </MultiDataTrigger.Conditions>
                     <Setter Property="Foreground" Value="{StaticResource ForegroundDisabled}"/>
-                    <Setter Property="Opacity" Value="1.0"/>
                     <Setter Property="FontSize" Value="11"/>
                 </MultiDataTrigger>
                 <MultiDataTrigger>
@@ -103,8 +104,7 @@
                         <Condition Binding="{Binding IsSynced}" Value="True"/>
                         <Condition Binding="{Binding IsActive}" Value="True"/>
                     </MultiDataTrigger.Conditions>
-                    <Setter Property="Foreground" Value="{StaticResource ForegroundPrimary}"/>
-                    <Setter Property="Opacity" Value="0.9"/>
+                    <Setter Property="Foreground" Value="{StaticResource LyricActiveSecondaryBrush}"/>
                     <Setter Property="FontSize" Value="11.5"/>
                 </MultiDataTrigger>
             </Style.Triggers>
@@ -291,11 +291,21 @@
 
                     <ScrollViewer x:Name="LyricsScrollViewer"
                                   Grid.Row="1"
+                                  Background="{StaticResource BackgroundSecondary}"
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled"
                                   Focusable="False"
-                                  PanningMode="VerticalOnly">
-                        <Border x:Name="LyricsContentHost" Padding="10,24,10,36">
+                                  PanningMode="VerticalOnly"
+                                  UseLayoutRounding="True"
+                                  SnapsToDevicePixels="True"
+                                  TextOptions.TextFormattingMode="Display"
+                                  TextOptions.TextRenderingMode="ClearType"
+                                  TextOptions.TextHintingMode="Fixed"
+                                  RenderOptions.ClearTypeHint="Enabled">
+                        <Border x:Name="LyricsContentHost"
+                                Padding="10,24,10,36"
+                                UseLayoutRounding="True"
+                                SnapsToDevicePixels="True">
                             <ItemsControl x:Name="LyricsItemsControl"
                                           ItemsSource="{Binding LyricItems}"
                                           Focusable="False"

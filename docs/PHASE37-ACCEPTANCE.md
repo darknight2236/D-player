@@ -91,3 +91,16 @@ all requested steps passed.
   - `tools/verify-gates.ps1 -Full -Audio` 全绿：门禁 1/3 均 0 警告 0 错误，门禁 2 **643 / 643**（+5），真实音频 **9 / 9**（合计 **652 / 652**）。
   - 耦合审计：`M2 = 0 cycles`、`M3 = 0 violations`、`M4 IPlaybackService = 25 members`、`M5` 零新增 `> 600 LOC`、`M6 = none`；`SOURCE_PRAGMA_HITS = 0`；受保护文件 `0 diff`。
   - Release 单文件发布：`0 警告 / 0 错误`（`29,130,737` bytes）。
+
+---
+
+## 6. 补充修复：平滑滚动歌词跳转时字体发虚（2026-12-20）
+
+- **根因**：`LyricsScrollViewer` 在 `220ms` 缓动动画期间同时叠加了三个 WPF 渲染因素：（1）默认 `TextOptions.TextHintingMode="Auto"` 在逐帧移动时会临时关闭字形微调并在停止后等待冷却期才恢复；（2）浮点数 `ScrollToVerticalOffset` 未对齐物理设备像素；（3）歌词 `TextBlock` 使用元素级 `Opacity < 1.0` 降级了 ClearType。
+- **改动**：
+  - `Views/Controls/TrackInfoView.xaml`：在 `LyricsScrollViewer` 显式设置 `Background="{StaticResource BackgroundSecondary}"`、`UseLayoutRounding="True"`、`SnapsToDevicePixels="True"`、`TextOptions.TextFormattingMode="Display"`、`TextOptions.TextRenderingMode="ClearType"`、`TextOptions.TextHintingMode="Fixed"`、`RenderOptions.ClearTypeHint="Enabled"`，并同步在 `LyricsContentHost` 开启布局取整与像素对齐；将歌词主/副行半透明色改为预混不透明画刷（`LyricActiveSecondaryBrush` / `LyricInactivePrimaryBrush` / `LyricUnsyncedPrimaryBrush` / `LyricUnsyncedSecondaryBrush`），移除所有 `Opacity < 1.0`。
+  - `Views/Controls/TrackInfoView.xaml.cs`：新增 `GetDpiScaleY()` / `SnapToDevicePixel()`，将 `TryCenterLine` 与 `OnRendering` 的每帧及终点滚动偏移按当前 DPI 对齐物理设备像素行，并跳过 `< 1e-4` 的冗余调用。
+- **验证**：
+  - `tools/verify-gates.ps1 -Full -Audio` 全绿：门禁 1/3 均 0 警告 0 错误，门禁 2 **643 / 643**，真实音频 **9 / 9**（合计 **652 / 652**）。
+  - 耦合审计：`M2 = 0 cycles`、`M3 = 0 violations`、`M4 IPlaybackService = 25 members`、`M5` 零新增 `> 600 LOC`、`M6 = none`；`SOURCE_PRAGMA_HITS = 0`；受保护文件 `0 diff`。
+  - Release 单文件发布：`0 警告 / 0 错误`（`29,130,737` bytes）。

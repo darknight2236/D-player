@@ -104,3 +104,11 @@ all requested steps passed.
   - `tools/verify-gates.ps1 -Full -Audio` 全绿：门禁 1/3 均 0 警告 0 错误，门禁 2 **643 / 643**，真实音频 **9 / 9**（合计 **652 / 652**）。
   - 耦合审计：`M2 = 0 cycles`、`M3 = 0 violations`、`M4 IPlaybackService = 25 members`、`M5` 零新增 `> 600 LOC`、`M6 = none`；`SOURCE_PRAGMA_HITS = 0`；受保护文件 `0 diff`。
   - Release 单文件发布：`0 警告 / 0 错误`（`29,130,737` bytes）。
+
+---
+
+## 7. 补充修复：歌词区悬浮叠层滚动条消除横向挤偏（2026-12-20）
+
+- **原因**：WPF 默认 `ScrollViewer` 模板将竖向滚动条放在独立右侧列中，滚动条显现后会挤占歌词区域宽度，使歌词整体中轴线向左偏移，与上方封面和标题无法对齐。
+- **改动**：`Views/Controls/TrackInfoView.xaml` 新增 `OverlayLyricsScrollViewerStyle`，让 `PART_ScrollContentPresenter` 占满 100% 宽度，将 `PART_VerticalScrollBar` 叠在右侧边缘（默认 `Opacity="0"`，鼠标悬停显露至 `0.85`、拖动时 `1.0`，保持 `Focusable="False"` / `IsTabStop="False"`）；同时将 `LyricsContentHost` 的水平内边距改为对称的 `Padding="14,24,14,36"`。
+- **验证**：`tools/verify-gates.ps1 -Full -Audio` 全绿（Gate 1/3 均 0 警告 0 错误，Gate 2 **643 / 643**，音频 **9 / 9**）；耦合审计 `M2 = 0`、`M3 = 0`、`M4 = 25`、`M5` 零新增 `> 600 LOC`、`M6 = none`；`SOURCE_PRAGMA_HITS = 0`；受保护文件 `0 diff`；Release 单文件发布 **0 警告 / 0 错误**（`29,130,737` bytes）。

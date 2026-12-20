@@ -19,6 +19,46 @@
         <SolidColorBrush x:Key="LyricUnsyncedPrimaryBrush" Color="#CACACC"/>
         <SolidColorBrush x:Key="LyricUnsyncedSecondaryBrush" Color="#828293"/>
 
+        <!-- 歌词区悬浮叠层滚动条：内容区占满 100% 宽度保证与封面/标题严格居中，悬停或拖拽时显露滚动条 -->
+        <Style x:Key="OverlayLyricsScrollViewerStyle" TargetType="ScrollViewer">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollViewer">
+                        <Grid Background="{TemplateBinding Background}">
+                            <ScrollContentPresenter x:Name="PART_ScrollContentPresenter"
+                                                    CanContentScroll="{TemplateBinding CanContentScroll}"
+                                                    CanHorizontallyScroll="False"
+                                                    CanVerticallyScroll="False"
+                                                    ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                    Content="{TemplateBinding Content}"
+                                                    Margin="{TemplateBinding Padding}"/>
+                            <ScrollBar x:Name="PART_VerticalScrollBar"
+                                       AutomationProperties.AutomationId="VerticalScrollBar"
+                                       HorizontalAlignment="Right"
+                                       VerticalAlignment="Stretch"
+                                       Margin="0,4,1,4"
+                                       Focusable="False"
+                                       IsTabStop="False"
+                                       Opacity="0"
+                                       Minimum="0"
+                                       Maximum="{TemplateBinding ScrollableHeight}"
+                                       ViewportSize="{TemplateBinding ViewportHeight}"
+                                       Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                       Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="PART_VerticalScrollBar" Property="Opacity" Value="0.85"/>
+                            </Trigger>
+                            <Trigger SourceName="PART_VerticalScrollBar" Property="IsMouseCaptureWithin" Value="True">
+                                <Setter TargetName="PART_VerticalScrollBar" Property="Opacity" Value="1.0"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- 轻量折叠/展开图标按钮（防隐形焦点陷阱） -->
         <Style x:Key="CoverToggleButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Width" Value="24"/>
@@ -291,6 +331,7 @@
 
                     <ScrollViewer x:Name="LyricsScrollViewer"
                                   Grid.Row="1"
+                                  Style="{StaticResource OverlayLyricsScrollViewerStyle}"
                                   Background="{StaticResource BackgroundSecondary}"
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled"
@@ -303,7 +344,7 @@
                                   TextOptions.TextHintingMode="Fixed"
                                   RenderOptions.ClearTypeHint="Enabled">
                         <Border x:Name="LyricsContentHost"
-                                Padding="10,24,10,36"
+                                Padding="14,24,14,36"
                                 UseLayoutRounding="True"
                                 SnapsToDevicePixels="True">
                             <ItemsControl x:Name="LyricsItemsControl"

@@ -49,6 +49,9 @@ public static class ServiceCollectionExtensions
         // 元数据读取（Singleton —— 无状态、纯函数式接口）
         services.AddSingleton<ITrackMetadataReader, AtlMetadataReader>();
 
+        // Phase 37: 纯本地歌词惰性加载服务（无状态、按需读盘）
+        services.AddSingleton<ILyricsService, LyricsService>();
+
         // Phase 10: 库扫描 + 元数据缓存
         services.AddSingleton<ILibraryScannerService, LibraryScannerService>();
         services.AddSingleton<ILibraryCache, JsonLibraryCache>();

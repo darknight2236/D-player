@@ -58,6 +58,9 @@ public partial class App : Application
             return;
         }
 
+        // 绑定显式 AUMID 并幂等维护 HKCU DisplayName 与开始菜单 D-player.lnk（必须在窗口与 SMTC 创建之前，且位于单实例守卫之后避免双开竞态）
+        Views.WindowsShellIdentity.EnsureProcessAndShellRegistration();
+
         // 更名 UmaPlayer → D-player：在持久化服务被 DI 构造前，先把旧数据目录迁移到新目录
         LegacyDataMigration.MigrateIfNeeded(dataPaths);
 

@@ -101,3 +101,18 @@ all requested steps passed.
 | `settings.json` | `EED9B67DAAB1F47A0061C48224E746FE93F8693C3FC300E086670FD996BC7665` | **MATCH=True** |
 | `queue.json` | `1C1E8460BAC26B8460378ECC5879B14D3D1DDADF50AEF09F9AB0BF478E04D6FC` | **MATCH=True** |
 | `library-cache.json` | `5D5C3E0966B481B080CA9453B8481FD41BAC179D3E761FD15FF57292EBE1533C` | **MATCH=True** |
+
+---
+
+## 5. 补充修复：Windows 11 SMTC 媒体卡片显示“未知应用”与可执行图标缺失（2026-12-20）
+
+- **根因**：未打包 `D-player.exe` 未设置显式 AUMID（`SourceAppUserModelId` 回退为 `D-player.exe`）、`shell:AppsFolder` 下无对应开始菜单快捷方式（`SHCreateItemFromParsingName` 返回 `0x80070002`；本机实测仅写 `HKCU\Software\Classes\AppUserModelId` 仍返回 `0x80070002`），且 `D-player.csproj` 缺少 `<ApplicationIcon>`。
+- **改动**：
+  - 新增 `Assets/D-player.ico`（复用 `Icon.MusicNote` 紫底 `#7C3AED` 圆角矢量渲染 `16/24/32/48/64/128/256` 7 帧 PNG ICO，15,229 bytes），在 `D-player.csproj` 配置 `<ApplicationIcon>`。
+  - 新增纯逻辑 `D-player.Core/Configuration/ShellIdentitySpec.cs` 与 25 条单元测试 `Tests/Configuration/ShellIdentitySpecTests.cs`（覆盖 AUMID/显示名常量、可注册路径判断、环境变量跳过开关与快捷方式幂等更新判定）。
+  - 新增纯 P/Invoke + 手写 COM 接口 `Views/WindowsShellIdentity.cs` 并在 `App.xaml.cs`（单实例守卫之后、窗口与 SMTC 创建之前）调用：绑定显式 AUMID `DPlayer.Desktop`，幂等维护 `HKCU\Software\Classes\AppUserModelId\DPlayer.Desktop`（`DisplayName = D-player`）与 `%APPDATA%\Microsoft\Windows\Start Menu\Programs\D-player.lnk`（含 `PKEY_AppUserModel_ID`）。
+- **验证**：
+  - `tools/verify-gates.ps1 -Full -Audio` 全绿：门禁 1/3 均 0 警告 0 错误，门禁 2 **602/602**，真实音频 **9/9**（合计 **611/611**）。
+  - 耦合审计：`M2 = 0 cycles`、`M3 = 0 violations`、`M4 IPlaybackService = 25 members`、`M5` 零新增 `> 600 LOC`、`M6 = none`；源码 `#pragma warning disable` / `NoWarn` 0 命中；`D-player.WinUI/` 与 `Views/Controls/PlayerBar.xaml.cs` 0 diff。
+  - `ExtractIconExW`：Debug EXE `Count=1, Extracted=2, LargeOk=True, SmallOk=True`；Release 单文件发布 0 警告（`29,060,593` bytes，`RELEASE_ICON_COUNT=1`）。
+  - 实机验证：`D-player.lnk` COM 回读 `TargetPath`/`IconPath`/`IconIndex=0`/`AUMID=DPlayer.Desktop` 全对；`HKCU` `DisplayName=[D-player]`；`shell:AppsFolder\DPlayer.Desktop` 返回 **`HR=0x00000000 Name=[D-player]`**；`Get-StartApps` 含 `D-player` / `DPlayer.Desktop`；活跃 SMTC 会话 `SourceAppUserModelId=[DPlayer.Desktop]`；二次启动 `D-player.lnk` 的 `LastWriteTimeUtc` 未变（幂等）；三份 `%LocalAppData%\D-player\` JSON 全量 SHA-256 还原且 `LEFTOVER_PROCESSES=0`。

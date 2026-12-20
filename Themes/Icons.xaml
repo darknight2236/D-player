@@ -58,4 +58,8 @@
 
     <!-- ▶ 当前/活跃标记：实心小三角（Fill，非描边） -->
     <Geometry x:Key="Icon.PlayMarker">M8,5 L19,12 L8,19 Z</Geometry>
+
+    <!-- 折叠/展开箭头（Phase 37）：Lucide chevron-up / chevron-down -->
+    <Geometry x:Key="Icon.ChevronUp">M18,15 L12,9 L6,15</Geometry>
+    <Geometry x:Key="Icon.ChevronDown">M6,9 L12,15 L18,9</Geometry>
 </ResourceDictionary>

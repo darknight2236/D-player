@@ -1,7 +1,8 @@
 <!--
-    TrackInfoView —— 当前播放曲目信息面板（封面 + 标题/艺术家/专辑/采样率 + 频谱图）。
+    TrackInfoView —— 当前播放曲目信息面板（封面 + 元数据 + 本地歌词 + 频谱图）。
     DataContext = PlayerViewModel（由 MainWindow.xaml 注入）。
-    上半部分：曲目信息；下半部分：频谱可视化。
+    外层两行（* / Auto）确保任何窗口高度下底部 120px SpectrumView 永不被裁切；
+    内层两行（Auto / *）承载展开/收起头部与可滚动双语歌词视口。
 -->
 <UserControl x:Class="DPlayer.Views.Controls.TrackInfoView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -11,47 +12,119 @@
     <UserControl.Resources>
         <converters:BytesToBitmapImageConverter x:Key="BytesToBitmapImage"/>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
+
+        <!-- 轻量折叠/展开图标按钮（防隐形焦点陷阱） -->
+        <Style x:Key="CoverToggleButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Width" Value="24"/>
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="Padding" Value="4"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Opacity" Value="0.55"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Opacity" Value="1.0"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 歌词行外框：仅同步行悬停高亮并显示手型光标 -->
+        <Style x:Key="LyricRowBorderStyle" TargetType="Border">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="8,5"/>
+            <Setter Property="Margin" Value="0,2"/>
+            <Setter Property="Cursor" Value="Arrow"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsSynced}" Value="True">
+                    <Setter Property="Cursor" Value="Hand"/>
+                </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsSynced}" Value="True"/>
+                        <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Background" Value="{StaticResource SliderTrack}"/>
+                </MultiDataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 主行歌词文本样式 -->
+        <Style x:Key="LyricPrimaryTextStyle" TargetType="TextBlock">
+            <Setter Property="TextAlignment" Value="Center"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="Normal"/>
+            <Setter Property="Foreground" Value="{StaticResource ForegroundPrimary}"/>
+            <Setter Property="Opacity" Value="0.88"/>
+            <Style.Triggers>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsSynced}" Value="True"/>
+                        <Condition Binding="{Binding IsActive}" Value="False"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Foreground" Value="{StaticResource ForegroundSecondary}"/>
+                    <Setter Property="Opacity" Value="0.72"/>
+                    <Setter Property="FontSize" Value="12.5"/>
+                </MultiDataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsSynced}" Value="True"/>
+                        <Condition Binding="{Binding IsActive}" Value="True"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Foreground" Value="{StaticResource AccentPrimary}"/>
+                    <Setter Property="Opacity" Value="1.0"/>
+                    <Setter Property="FontSize" Value="13.5"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                </MultiDataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 副行译文样式 -->
+        <Style x:Key="LyricSecondaryTextStyle" TargetType="TextBlock">
+            <Setter Property="TextAlignment" Value="Center"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,2,0,0"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Foreground" Value="{StaticResource ForegroundSecondary}"/>
+            <Setter Property="Opacity" Value="0.75"/>
+            <Style.Triggers>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsSynced}" Value="True"/>
+                        <Condition Binding="{Binding IsActive}" Value="False"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Foreground" Value="{StaticResource ForegroundDisabled}"/>
+                    <Setter Property="Opacity" Value="1.0"/>
+                    <Setter Property="FontSize" Value="11"/>
+                </MultiDataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsSynced}" Value="True"/>
+                        <Condition Binding="{Binding IsActive}" Value="True"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Foreground" Value="{StaticResource ForegroundPrimary}"/>
+                    <Setter Property="Opacity" Value="0.9"/>
+                    <Setter Property="FontSize" Value="11.5"/>
+                </MultiDataTrigger>
+            </Style.Triggers>
+        </Style>
     </UserControl.Resources>
 
     <Border Background="{StaticResource BackgroundSecondary}" CornerRadius="4">
-    <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="*"/>     <!-- 上部：曲目信息 -->
-            <RowDefinition Height="Auto"/>  <!-- 下部：频谱图 -->
-        </Grid.RowDefinitions>
-
-        <!-- 上半部分：曲目信息 -->
-        <StackPanel Grid.Row="0" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="16,16,16,0">
-            <!-- 封面框：ViewBox 自动缩放 -->
-            <Viewbox MaxWidth="250" MaxHeight="250" Margin="0,0,0,16"
-                     HorizontalAlignment="Stretch">
-                <Border Width="180" Height="180"
-                        Background="{StaticResource BackgroundTertiary}">
-                    <Image Source="{Binding AlbumArtBytes, Converter={StaticResource BytesToBitmapImage}}" Stretch="UniformToFill"/>
-                </Border>
-            </Viewbox>
-
-            <!-- 文本元数据 -->
-            <StackPanel HorizontalAlignment="Center">
-                <TextBlock Text="{Binding CurrentTrack.Title, FallbackValue=''}"
-                           Style="{StaticResource HeaderText}"
-                           TextAlignment="Center" TextWrapping="Wrap"/>
-                <TextBlock Text="{Binding CurrentTrack.Artist, FallbackValue=''}"
-                           Style="{StaticResource CaptionText}"
-                           TextAlignment="Center" Margin="0,4,0,0"
-                           TextWrapping="Wrap"/>
-                <TextBlock Text="{Binding CurrentTrack.Album, FallbackValue=''}"
-                           Style="{StaticResource CaptionText}"
-                           TextAlignment="Center" Margin="0,2,0,0"
-                           TextWrapping="Wrap"/>
-                <TextBlock Text="{Binding SampleRateText}"
-                           Style="{StaticResource CaptionText}"
-                           TextAlignment="Center" Margin="0,2,0,0"/>
-            </StackPanel>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*"/>     <!-- 上部：曲目信息 + 歌词 -->
+                <RowDefinition Height="Auto"/>  <!-- 下部：频谱图（永不裁切） -->
+            </Grid.RowDefinitions>
 
             <!-- 无曲目时占位提示 -->
-            <TextBlock Text="播放曲目以查看信息"
-                       TextAlignment="Center" Margin="0,8,0,0"
+            <TextBlock Grid.Row="0"
+                       Text="播放曲目以查看信息"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       TextAlignment="Center"
+                       Margin="16"
                        Foreground="{StaticResource ForegroundDisabled}">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
@@ -64,15 +137,197 @@
                     </Style>
                 </TextBlock.Style>
             </TextBlock>
-        </StackPanel>
 
-        <!-- 下半部分：频谱可视化 -->
-        <local:SpectrumView Grid.Row="1"
-                            Height="120"
-                            Margin="0,8,0,0"
-                            SpectrumData="{Binding SpectrumData}"
-                            ColorTheme="{Binding SpectrumColorTheme}"
-                            Visibility="{Binding SpectrumEnabled, Converter={StaticResource BoolToVisibility}}"/>
-    </Grid>
+            <!-- 有曲目时主内容：内层两行（头部 + 歌词视口） -->
+            <Grid x:Name="ContentHostGrid" Grid.Row="0">
+                <Grid.Style>
+                    <Style TargetType="Grid">
+                        <Setter Property="Visibility" Value="Visible"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding CurrentTrack}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Grid.Style>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>  <!-- 展开或折叠头部 -->
+                    <RowDefinition Height="*"/>     <!-- 歌词视口 -->
+                </Grid.RowDefinitions>
+
+                <!-- 展开态头部（矮窗/宽栏时由 MaxHeight 限高并支持滚动） -->
+                <ScrollViewer x:Name="ExpandedHeaderScroll"
+                              Grid.Row="0"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Focusable="False">
+                    <ScrollViewer.Style>
+                        <Style TargetType="ScrollViewer">
+                            <Setter Property="Visibility" Value="Visible"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsCoverCollapsed}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ScrollViewer.Style>
+                    <Grid>
+                        <StackPanel VerticalAlignment="Top" HorizontalAlignment="Center" Margin="16,16,16,4">
+                            <!-- 封面框：Viewbox 自动缩放 -->
+                            <Viewbox MaxWidth="250" MaxHeight="250" Margin="0,0,0,16"
+                                     HorizontalAlignment="Stretch">
+                                <Border Width="180" Height="180"
+                                        Background="{StaticResource BackgroundTertiary}">
+                                    <Image Source="{Binding AlbumArtBytes, Converter={StaticResource BytesToBitmapImage}}"
+                                           Stretch="UniformToFill"/>
+                                </Border>
+                            </Viewbox>
+
+                            <!-- 文本元数据 -->
+                            <StackPanel HorizontalAlignment="Center">
+                                <TextBlock Text="{Binding CurrentTrack.Title, FallbackValue=''}"
+                                           Style="{StaticResource HeaderText}"
+                                           TextAlignment="Center" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding CurrentTrack.Artist, FallbackValue=''}"
+                                           Style="{StaticResource CaptionText}"
+                                           TextAlignment="Center" Margin="0,4,0,0"
+                                           TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding CurrentTrack.Album, FallbackValue=''}"
+                                           Style="{StaticResource CaptionText}"
+                                           TextAlignment="Center" Margin="0,2,0,0"
+                                           TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding SampleRateText}"
+                                           Style="{StaticResource CaptionText}"
+                                           TextAlignment="Center" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- 右上角轻量折叠封面按钮 -->
+                        <Button x:Name="CollapseCoverButton"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Top"
+                                Margin="0,8,8,0"
+                                Style="{StaticResource CoverToggleButtonStyle}"
+                                Command="{Binding ToggleCoverCollapsedCommand}"
+                                AutomationProperties.Name="收起封面"
+                                ToolTip="收起封面以展示更多歌词">
+                            <Path Style="{StaticResource IconPath}"
+                                  Width="14" Height="14"
+                                  Data="{StaticResource Icon.ChevronUp}"
+                                  Stroke="{StaticResource ForegroundPrimary}"/>
+                        </Button>
+                    </Grid>
+                </ScrollViewer>
+
+                <!-- 收起态头部：40×40 圆角封面 + 单行标题/副信息 + 展开按钮 -->
+                <Grid x:Name="CollapsedHeaderGrid" Grid.Row="0" Margin="12,12,12,8">
+                    <Grid.Style>
+                        <Style TargetType="Grid">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsCoverCollapsed}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Grid.Style>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0"
+                            Width="40" Height="40"
+                            CornerRadius="4"
+                            Background="{StaticResource BackgroundTertiary}">
+                        <Border CornerRadius="4">
+                            <Border.Background>
+                                <ImageBrush ImageSource="{Binding AlbumArtBytes, Converter={StaticResource BytesToBitmapImage}}"
+                                            Stretch="UniformToFill"/>
+                            </Border.Background>
+                        </Border>
+                    </Border>
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,8,0">
+                        <TextBlock Text="{Binding CurrentTrack.Title, FallbackValue=''}"
+                                   FontSize="13"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource ForegroundPrimary}"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding CollapsedSubtitleText}"
+                                   Style="{StaticResource CaptionText}"
+                                   Margin="0,2,0,0"
+                                   TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+
+                    <Button x:Name="ExpandCoverButton"
+                            Grid.Column="2"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource CoverToggleButtonStyle}"
+                            Command="{Binding ToggleCoverCollapsedCommand}"
+                            AutomationProperties.Name="展开封面"
+                            ToolTip="展开封面">
+                        <Path Style="{StaticResource IconPath}"
+                              Width="14" Height="14"
+                              Data="{StaticResource Icon.ChevronDown}"
+                              Stroke="{StaticResource ForegroundPrimary}"/>
+                    </Button>
+                </Grid>
+
+                <!-- 歌词视口（无歌词时隐藏，保持干净留白） -->
+                <Grid Grid.Row="1"
+                      Visibility="{Binding HasLyrics, Converter={StaticResource BoolToVisibility}}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0"
+                            Height="1"
+                            Background="{StaticResource BackgroundTertiary}"
+                            Opacity="0.6"
+                            Margin="16,10,16,0"/>
+
+                    <ScrollViewer x:Name="LyricsScrollViewer"
+                                  Grid.Row="1"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  Focusable="False"
+                                  PanningMode="VerticalOnly">
+                        <Border x:Name="LyricsContentHost" Padding="10,24,10,36">
+                            <ItemsControl x:Name="LyricsItemsControl"
+                                          ItemsSource="{Binding LyricItems}"
+                                          Focusable="False"
+                                          IsTabStop="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource LyricRowBorderStyle}"
+                                                MouseLeftButtonUp="LyricRow_MouseLeftButtonUp">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding PrimaryText}"
+                                                           Style="{StaticResource LyricPrimaryTextStyle}"/>
+                                                <TextBlock Text="{Binding SecondaryText}"
+                                                           Style="{StaticResource LyricSecondaryTextStyle}"
+                                                           Visibility="{Binding HasSecondaryText, Converter={StaticResource BoolToVisibility}}"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
+                    </ScrollViewer>
+                </Grid>
+            </Grid>
+
+            <!-- 下半部分：频谱可视化 -->
+            <local:SpectrumView x:Name="SpectrumViewControl"
+                                Grid.Row="1"
+                                Height="120"
+                                Margin="0,8,0,0"
+                                SpectrumData="{Binding SpectrumData}"
+                                ColorTheme="{Binding SpectrumColorTheme}"
+                                Visibility="{Binding SpectrumEnabled, Converter={StaticResource BoolToVisibility}}"/>
+        </Grid>
     </Border>
 </UserControl>

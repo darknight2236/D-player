@@ -144,8 +144,7 @@ public partial class PlayerViewModel
         }
         finally
         {
-            if (ReferenceEquals(_lyricsLoadCts, cts))
-                _lyricsLoadCts = null;
+            Interlocked.CompareExchange(ref _lyricsLoadCts, null, cts);
             cts.Dispose();
         }
     }

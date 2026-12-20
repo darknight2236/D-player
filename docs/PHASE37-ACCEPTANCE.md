@@ -130,3 +130,12 @@ all requested steps passed.
   - `Views/Controls/TrackInfoView.xaml`：将展开态头部改为两行 `ExpandedHeaderGrid`（`Row 0` 为 `ExpandedHeaderScroll` 仅显示封面与曲目信息，不再叠压按钮；`Row 1` 固定居中放置 `44×20` 轻量 `CollapseCoverButton`），并将歌词分割线上边距微调为 `16,6,16,0`。
   - `Views/Controls/TrackInfoView.xaml.cs`：在 `UpdateExpandedHeaderMaxHeight()` 中为底部收起手柄预留 `28px`，确保矮窗（`MinHeight="500"`）滚动时收起按钮不会被滚出视口且底部 `SpectrumView` 永不裁切。
 - **验证**：`tools/verify-gates.ps1 -Full -Audio` 全绿（Gate 1/3 均 0 警告 0 错误，Gate 2 **643 / 643**，音频 **9 / 9**）；耦合审计 `M2 = 0`、`M3 = 0`、`M4 = 25`、`M5` 零新增 `> 600 LOC`、`M6 = none`；`SOURCE_PRAGMA_HITS = 0`；受保护文件 `0 diff`；因用户当前正在运行原 `publish\D-player.exe`（PID `142844`），Release 单文件发布已于独立临时目录验证 **0 警告 / 0 错误**（`29,134,833` bytes）。
+
+---
+
+## 10. 补充微调：展开态收起封面按钮与采样率行右侧平齐（2026-12-20）
+
+- **改动**：
+  - `Views/Controls/TrackInfoView.xaml`：将展开态头部简化回单层 `ExpandedHeaderScroll`，把 `CollapseCoverButton`（`24×24`，`Margin="0,0,12,0"`）移至 `SampleRateText` 同一行最右侧垂直居中齐平（与收起态 `ExpandCoverButton` 水平位置完全对齐且不压封面），同时给 `SampleRateText` 加 `40px` 左右对称边距防止长模式文本与按钮碰撞。
+  - `Views/Controls/TrackInfoView.xaml.cs`：`UpdateExpandedHeaderMaxHeight()` 去掉单独底部手柄行预留的 `28px`。
+- **验证**：`tools/verify-gates.ps1 -Full -Audio` 全绿（Gate 1/3 均 0 警告 0 错误，Gate 2 **643 / 643**，音频 **9 / 9**）；耦合审计 `M2 = 0`、`M3 = 0`、`M4 = 25`、`M5` 零新增 `> 600 LOC`、`M6 = none`；`SOURCE_PRAGMA_HITS = 0`；受保护文件 `0 diff`；Release 单文件直接覆盖发布 **0 警告 / 0 错误**（`29,134,833` bytes，`2026-12-20 23:01:11`）。

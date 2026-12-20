@@ -244,20 +244,17 @@ public partial class TrackInfoView : UserControl
         if (available <= 0)
             return;
 
-        const double collapseHandleReserve = 28.0;
-        double scrollBudget = Math.Max(0.0, available - collapseHandleReserve);
-
         if (_vm is null || !_vm.HasLyrics || _vm.IsCoverCollapsed)
         {
-            ExpandedHeaderScroll.MaxHeight = scrollBudget;
+            ExpandedHeaderScroll.MaxHeight = available;
             return;
         }
 
-        // 矮窗（MinHeight=500）或宽右栏（Viewbox 最高 250px）时，保底保留底部收起按钮与至少数行歌词高度，
+        // 矮窗（MinHeight=500）或宽右栏（Viewbox 最高 250px）时，保底保留数行歌词高度，
         // 避免头部挤没歌词区域，同时由外层 Grid Row 1 (Auto) 确保底部 SpectrumView 永不被裁切。
         ExpandedHeaderScroll.MaxHeight = available >= 220
-            ? Math.Max(96.0, scrollBudget - 104.0)
-            : scrollBudget * 0.62;
+            ? Math.Max(120.0, available - 104.0)
+            : available * 0.62;
     }
 
     private void QueueCenterLine(int index, bool immediate)

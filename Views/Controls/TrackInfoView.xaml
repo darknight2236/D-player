@@ -195,10 +195,14 @@
                     <RowDefinition Height="*"/>     <!-- 歌词视口 -->
                 </Grid.RowDefinitions>
 
-                <!-- 展开态头部：上行滚动区承载封面与元数据，下行固定居中收起手柄，不遮挡封面 -->
-                <Grid x:Name="ExpandedHeaderGrid" Grid.Row="0">
-                    <Grid.Style>
-                        <Style TargetType="Grid">
+                <!-- 展开态头部：封面与元数据居中展示，收起按钮与采样率行平齐右对齐（与收起态展开按钮水平对齐） -->
+                <ScrollViewer x:Name="ExpandedHeaderScroll"
+                              Grid.Row="0"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Focusable="False">
+                    <ScrollViewer.Style>
+                        <Style TargetType="ScrollViewer">
                             <Setter Property="Visibility" Value="Visible"/>
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsCoverCollapsed}" Value="True">
@@ -206,64 +210,58 @@
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
-                    </Grid.Style>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
+                    </ScrollViewer.Style>
+                    <StackPanel VerticalAlignment="Top" HorizontalAlignment="Stretch" Margin="0,16,0,4">
+                        <!-- 封面框：Viewbox 自动缩放 -->
+                        <Viewbox MaxWidth="250" MaxHeight="250" Margin="16,0,16,16"
+                                 HorizontalAlignment="Stretch">
+                            <Border Width="180" Height="180"
+                                    Background="{StaticResource BackgroundTertiary}">
+                                <Image Source="{Binding AlbumArtBytes, Converter={StaticResource BytesToBitmapImage}}"
+                                       Stretch="UniformToFill"/>
+                            </Border>
+                        </Viewbox>
 
-                    <ScrollViewer x:Name="ExpandedHeaderScroll"
-                                  Grid.Row="0"
-                                  VerticalScrollBarVisibility="Auto"
-                                  HorizontalScrollBarVisibility="Disabled"
-                                  Focusable="False">
-                        <StackPanel VerticalAlignment="Top" HorizontalAlignment="Center" Margin="16,16,16,4">
-                            <!-- 封面框：Viewbox 自动缩放 -->
-                            <Viewbox MaxWidth="250" MaxHeight="250" Margin="0,0,0,16"
-                                     HorizontalAlignment="Stretch">
-                                <Border Width="180" Height="180"
-                                        Background="{StaticResource BackgroundTertiary}">
-                                    <Image Source="{Binding AlbumArtBytes, Converter={StaticResource BytesToBitmapImage}}"
-                                           Stretch="UniformToFill"/>
-                                </Border>
-                            </Viewbox>
-
-                            <!-- 文本元数据 -->
-                            <StackPanel HorizontalAlignment="Center">
-                                <TextBlock Text="{Binding CurrentTrack.Title, FallbackValue=''}"
-                                           Style="{StaticResource HeaderText}"
-                                           TextAlignment="Center" TextWrapping="Wrap"/>
-                                <TextBlock Text="{Binding CurrentTrack.Artist, FallbackValue=''}"
-                                           Style="{StaticResource CaptionText}"
-                                           TextAlignment="Center" Margin="0,4,0,0"
-                                           TextWrapping="Wrap"/>
-                                <TextBlock Text="{Binding CurrentTrack.Album, FallbackValue=''}"
-                                           Style="{StaticResource CaptionText}"
-                                           TextAlignment="Center" Margin="0,2,0,0"
-                                           TextWrapping="Wrap"/>
-                                <TextBlock Text="{Binding SampleRateText}"
-                                           Style="{StaticResource CaptionText}"
-                                           TextAlignment="Center" Margin="0,2,0,0"/>
-                            </StackPanel>
+                        <!-- 文本元数据 -->
+                        <StackPanel HorizontalAlignment="Center" Margin="16,0,16,0">
+                            <TextBlock Text="{Binding CurrentTrack.Title, FallbackValue=''}"
+                                       Style="{StaticResource HeaderText}"
+                                       TextAlignment="Center" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding CurrentTrack.Artist, FallbackValue=''}"
+                                       Style="{StaticResource CaptionText}"
+                                       TextAlignment="Center" Margin="0,4,0,0"
+                                       TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding CurrentTrack.Album, FallbackValue=''}"
+                                       Style="{StaticResource CaptionText}"
+                                       TextAlignment="Center" Margin="0,2,0,0"
+                                       TextWrapping="Wrap"/>
                         </StackPanel>
-                    </ScrollViewer>
 
-                    <Button x:Name="CollapseCoverButton"
-                            Grid.Row="1"
-                            HorizontalAlignment="Center"
-                            Width="44" Height="20"
-                            Padding="4,2"
-                            Margin="0,4,0,0"
-                            Style="{StaticResource CoverToggleButtonStyle}"
-                            Command="{Binding ToggleCoverCollapsedCommand}"
-                            AutomationProperties.Name="收起封面"
-                            ToolTip="收起封面以展示更多歌词">
-                        <Path Style="{StaticResource IconPath}"
-                              Width="14" Height="14"
-                              Data="{StaticResource Icon.ChevronUp}"
-                              Stroke="{StaticResource ForegroundPrimary}"/>
-                    </Button>
-                </Grid>
+                        <!-- 采样率/输出模式与右侧收起按钮同行平齐 -->
+                        <Grid Margin="0,2,0,0" MinHeight="24">
+                            <TextBlock Text="{Binding SampleRateText}"
+                                       Style="{StaticResource CaptionText}"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Margin="40,0,40,0"
+                                       TextAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <Button x:Name="CollapseCoverButton"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,12,0"
+                                    Style="{StaticResource CoverToggleButtonStyle}"
+                                    Command="{Binding ToggleCoverCollapsedCommand}"
+                                    AutomationProperties.Name="收起封面"
+                                    ToolTip="收起封面以展示更多歌词">
+                                <Path Style="{StaticResource IconPath}"
+                                      Width="14" Height="14"
+                                      Data="{StaticResource Icon.ChevronUp}"
+                                      Stroke="{StaticResource ForegroundPrimary}"/>
+                            </Button>
+                        </Grid>
+                    </StackPanel>
+                </ScrollViewer>
 
                 <!-- 收起态头部：40×40 圆角封面 + 单行标题/副信息 + 展开按钮 -->
                 <Grid x:Name="CollapsedHeaderGrid" Grid.Row="0" Margin="12,12,12,8">

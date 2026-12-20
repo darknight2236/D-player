@@ -155,3 +155,18 @@ all requested steps passed.
   - `tools/verify-gates.ps1 -Full -Audio` 全绿：Gate 1/3 均 0 警告 0 错误，Gate 2 **650 / 650**，音频 **9 / 9**（合计 **659 / 659**）。
   - 耦合审计：`M2 = 0 cycles`、`M3 = 0 violations`、`M4 IPlaybackService = 25 members`、`M5` 零新增 `> 600 LOC`（`SettingsDialog.xaml.cs` = `548 LOC`）、`M6 = none`；`SOURCE_PRAGMA_HITS = 0`；受保护文件 `0 diff`。
   - Release 单文件直接覆盖发布：**0 警告 / 0 错误**（`29,138,929` bytes，`2026-12-20 23:10:34`）。
+
+---
+
+## 12. 补充修复：滚动模糊回归（非继承 `TextHintingMode` + 根布局取整，2026-12-20）
+
+- **根因（双重叠加）**：
+  1. WPF 中 `TextOptions.TextHintingMode` 与 `RenderOptions.ClearTypeHint` 的属性元数据均为 `Inherits = False`；此前（第 6 节）仅设在外层 `LyricsScrollViewer`，运行时子级 `PART_ScrollContentPresenter`、`LyricsContentHost` 及主/副歌词 `TextBlock` 仍处于 `VisualTextHintingMode = Auto`，导致 `220ms` 平滑滚动时 `wpfgfx` 仍会切入 `Animated` 动画模式并在停滚后保持约 1 秒冷却期。
+  2. `TrackInfoView` 根元素未开启 `UseLayoutRounding="True"`；第 10 节将采样率行包入 `<Grid MinHeight="24">` 后，上方 3 行 `Ideal` 元数据文本的小数高度把 `LyricsScrollViewer` 顶边推至 `Y = 353.54px`（半像素），叠加 `Animated` 渲染模式后导致 1px 横笔画被劈成上下两行灰糊像素。
+- **改动**：
+  - `Views/Controls/TrackInfoView.xaml`：在根 `<UserControl>` 增加 `UseLayoutRounding="True"`；在 `OverlayLyricsScrollViewerStyle` 的 `PART_ScrollContentPresenter`、`LyricsContentHost`、`LyricPrimaryTextStyle`、`LyricSecondaryTextStyle` 显式设置 `TextOptions.TextHintingMode="Fixed"` 与 `RenderOptions.ClearTypeHint="Enabled"`（保留 `LyricsScrollViewer` 原有全部属性，未修改任何 C# 代码或受保护文件）。
+- **验证**：
+  - `tools/verify-gates.ps1 -Full -Audio` 全绿：Gate 1（`10.28s`）与 Gate 3 WinUI（`13.17s`）均 **0 警告 / 0 错误**，Gate 2 **650 / 650**（`2.54s`），真实音频 **9 / 9**（`13.44s`，合计 **659 / 659**）。
+  - 耦合审计：`M2 = 0 cycles`、`M3 = 0 violations`、`M4 IPlaybackService = 25 members`、`M5` 零新增 `> 600 LOC`、`M6 = none`。
+  - 视觉树与真实 GPU 截帧复测（零运行时属性覆盖，外层 `Window.UseLayoutRounding = False`）：`svY = 354.0000`、`hostY = 354.0000`；`PART_ScrollContentPresenter`、`LyricsContentHost` 与主/副歌词 `TextBlock` 均为 `Hint=Fixed / VHint=Fixed / VCT=Enabled`；`0_Static`、`1_MidScroll`、`2_Post150ms`、`3_Post1500ms` 四个采样点全部为 `sharpRows=9`、`blurryRows=0`、`max=CE`（`GPU_CHECK_PASSED=True`）。
+  - Release 单文件直接覆盖发布：**0 警告 / 0 错误**（`29,138,929` bytes，`2026-12-20 23:36:11`）。

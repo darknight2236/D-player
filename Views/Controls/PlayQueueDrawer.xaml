@@ -1,0 +1,431 @@
+<UserControl x:Class="DPlayer.Views.Controls.PlayQueueDrawer"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:converters="clr-namespace:DPlayer.Converters"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True"
+             SizeChanged="DrawerRoot_SizeChanged"
+             IsVisibleChanged="DrawerRoot_IsVisibleChanged">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
+        <converters:TimeSpanToStringConverter x:Key="TimeSpanToString"/>
+
+        <!-- 抽屉内行样式：深色悬停与选中，无虚线焦点框 -->
+        <Style x:Key="DrawerRowItemStyle" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="bd"
+                                Background="{TemplateBinding Background}"
+                                Padding="10,5">
+                            <ContentPresenter HorizontalAlignment="Stretch"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource BackgroundTertiary}"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource AccentPressed}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 抽屉内底层列表行样式：支持深色右键插队菜单 -->
+        <Style x:Key="DrawerCurrentRowItemStyle" TargetType="ListBoxItem" BasedOn="{StaticResource DrawerRowItemStyle}">
+            <EventSetter Event="PreviewMouseRightButtonDown" Handler="CurrentListItem_PreviewMouseRightButtonDown"/>
+            <Setter Property="ContextMenu">
+                <Setter.Value>
+                    <ContextMenu Style="{StaticResource DarkContextMenuStyle}">
+                        <MenuItem Header="下一首播放" Click="CurrentListEnqueueNext_Click"/>
+                        <MenuItem Header="加入队列末尾" Click="CurrentListEnqueueLast_Click"/>
+                    </ContextMenu>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 抽屉行末移除 × 按钮 -->
+        <Style x:Key="DrawerRemoveRowButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Width" Value="22"/>
+            <Setter Property="Height" Value="22"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Foreground" Value="{StaticResource ForegroundSecondary}"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Foreground" Value="{StaticResource DangerHover}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 抽屉次级文字动作按钮（清空插队 / 清空） -->
+        <Style x:Key="DrawerSectionActionButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Padding" Value="6,2"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Foreground" Value="{StaticResource ForegroundSecondary}"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Foreground" Value="{StaticResource ForegroundPrimary}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <!-- 半透明暗色遮罩：点击空白处轻收起抽屉 -->
+        <Border x:Name="BackdropScrim"
+                Background="#55000000"
+                MouseLeftButtonDown="Backdrop_MouseLeftButtonDown"/>
+
+        <!-- 右锚定抽屉外框：左缘 10px 渐变柔和阴影 + 实体抽屉本体（避免 DropShadowEffect 栅格化文字） -->
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Stretch">
+            <Border Width="10" IsHitTestVisible="False">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                        <GradientStop Color="#00000000" Offset="0"/>
+                        <GradientStop Color="#44000000" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+            </Border>
+
+            <Border x:Name="DrawerPanel"
+                    Width="340"
+                    Background="{StaticResource BackgroundSecondary}"
+                    BorderBrush="{StaticResource BackgroundTertiary}"
+                    BorderThickness="1,0,0,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Row 0: 抽屉顶栏 -->
+                    <Border Grid.Row="0"
+                            BorderBrush="{StaticResource BackgroundTertiary}"
+                            BorderThickness="0,0,0,1"
+                            Padding="14,10,10,10">
+                        <Grid>
+                            <TextBlock Text="正在播放队列"
+                                       FontSize="14"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource ForegroundPrimary}"
+                                       VerticalAlignment="Center"/>
+                            <Button x:Name="CloseDrawerButton"
+                                    HorizontalAlignment="Right"
+                                    Width="28" Height="28"
+                                    Padding="0"
+                                    Focusable="False"
+                                    AutomationProperties.Name="关闭队列"
+                                    ToolTip="关闭 (Esc)"
+                                    Click="CloseDrawer_Click">
+                                <Path Style="{StaticResource IconPath}"
+                                      Width="12" Height="12"
+                                      Data="{StaticResource Icon.Close}"
+                                      Stroke="{StaticResource ForegroundSecondary}"/>
+                            </Button>
+                        </Grid>
+                    </Border>
+
+                    <!-- Row 1: 正在播放卡片 -->
+                    <StackPanel x:Name="NowPlayingSection" Grid.Row="1" Margin="0,8,0,4">
+                        <TextBlock Text="正在播放"
+                                   Style="{StaticResource CaptionText}"
+                                   Margin="14,0,14,6"/>
+                        <Border Margin="10,0,10,4"
+                                Padding="10,8"
+                                CornerRadius="6"
+                                Background="{StaticResource BackgroundPrimary}"
+                                BorderBrush="{StaticResource BackgroundTertiary}"
+                                BorderThickness="1">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="18"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Path Grid.Column="0"
+                                      Width="9" Height="9"
+                                      Stretch="Uniform"
+                                      Data="{StaticResource Icon.PlayMarker}"
+                                      Fill="{StaticResource AccentPrimary}"
+                                      HorizontalAlignment="Left"
+                                      VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" Margin="2,0,8,0" VerticalAlignment="Center">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="NowPlayingTitleText"
+                                                   Grid.Column="0"
+                                                   Text="{Binding Player.CurrentTrack.Title}"
+                                                   Foreground="{StaticResource AccentPrimary}"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   VerticalAlignment="Center"/>
+                                        <Border x:Name="NowPlayingUpNextPill"
+                                                Grid.Column="1"
+                                                Margin="6,0,0,0"
+                                                Padding="5,1"
+                                                CornerRadius="3"
+                                                Background="#229D7CF8"
+                                                BorderBrush="{StaticResource AccentPrimary}"
+                                                BorderThickness="1"
+                                                VerticalAlignment="Center"
+                                                Visibility="{Binding Playlists.IsPlayingUpNext, Converter={StaticResource BoolToVisibility}}">
+                                            <TextBlock Text="插队"
+                                                       FontSize="10"
+                                                       Foreground="{StaticResource AccentPrimary}"/>
+                                        </Border>
+                                    </Grid>
+                                    <TextBlock Text="{Binding Player.CurrentTrack.Artist}"
+                                               Foreground="{StaticResource ForegroundSecondary}"
+                                               FontSize="11"
+                                               Margin="0,2,0,0"
+                                               TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                                <TextBlock Grid.Column="2"
+                                           Text="{Binding Player.CurrentTrack.Duration, Converter={StaticResource TimeSpanToString}}"
+                                           Foreground="{StaticResource ForegroundSecondary}"
+                                           FontSize="11"
+                                           VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Row 2: 接下来播放（Up Next） -->
+                    <StackPanel x:Name="UpNextSection"
+                                Grid.Row="2"
+                                Margin="0,4,0,0"
+                                Visibility="{Binding Playlists.HasUpNextTracks, Converter={StaticResource BoolToVisibility}}">
+                        <Grid Margin="14,2,10,4">
+                            <TextBlock x:Name="UpNextHeaderText"
+                                       Style="{StaticResource CaptionText}"
+                                       VerticalAlignment="Center"/>
+                            <Button x:Name="ClearUpNextButton"
+                                    HorizontalAlignment="Right"
+                                    Content="清空插队"
+                                    Style="{StaticResource DrawerSectionActionButtonStyle}"
+                                    AutomationProperties.Name="清空插队"
+                                    Command="{Binding Playlists.ClearUpNextCommand}"/>
+                        </Grid>
+
+                        <ListBox x:Name="UpNextList"
+                                 ItemsSource="{Binding Playlists.UpNextTracks}"
+                                 SelectionMode="Extended"
+                                 AllowDrop="True"
+                                 MaxHeight="200"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Foreground="{StaticResource ForegroundPrimary}"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 ScrollViewer.CanContentScroll="True"
+                                 VirtualizingPanel.IsVirtualizing="True"
+                                 VirtualizingPanel.VirtualizationMode="Recycling"
+                                 ItemContainerStyle="{StaticResource DrawerRowItemStyle}"
+                                 MouseDoubleClick="UpNextList_MouseDoubleClick"
+                                 KeyDown="UpNextList_KeyDown"
+                                 PreviewMouseLeftButtonDown="UpNextList_PreviewMouseLeftButtonDown"
+                                 PreviewMouseMove="UpNextList_PreviewMouseMove"
+                                 PreviewMouseLeftButtonUp="UpNextList_PreviewMouseLeftButtonUp"
+                                 DragOver="UpNextList_DragOver"
+                                 DragLeave="UpNextList_DragLeave"
+                                 Drop="UpNextList_Drop">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="22"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="24"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="PART_IndexText"
+                                                   Grid.Column="0"
+                                                   FontSize="11"
+                                                   Foreground="{StaticResource ForegroundSecondary}"
+                                                   HorizontalAlignment="Left"
+                                                   VerticalAlignment="Center"/>
+                                        <StackPanel Grid.Column="1" Margin="2,0,8,0" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Title}"
+                                                       FontSize="12"
+                                                       Foreground="{StaticResource ForegroundPrimary}"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Artist}"
+                                                       FontSize="11"
+                                                       Foreground="{StaticResource ForegroundSecondary}"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2"
+                                                   Text="{Binding Duration, Converter={StaticResource TimeSpanToString}}"
+                                                   FontSize="11"
+                                                   Foreground="{StaticResource ForegroundSecondary}"
+                                                   Margin="0,0,4,0"
+                                                   VerticalAlignment="Center"/>
+                                        <Button Grid.Column="3"
+                                                Style="{StaticResource DrawerRemoveRowButtonStyle}"
+                                                ToolTip="移除"
+                                                AutomationProperties.Name="移除插队曲目"
+                                                Click="RemoveUpNextRow_Click">
+                                            <Path Style="{StaticResource IconPath}"
+                                                  Width="9" Height="9"
+                                                  Data="{StaticResource Icon.Close}"
+                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                        </Button>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <Border Height="1"
+                                Background="{StaticResource BackgroundTertiary}"
+                                Margin="14,6,14,2"/>
+                    </StackPanel>
+
+                    <!-- Row 3: 当前播放列表 -->
+                    <Grid x:Name="CurrentPlaylistSection" Grid.Row="3" Margin="0,4,0,8">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="14,2,10,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="CurrentPlaylistHeaderText"
+                                       Grid.Column="0"
+                                       Style="{StaticResource CaptionText}"
+                                       TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+                                <Button x:Name="ClearCurrentLibraryQueueButton"
+                                        Content="清空"
+                                        Style="{StaticResource DrawerSectionActionButtonStyle}"
+                                        AutomationProperties.Name="清空当前音乐库队列"
+                                        Click="ClearCurrentLibraryQueue_Click"
+                                        Visibility="{Binding Playlists.IsCurrentPlaylistEditableInDrawer, Converter={StaticResource BoolToVisibility}}"/>
+                                <TextBlock x:Name="ReadOnlyPlaylistBadge"
+                                           Text="歌单（只读）"
+                                           FontSize="11"
+                                           Foreground="{StaticResource ForegroundSecondary}"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <ListBox x:Name="CurrentPlaylistList"
+                                 Grid.Row="1"
+                                 ItemsSource="{Binding Playlists.CurrentPlaylist.Queue}"
+                                 SelectionMode="Extended"
+                                 AllowDrop="True"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Foreground="{StaticResource ForegroundPrimary}"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 ScrollViewer.CanContentScroll="True"
+                                 VirtualizingPanel.IsVirtualizing="True"
+                                 VirtualizingPanel.VirtualizationMode="Recycling"
+                                 ItemContainerStyle="{StaticResource DrawerCurrentRowItemStyle}"
+                                 MouseDoubleClick="CurrentPlaylistList_MouseDoubleClick"
+                                 KeyDown="CurrentPlaylistList_KeyDown"
+                                 PreviewMouseLeftButtonDown="CurrentPlaylistList_PreviewMouseLeftButtonDown"
+                                 PreviewMouseMove="CurrentPlaylistList_PreviewMouseMove"
+                                 PreviewMouseLeftButtonUp="CurrentPlaylistList_PreviewMouseLeftButtonUp"
+                                 DragOver="CurrentPlaylistList_DragOver"
+                                 DragLeave="CurrentPlaylistList_DragLeave"
+                                 Drop="CurrentPlaylistList_Drop">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="22"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid Grid.Column="0" VerticalAlignment="Center">
+                                            <TextBlock x:Name="PART_IndexText"
+                                                       FontSize="11"
+                                                       Foreground="{StaticResource ForegroundSecondary}"
+                                                       HorizontalAlignment="Left"
+                                                       VerticalAlignment="Center"/>
+                                            <Path x:Name="PART_Marker"
+                                                  Width="9" Height="9"
+                                                  Stretch="Uniform"
+                                                  Data="{StaticResource Icon.PlayMarker}"
+                                                  Fill="{StaticResource AccentPrimary}"
+                                                  HorizontalAlignment="Left"
+                                                  VerticalAlignment="Center"
+                                                  Visibility="Collapsed"/>
+                                        </Grid>
+                                        <StackPanel Grid.Column="1" Margin="2,0,8,0" VerticalAlignment="Center">
+                                            <TextBlock x:Name="PART_Title"
+                                                       Text="{Binding Title}"
+                                                       FontSize="12"
+                                                       Foreground="{StaticResource ForegroundPrimary}"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Artist}"
+                                                       FontSize="11"
+                                                       Foreground="{StaticResource ForegroundSecondary}"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2"
+                                                   Text="{Binding Duration, Converter={StaticResource TimeSpanToString}}"
+                                                   FontSize="11"
+                                                   Foreground="{StaticResource ForegroundSecondary}"
+                                                   Margin="0,0,4,0"
+                                                   VerticalAlignment="Center"/>
+                                        <Button Grid.Column="3"
+                                                Style="{StaticResource DrawerRemoveRowButtonStyle}"
+                                                ToolTip="从当前队列移除"
+                                                AutomationProperties.Name="从当前队列移除"
+                                                Click="RemoveCurrentPlaylistRow_Click"
+                                                Visibility="{Binding DataContext.Playlists.IsCurrentPlaylistEditableInDrawer, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
+                                            <Path Style="{StaticResource IconPath}"
+                                                  Width="9" Height="9"
+                                                  Data="{StaticResource Icon.Close}"
+                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                        </Button>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+
+                    <!-- 整体空态提示 -->
+                    <StackPanel x:Name="EmptyStatePanel"
+                                Grid.Row="1" Grid.RowSpan="3"
+                                VerticalAlignment="Center"
+                                HorizontalAlignment="Center"
+                                Margin="24"
+                                Visibility="Collapsed">
+                        <TextBlock Text="当前播放队列为空"
+                                   FontSize="13"
+                                   Foreground="{StaticResource ForegroundSecondary}"
+                                   HorizontalAlignment="Center"/>
+                        <TextBlock Text="双击歌单或音乐库中的曲目即可开始播放"
+                                   FontSize="11"
+                                   Foreground="{StaticResource ForegroundDisabled}"
+                                   Margin="0,6,0,0"
+                                   HorizontalAlignment="Center"
+                                   TextWrapping="Wrap"
+                                   TextAlignment="Center"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </StackPanel>
+    </Grid>
+</UserControl>

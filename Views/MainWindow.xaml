@@ -82,6 +82,12 @@
                                      DataContext="{Binding Player}"/>
         </Grid>
 
-        <controls:PlayerBar Grid.Row="2" DataContext="{Binding Player}"/>
+        <!-- Phase 38: 窗口内右锚定正在播放队列覆盖抽屉（位于主内容区顶层、PlayerBar 上方） -->
+        <controls:PlayQueueDrawer x:Name="PlayQueueDrawerOverlay"
+                                  Grid.Row="1"
+                                  DataContext="{Binding}"
+                                  Visibility="{Binding IsPlayQueueOpen, Converter={StaticResource BoolToVisibility}}"/>
+
+        <controls:PlayerBar x:Name="MainPlayerBar" Grid.Row="2" DataContext="{Binding Player}"/>
     </Grid>
 </Window>

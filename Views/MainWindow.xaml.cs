@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     private bool _cleanupCompleted;
     private bool _isShowingOutputError;
     private bool _outputErrorSubscribed;
+    private bool _vmPropertySubscribed;
 
     public MainWindow(MainViewModel vm, ISettingsPersistence persistence, uint activateMessageId = 0)
     {
@@ -78,7 +79,27 @@ public partial class MainWindow : Window
             _sessionEndingSubscribed = true;
         }
 
+        _vm.PropertyChanged += OnMainViewModelPropertyChanged;
+        _vmPropertySubscribed = true;
+
         Loaded += MainWindow_Loaded;
+    }
+
+    private void OnMainViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(MainViewModel.IsPlayQueueOpen))
+            return;
+
+        if (_vm.IsPlayQueueOpen)
+        {
+            MainPlayerBar.CloseTransientPopups();
+            if (!PlayQueueDrawerOverlay.IsKeyboardFocusWithin)
+                Keyboard.ClearFocus();
+        }
+        else if (PlayQueueDrawerOverlay.IsKeyboardFocusWithin)
+        {
+            Keyboard.ClearFocus();
+        }
     }
 
     internal bool HasOpenModalChild =>
@@ -229,6 +250,12 @@ public partial class MainWindow : Window
             _outputErrorSubscribed = false;
         }
 
+        if (_vmPropertySubscribed)
+        {
+            _vm.PropertyChanged -= OnMainViewModelPropertyChanged;
+            _vmPropertySubscribed = false;
+        }
+
         _trayHost?.Dispose();
         _trayHost = null;
         _smtcBridge?.Dispose();
@@ -360,6 +387,9 @@ public partial class MainWindow : Window
         if ((rawModifiers & ModifierKeys.Windows) != 0)
             return;
 
+        if (e.Key == Key.Escape && MainPlayerBar.IsVolumePopupOpen)
+            return;
+
         var shortcutKey = MapKey(e.Key);
         if (shortcutKey == ShortcutKey.Other)
             return;
@@ -387,7 +417,8 @@ public partial class MainWindow : Window
             IsSliderFocused: isSlider,
             IsSpaceConsumerFocused: isSpaceConsumer,
             IsLibraryViewActive: _vm.IsLibraryViewActive,
-            IsRepeat: e.IsRepeat);
+            IsRepeat: e.IsRepeat,
+            IsPlayQueueOpen: _vm.IsPlayQueueOpen);
 
         var action = WindowShortcutResolver.Resolve(shortcutKey, modifiers, context);
         if (action == WindowShortcutAction.None)
@@ -406,7 +437,9 @@ public partial class MainWindow : Window
         Key.Down => ShortcutKey.Down,
         Key.M => ShortcutKey.M,
         Key.F => ShortcutKey.F,
+        Key.L => ShortcutKey.L,
         Key.OemComma => ShortcutKey.Comma,
+        Key.Escape => ShortcutKey.Escape,
         _ => ShortcutKey.Other,
     };
 
@@ -443,6 +476,12 @@ public partial class MainWindow : Window
                 break;
             case WindowShortcutAction.OpenSettings:
                 OpenSettingsDialog();
+                break;
+            case WindowShortcutAction.TogglePlayQueue:
+                _vm.TogglePlayQueueCommand.Execute(null);
+                break;
+            case WindowShortcutAction.ClosePlayQueue:
+                _vm.ClosePlayQueue();
                 break;
         }
     }

@@ -94,11 +94,11 @@ public partial class MainWindow : Window
         {
             MainPlayerBar.CloseTransientPopups();
             if (!PlayQueueDrawerOverlay.IsKeyboardFocusWithin)
-                Keyboard.ClearFocus();
+                Keyboard.Focus(this);
         }
         else if (PlayQueueDrawerOverlay.IsKeyboardFocusWithin)
         {
-            Keyboard.ClearFocus();
+            Keyboard.Focus(this);
         }
     }
 

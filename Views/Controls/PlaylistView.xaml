@@ -242,23 +242,16 @@
                     <Style TargetType="ListBoxItem">
                         <Setter Property="Padding" Value="0"/>
                         <Setter Property="Background" Value="Transparent"/>
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
                         <EventSetter Event="PreviewMouseRightButtonDown" Handler="QueueListItem_PreviewMouseRightButtonDown"/>
-                        <Setter Property="ContextMenu">
-                            <Setter.Value>
-                                <ContextMenu Style="{StaticResource DarkContextMenuStyle}">
-                                    <MenuItem Header="下一首播放" Click="EnqueueNextMenuItem_Click"/>
-                                    <MenuItem Header="加入队列末尾" Click="EnqueueLastMenuItem_Click"/>
-                                </ContextMenu>
-                            </Setter.Value>
-                        </Setter>
                         <Setter Property="Template">
                             <Setter.Value>
                                 <ControlTemplate TargetType="ListBoxItem">
                                     <Grid>
                                         <Border x:Name="bd" Background="{TemplateBinding Background}"
-                                                Padding="8,4">
-                                            <ContentPresenter/>
+                                                Padding="0">
+                                            <ContentPresenter HorizontalAlignment="Stretch"/>
                                         </Border>
                                         <!-- 底部分隔线 -->
                                         <Border Height="1" Background="{StaticResource BackgroundTertiary}"
@@ -281,71 +274,79 @@
                 </ListBox.ItemContainerStyle>
                 <ListBox.ItemTemplate>
                     <DataTemplate>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="20"/>
-                                <ColumnDefinition Width="30"/>
-                                <ColumnDefinition Width="2.5*"/>
-                                <ColumnDefinition Width="1.5*"/>
-                                <ColumnDefinition Width="1.5*"/>
-                                <ColumnDefinition Width="50"/>
-                                <ColumnDefinition Width="20"/>
-                            </Grid.ColumnDefinitions>
-                            <!-- ▶ 标记: 由 code-behind 在 CurrentIndex 变化时切换 Visibility (Phase 16 矢量化) -->
-                            <Path x:Name="PART_Marker" Grid.Column="0"
-                                  Data="{StaticResource Icon.PlayMarker}"
-                                  Fill="{StaticResource AccentPrimary}"
-                                  Width="9" Height="9" Stretch="Uniform"
-                                  Visibility="Collapsed"
-                                  VerticalAlignment="Center"/>
-                            <!-- # 曲目编号 -->
-                            <TextBlock Grid.Column="1"
-                                       Text="{Binding TrackNumber, FallbackValue=''}"
-                                       FontSize="11"
-                                       Foreground="{StaticResource ForegroundSecondary}"
-                                       HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="PART_Title" Grid.Column="2" Text="{Binding Title}"
-                                       FontSize="12" TextTrimming="CharacterEllipsis"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="3" Text="{Binding Artist}"
-                                       FontSize="12" TextTrimming="CharacterEllipsis"
-                                       HorizontalAlignment="Center"
-                                       Foreground="{StaticResource ForegroundSecondary}"
-                                       VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="4" Text="{Binding Album}"
-                                       FontSize="12" TextTrimming="CharacterEllipsis"
-                                       HorizontalAlignment="Center"
-                                       Foreground="{StaticResource ForegroundSecondary}"
-                                       VerticalAlignment="Center"/>
-                            <!-- 时长列 -->
-                            <TextBlock Grid.Column="5"
-                                       Text="{Binding Duration, Converter={StaticResource TimeSpanToString}}"
-                                       FontSize="11" HorizontalAlignment="Right"
-                                       Foreground="{StaticResource ForegroundSecondary}"
-                                       VerticalAlignment="Center"/>
-                            <!-- 删除按钮：悬停变红 -->
-                            <Button Grid.Column="6"
-                                    Width="20" Height="20" Padding="0"
-                                    Tag="{Binding}"
-                                    Click="RemoveButton_Click"
-                                    ToolTip="移除">
-                                <Button.Content>
-                                    <Path Style="{StaticResource IconPath}" Width="12" Height="12"
-                                          Data="{StaticResource Icon.Close}"
-                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                                </Button.Content>
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                                        <Setter Property="Foreground" Value="{StaticResource ForegroundSecondary}"/>
-                                        <Style.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter Property="Foreground" Value="{StaticResource DangerHover}"/>
-                                            </Trigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                        </Grid>
+                        <Border Background="Transparent" Padding="8,4">
+                            <Border.ContextMenu>
+                                <ContextMenu Style="{StaticResource DarkContextMenuStyle}">
+                                    <MenuItem Header="下一首播放" Click="EnqueueNextMenuItem_Click"/>
+                                    <MenuItem Header="加入队列末尾" Click="EnqueueLastMenuItem_Click"/>
+                                </ContextMenu>
+                            </Border.ContextMenu>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="20"/>
+                                    <ColumnDefinition Width="30"/>
+                                    <ColumnDefinition Width="2.5*"/>
+                                    <ColumnDefinition Width="1.5*"/>
+                                    <ColumnDefinition Width="1.5*"/>
+                                    <ColumnDefinition Width="50"/>
+                                    <ColumnDefinition Width="20"/>
+                                </Grid.ColumnDefinitions>
+                                <!-- ▶ 标记: 由 code-behind 在 CurrentIndex 变化时切换 Visibility (Phase 16 矢量化) -->
+                                <Path x:Name="PART_Marker" Grid.Column="0"
+                                      Data="{StaticResource Icon.PlayMarker}"
+                                      Fill="{StaticResource AccentPrimary}"
+                                      Width="9" Height="9" Stretch="Uniform"
+                                      Visibility="Collapsed"
+                                      VerticalAlignment="Center"/>
+                                <!-- # 曲目编号 -->
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding TrackNumber, FallbackValue=''}"
+                                           FontSize="11"
+                                           Foreground="{StaticResource ForegroundSecondary}"
+                                           HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="PART_Title" Grid.Column="2" Text="{Binding Title}"
+                                           FontSize="12" TextTrimming="CharacterEllipsis"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="3" Text="{Binding Artist}"
+                                           FontSize="12" TextTrimming="CharacterEllipsis"
+                                           HorizontalAlignment="Center"
+                                           Foreground="{StaticResource ForegroundSecondary}"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="4" Text="{Binding Album}"
+                                           FontSize="12" TextTrimming="CharacterEllipsis"
+                                           HorizontalAlignment="Center"
+                                           Foreground="{StaticResource ForegroundSecondary}"
+                                           VerticalAlignment="Center"/>
+                                <!-- 时长列 -->
+                                <TextBlock Grid.Column="5"
+                                           Text="{Binding Duration, Converter={StaticResource TimeSpanToString}}"
+                                           FontSize="11" HorizontalAlignment="Right"
+                                           Foreground="{StaticResource ForegroundSecondary}"
+                                           VerticalAlignment="Center"/>
+                                <!-- 删除按钮：悬停变红 -->
+                                <Button Grid.Column="6"
+                                        Width="20" Height="20" Padding="0"
+                                        Tag="{Binding}"
+                                        Click="RemoveButton_Click"
+                                        ToolTip="移除">
+                                    <Button.Content>
+                                        <Path Style="{StaticResource IconPath}" Width="12" Height="12"
+                                              Data="{StaticResource Icon.Close}"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                    </Button.Content>
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                            <Setter Property="Foreground" Value="{StaticResource ForegroundSecondary}"/>
+                                            <Style.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter Property="Foreground" Value="{StaticResource DangerHover}"/>
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                            </Grid>
+                        </Border>
                     </DataTemplate>
                 </ListBox.ItemTemplate>
             </ListBox>

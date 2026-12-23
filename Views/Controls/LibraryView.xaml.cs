@@ -136,7 +136,8 @@ public partial class LibraryView : UserControl
     private void OnPlaylistsPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(PlaylistsViewModel.IsLibraryPlaybackActive)
-            or nameof(PlaylistsViewModel.CurrentPlaylistId))
+            or nameof(PlaylistsViewModel.CurrentPlaylistId)
+            or nameof(PlaylistsViewModel.IsPlayingUpNext))
         {
             RefreshTrackIndicator();
         }
@@ -229,7 +230,7 @@ public partial class LibraryView : UserControl
         if (_player is null || _playlists is null) return;
 
         var currentPath = _player.CurrentTrack?.FilePath;
-        var isLibraryActive = _playlists.IsLibraryPlaybackActive;
+        var isLibraryActive = _playlists.IsLibraryPlaybackActive && !_playlists.IsPlayingUpNext;
         AlbumTracksList.UpdateLayout();
 
         foreach (var row in _albumTrackRows)

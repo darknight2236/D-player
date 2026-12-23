@@ -243,6 +243,15 @@
                         <Setter Property="Padding" Value="0"/>
                         <Setter Property="Background" Value="Transparent"/>
                         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                        <EventSetter Event="PreviewMouseRightButtonDown" Handler="QueueListItem_PreviewMouseRightButtonDown"/>
+                        <Setter Property="ContextMenu">
+                            <Setter.Value>
+                                <ContextMenu Style="{StaticResource DarkContextMenuStyle}">
+                                    <MenuItem Header="下一首播放" Click="EnqueueNextMenuItem_Click"/>
+                                    <MenuItem Header="加入队列末尾" Click="EnqueueLastMenuItem_Click"/>
+                                </ContextMenu>
+                            </Setter.Value>
+                        </Setter>
                         <Setter Property="Template">
                             <Setter.Value>
                                 <ControlTemplate TargetType="ListBoxItem">

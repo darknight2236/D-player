@@ -104,7 +104,8 @@ public partial class PlaylistView : UserControl
     private void OnVmPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(PlaylistViewModel.CurrentIndex) ||
-            e.PropertyName == nameof(PlaylistViewModel.IsActivePlaylist))
+            e.PropertyName == nameof(PlaylistViewModel.IsActivePlaylist) ||
+            e.PropertyName == nameof(PlaylistViewModel.IsCurrentTrackHighlighted))
             RefreshCurrentIndicator();
         else if (e.PropertyName == nameof(PlaylistViewModel.HasSourceFolder))
             ScheduleToolbarResponsiveRefresh();
@@ -226,7 +227,8 @@ public partial class PlaylistView : UserControl
             // 用户切到别的歌单查看时, 那个歌单的 CurrentIndex 仍然是它自己的本地光标,
             // 但 ▶ 不应在非播放歌单上点亮(否则视觉与音频脱钩)。
             // Phase 16: marker 已由 TextBlock("▶") 改为 Path(Icon.PlayMarker)，用 Visibility 切换。
-            bool isCurrent = _vm.IsActivePlaylist && (i == _vm.CurrentIndex);
+            // Phase 38: 插队播放期间 IsCurrentTrackHighlighted 为 false，原歌单行同步熄灭 ▶
+            bool isCurrent = _vm.IsCurrentTrackHighlighted && (i == _vm.CurrentIndex);
             marker.Visibility = isCurrent ? Visibility.Visible : Visibility.Collapsed;
             title.Foreground = isCurrent
                 ? (Brush)Application.Current.FindResource("AccentPrimary")

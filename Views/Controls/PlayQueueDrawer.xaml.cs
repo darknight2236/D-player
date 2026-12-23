@@ -408,10 +408,21 @@ public partial class PlayQueueDrawer : UserControl
     private static List<int> CollectSelectedIndices(ListBox listBox)
     {
         var result = new List<int>(listBox.SelectedItems.Count);
+        if (listBox.SelectedItems.Count == 0)
+            return result;
+
+        // Track 是 record（结构相等），离屏虚拟化项必须按对象引用身份比对，防误命中重复文件路径的未选副本
+        var selectedRefs = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        foreach (var selected in listBox.SelectedItems)
+        {
+            if (selected is not null)
+                selectedRefs.Add(selected);
+        }
+
         for (int i = 0; i < listBox.Items.Count; i++)
         {
             var container = listBox.ItemContainerGenerator.ContainerFromIndex(i) as ListBoxItem;
-            if (container is { IsSelected: true } || (container is null && listBox.SelectedItems.Contains(listBox.Items[i])))
+            if (container is { IsSelected: true } || (container is null && selectedRefs.Contains(listBox.Items[i])))
                 result.Add(i);
         }
         return result;

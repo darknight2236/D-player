@@ -331,4 +331,52 @@ public sealed class PlayQueueGaplessTests : IDisposable
         Assert.Equal(u3Path, container.UpNextTracks[0].FilePath);
         Assert.Equal(u3Path, Assert.Single(_setNextCalls)?.FilePath);
     }
+
+    [Fact]
+    public async Task RemoveActivePlaylist_WhileGaplessPreloadInFlight_CancelsRemovedPlaylistPreloadBeforeIsolatedUpNext()
+    {
+        var a = CreateFile("a.flac");
+        var b = CreateFile("b.flac");
+        var u1Path = CreateFile("u1.flac");
+        var u2Path = CreateFile("u2.flac");
+
+        var container = new PlaylistsViewModel(
+            seed => new PlaylistViewModel(seed, _player, _fileDialog, _metadataReader, _playlistFiles),
+            _player, _fileDialog, _scanner, _cache, _metadataReader, _playlistFiles, _rootScanner);
+        container.Hydrate(new QueueState
+        {
+            Playlists = new[]
+            {
+                new Playlist("p1", "P1", new[] { a, b }, 0, false, RepeatMode.Off),
+                new Playlist("p2", "P2", Array.Empty<string>(), -1, false, RepeatMode.Off),
+            },
+            CurrentPlaylistId = "p1",
+        });
+        var p1 = container.Playlists[0];
+
+        // p1 起播 a 后，预装下一首 b 卡在 ReadAsync
+        var bPreloadGate = new TaskCompletionSource<Track>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _metadataReader.ReadAsync(b).Returns(bPreloadGate.Task);
+
+        await p1.PlayTrackAtCommand.ExecuteAsync(0);
+        var inFlightOldPreload = p1.PendingGaplessPreloadTask;
+        Assert.False(inFlightOldPreload.IsCompleted);
+
+        // 删除活跃歌单 p1，进入孤立插队态并播 u1（预装 u2）
+        container.EnqueueLast(new[] { MakeTrack(u1Path), MakeTrack(u2Path) });
+        container.RemovePlaylistCommand.Execute(p1);
+        Assert.False(p1.IsActivePlaylist);
+
+        _setNextCalls.Clear();
+        await container.PlayUpNextAtCommand.ExecuteAsync(0);
+        await container.PendingIsolatedGaplessPreloadTask;
+        Assert.Equal(u2Path, _setNextCalls.Last()?.FilePath);
+
+        // 放行已删除歌单 p1 的旧预读：醒来后必须静默放弃，不得覆写孤立插队预装 u2
+        _setNextCalls.Clear();
+        bPreloadGate.SetResult(MakeTrack(b, "Stale B"));
+        await inFlightOldPreload;
+
+        Assert.Empty(_setNextCalls);
+    }
 }

@@ -255,13 +255,7 @@
                                  Drop="UpNextList_Drop">
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
-                                    <Grid Background="Transparent">
-                                        <Grid.ContextMenu>
-                                            <ContextMenu Style="{StaticResource DarkContextMenuStyle}">
-                                                <MenuItem Header="下一首播放" Click="CurrentListEnqueueNext_Click"/>
-                                                <MenuItem Header="加入队列末尾" Click="CurrentListEnqueueLast_Click"/>
-                                            </ContextMenu>
-                                        </Grid.ContextMenu>
+                                    <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="22"/>
                                             <ColumnDefinition Width="*"/>

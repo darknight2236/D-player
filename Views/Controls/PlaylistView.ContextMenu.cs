@@ -42,15 +42,22 @@ public partial class PlaylistView
         if (_vm is null)
             return Array.Empty<MediaTrack>();
 
-        // 多选时按列表当前物理顺序升序收集，避免 SelectedItems 按点击先后乱序
+        // 多选时按列表当前物理顺序升序收集，离屏项严格按对象引用身份比对防 Track record 重复项误命中
         if (QueueList.SelectedItems.Count > 0)
         {
+            var selectedRefs = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            foreach (var item in QueueList.SelectedItems)
+            {
+                if (item is not null)
+                    selectedRefs.Add(item);
+            }
+
             var ordered = new List<MediaTrack>(QueueList.SelectedItems.Count);
             for (int i = 0; i < QueueList.Items.Count; i++)
             {
                 var container = QueueList.ItemContainerGenerator.ContainerFromIndex(i) as ListBoxItem;
                 bool selected = container is { IsSelected: true }
-                    || (container is null && QueueList.SelectedItems.Contains(QueueList.Items[i]));
+                    || (container is null && selectedRefs.Contains(QueueList.Items[i]));
                 if (selected && i < _vm.Queue.Count)
                     ordered.Add(_vm.Queue[i]);
             }

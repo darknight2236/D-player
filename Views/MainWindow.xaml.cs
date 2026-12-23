@@ -41,6 +41,9 @@ public partial class MainWindow : Window
         _vm = vm;
         _persistence = persistence;
         _activateMessageId = activateMessageId;
+        // 须先于 DataContext 赋值订阅，确保关闭抽屉时能在 XAML 绑定折叠 Visibility 前捕获焦点归还主窗口
+        _vm.PropertyChanged += OnMainViewModelPropertyChanged;
+        _vmPropertySubscribed = true;
         DataContext = _vm;
 
         // 同步加载窗口几何 —— 文件极小，启动期阻塞可忽略
@@ -79,9 +82,6 @@ public partial class MainWindow : Window
             _sessionEndingSubscribed = true;
         }
 
-        _vm.PropertyChanged += OnMainViewModelPropertyChanged;
-        _vmPropertySubscribed = true;
-
         Loaded += MainWindow_Loaded;
     }
 
@@ -96,7 +96,7 @@ public partial class MainWindow : Window
             if (!PlayQueueDrawerOverlay.IsKeyboardFocusWithin)
                 Keyboard.Focus(this);
         }
-        else if (PlayQueueDrawerOverlay.IsKeyboardFocusWithin)
+        else if (PlayQueueDrawerOverlay.IsKeyboardFocusWithin || Keyboard.FocusedElement is null)
         {
             Keyboard.Focus(this);
         }

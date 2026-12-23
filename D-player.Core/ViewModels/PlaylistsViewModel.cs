@@ -585,6 +585,8 @@ public sealed partial class PlaylistsViewModel : ObservableObject
     {
         vm.PropertyChanged -= OnPlaylistVmPropertyChanged;
         vm.Queue.CollectionChanged -= OnPlaylistTracksChanged;
+        vm.CancelGaplessForExternalPlay(clearPlayer: false);
+        vm.IsActivePlaylist = false;
         // 关键: PlaylistViewModel 在 ctor 里订阅 IPlaybackService.TrackEnded;
         // 容器换出(Hydrate 清空 / RemovePlaylist) 时如果不解绑, 被换出的 VM
         // 会在每次曲目结束时继续触发 PlayTrackAtAsync, 抢主播放器 —— Phase 6

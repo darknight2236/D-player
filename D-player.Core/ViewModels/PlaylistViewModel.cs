@@ -847,9 +847,10 @@ public partial class PlaylistViewModel : ObservableObject
         await PlayTrackAtAsync(next);
     }
 
-    /// <summary>由 MainViewModel.CleanupAsync / PlaylistsViewModel.UnhookPlaylistVm 调用 —— 解绑播放服务订阅。</summary>
+    /// <summary>由 MainViewModel.CleanupAsync / PlaylistsViewModel.UnhookPlaylistVm 调用 —— 解绑播放服务订阅并作废在途预装。</summary>
     public void Cleanup()
     {
+        CancelGaplessForExternalPlay(clearPlayer: false);
         _player.TrackEnded -= HandleTrackEnded;
         _player.GaplessTransitioned -= HandleGaplessTransitioned;
         _player.StateChanged -= HandlePlayerStateChangedForGapless;

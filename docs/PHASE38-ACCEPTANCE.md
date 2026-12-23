@@ -89,3 +89,12 @@ all requested steps passed.
   3. **Important #2**：在 `PlaylistsViewModel.UnhookPlaylistVm` 与 `PlaylistViewModel.Cleanup` 中取消在途 Gapless 预装并清 `IsActivePlaylist = false`，新增 `RemoveActivePlaylist_WhileGaplessPreloadInFlight_CancelsRemovedPlaylistPreloadBeforeIsolatedUpNext` 回归测试（RED → GREEN）；
   4. **Important #3**：`PlayQueueDrawer.xaml.cs` 与 `PlaylistView.ContextMenu.cs` 离屏多选收集改为 `HashSet<object>(ReferenceEqualityComparer.Instance)` 避免 `Track` record 值相等误选重复曲目。
 - 5 项 Minor 建议均按纪律暂缓并记录供后续酌情迭代（`HydrateUpNextMetadata` 异步化、`RestoreLastPlayedAsync` 加载失败回滚、超大歌单视口裁剪刷新、`OnUnloaded`/`OnLoaded` 二次挂树重连、多选原位拖放 no-op 短路）。
+
+---
+
+## 6. 实机手动试用回归修复（2026-12-23）
+
+- **问题**：在音乐库专辑详情页右键曲目时应用闪退（`System.InvalidOperationException: 用于类型“MenuItem”的样式不能应用于类型“Separator”`）。
+- **根因**：`Themes/Controls.xaml` 中 `DarkContextMenuStyle` 设置了 `ItemContainerStyle="{StaticResource DarkMenuItemStyle}"`。在 `DataTemplate` 内由 `ListBox` 实例化的 `<Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>` 的 `Style` 属性值来源为 `ParentTemplate`（非 `Local`），打开菜单时 `ItemsControl.ApplyItemContainerStyle` 将 `TargetType="MenuItem"` 强行应用到 `Separator` 导致崩溃（涉及 `LibraryView.xaml` 内 4 处带分隔线的 `DataTemplate` 菜单）。
+- **修复**：移除 `DarkContextMenuStyle` 的 `ItemContainerStyle`，改在 `DarkContextMenuStyle` 的 `<Style.Resources>` 内声明隐式 `MenuItem`、`{x:Static MenuItem.SeparatorStyleKey}` 与 `Separator` 样式（分别 `BasedOn` `DarkMenuItemStyle` / `DarkMenuSeparatorStyle`）。
+- **验证**：编译后直接加载 `D-player.dll` BAML 实例化并打开 `LibraryView`（7 处）、`PlaylistView`（1 处）、`PlayQueueDrawer`（1 处）全部 9 处右键菜单，**9 / 9 PASS**（修复前 4 处稳定复现同一异常）并验证 `MenuItem` / `Separator` 深色模板与曲目解析正常；全量 `.\tools\verify-gates.ps1 -Full -Audio`（679 默认 + 9 音频 = 688/688，WinUI 0 警告）与 `Invoke-CouplingAudit.ps1` 全绿。

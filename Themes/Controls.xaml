@@ -518,12 +518,24 @@
     </Style>
 
     <Style x:Key="DarkContextMenuStyle" TargetType="ContextMenu">
+        <!--
+            禁止使用 ItemContainerStyle=DarkMenuItemStyle：DataTemplate 内实例化 <Separator Style=...>
+            的属性值来源为 ParentTemplate（非 Local），ItemsControl.ApplyItemContainerStyle 会误将
+            TargetType=MenuItem 的样式套到 Separator 上并在打开菜单时抛出 InvalidOperationException。
+            改由 Style.Resources 分别覆盖 MenuItem 与 Separator（含 MenuItem.SeparatorStyleKey）。
+        -->
+        <Style.Resources>
+            <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItemStyle}"/>
+            <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}"
+                   TargetType="Separator"
+                   BasedOn="{StaticResource DarkMenuSeparatorStyle}"/>
+            <Style TargetType="Separator" BasedOn="{StaticResource DarkMenuSeparatorStyle}"/>
+        </Style.Resources>
         <Setter Property="Background" Value="{StaticResource BackgroundSecondary}"/>
         <Setter Property="Foreground" Value="{StaticResource ForegroundPrimary}"/>
         <Setter Property="BorderBrush" Value="{StaticResource BackgroundTertiary}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Padding" Value="4"/>
-        <Setter Property="ItemContainerStyle" Value="{StaticResource DarkMenuItemStyle}"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ContextMenu">

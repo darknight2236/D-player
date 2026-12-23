@@ -46,6 +46,8 @@ public sealed class JsonContractParityTests
             LibraryPlayback = new Playlist(
                 "__library-playback__", "库", Array.Empty<string>(), -1,
                 false, RepeatMode.Off),
+            UpNextItems = new[] { @"C:\Music\next1.flac", @"C:\Music\next2.mp3" },
+            ActiveUpNextPath = @"C:\Music\active-upnext.flac",
         };
 
         Assert.Equal(

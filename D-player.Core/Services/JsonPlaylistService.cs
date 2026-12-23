@@ -70,13 +70,20 @@ public sealed class JsonPlaylistService : IPlaylistService, IDisposable
                 if (loaded is null)
                     return Seed();
 
-                // 只有库播放队列、没有可见歌单：保留它，不要回 Seed 把库队列丢掉。
+                // 只有库播放队列或临时插队数据时、没有可见歌单：保留它，不要回 Seed 把队列丢掉。
+                var hasPlayQueueData = loaded.LibraryPlayback is not null
+                    || !string.IsNullOrWhiteSpace(loaded.ActiveUpNextPath)
+                    || loaded.UpNextItems is { Count: > 0 };
                 if (loaded.Playlists.Count == 0)
-                    return loaded.LibraryPlayback is null ? Seed() : loaded;
+                    return hasPlayQueueData ? loaded : Seed();
 
                 var match = loaded.Playlists.Any(p => p.Id == loaded.CurrentPlaylistId)
                     || loaded.LibraryPlayback?.Id == loaded.CurrentPlaylistId;
-                return match ? loaded : loaded with { CurrentPlaylistId = loaded.Playlists[0].Id };
+                var preserveIsolatedUpNext = string.IsNullOrEmpty(loaded.CurrentPlaylistId)
+                    && !string.IsNullOrWhiteSpace(loaded.ActiveUpNextPath);
+                return match || preserveIsolatedUpNext
+                    ? loaded
+                    : loaded with { CurrentPlaylistId = loaded.Playlists[0].Id };
             }
 
             return Seed();

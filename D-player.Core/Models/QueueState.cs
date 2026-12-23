@@ -20,4 +20,10 @@ public sealed record QueueState
 
     /// <summary>库播放队列（Phase 24）；null = 尚未从库中播放过。</summary>
     public Playlist? LibraryPlayback { get; init; }
+
+    /// <summary>Phase 38: 待播插队列表（文件路径顺序）；旧文件缺失反序列化为 null。</summary>
+    public IReadOnlyList<string>? UpNextItems { get; init; }
+
+    /// <summary>Phase 38: 关闭时若正在播放插队曲，记录其文件路径以支持无缝断点续播；否则为 null。</summary>
+    public string? ActiveUpNextPath { get; init; }
 }

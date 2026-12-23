@@ -119,4 +119,91 @@ public sealed class JsonPlaylistServiceTests : IDisposable
             Path.Combine(_dir, "queue.json"), TestContext.Current.CancellationToken);
         Assert.Contains("\"SchemaVersion\": 3", persisted);
     }
+
+    [Fact]
+    public async Task LoadAsync_LegacyV3WithoutUpNextFields_DeserializesUpNextAsNull()
+    {
+        Directory.CreateDirectory(_dir);
+        await File.WriteAllTextAsync(Path.Combine(_dir, "queue.json"), """
+        {
+          "SchemaVersion": 3,
+          "Playlists": [
+            { "Id": "p1", "Name": "P", "Items": ["C:\\Music\\a.mp3"], "CurrentIndex": 0,
+              "ShuffleEnabled": false, "RepeatMode": "Off" }
+          ],
+          "CurrentPlaylistId": "p1"
+        }
+        """, TestContext.Current.CancellationToken);
+
+        var loaded = await CreateService().LoadAsync();
+
+        Assert.Null(loaded.UpNextItems);
+        Assert.Null(loaded.ActiveUpNextPath);
+        Assert.Equal("p1", loaded.CurrentPlaylistId);
+        Assert.Single(loaded.Playlists);
+    }
+
+    [Fact]
+    public async Task SaveAndLoad_RoundTripsUpNextItemsAndActiveUpNextPath()
+    {
+        var service = CreateService();
+        await service.SaveAsync(new QueueState
+        {
+            Playlists = new[]
+            {
+                new Playlist("p1", "P", new[] { @"C:\Music\a.mp3" }, 0, false, RepeatMode.Off),
+            },
+            CurrentPlaylistId = "p1",
+            UpNextItems = new[] { @"C:\Music\u1.flac", @"C:\Music\u2.mp3" },
+            ActiveUpNextPath = @"C:\Music\u0.flac",
+        });
+
+        var loaded = await service.LoadAsync();
+
+        Assert.Equal(new[] { @"C:\Music\u1.flac", @"C:\Music\u2.mp3" }, loaded.UpNextItems);
+        Assert.Equal(@"C:\Music\u0.flac", loaded.ActiveUpNextPath);
+    }
+
+    [Fact]
+    public async Task LoadAsync_IsolatedActiveUpNext_PreservesEmptyCurrentPlaylistId()
+    {
+        Directory.CreateDirectory(_dir);
+        await File.WriteAllTextAsync(Path.Combine(_dir, "queue.json"), """
+        {
+          "SchemaVersion": 3,
+          "Playlists": [
+            { "Id": "p1", "Name": "P1", "Items": ["C:\\Music\\a.mp3"], "CurrentIndex": -1,
+              "ShuffleEnabled": false, "RepeatMode": "Off" }
+          ],
+          "CurrentPlaylistId": "",
+          "UpNextItems": ["C:\\Music\\u2.flac"],
+          "ActiveUpNextPath": "C:\\Music\\u1.flac"
+        }
+        """, TestContext.Current.CancellationToken);
+
+        var loaded = await CreateService().LoadAsync();
+
+        Assert.Equal(string.Empty, loaded.CurrentPlaylistId);
+        Assert.Equal(@"C:\Music\u1.flac", loaded.ActiveUpNextPath);
+        Assert.Equal(new[] { @"C:\Music\u2.flac" }, loaded.UpNextItems);
+    }
+
+    [Fact]
+    public async Task LoadAsync_OnlyUpNextItemsWithoutPlaylists_KeepsStateInsteadOfSeeding()
+    {
+        var service = CreateService();
+        await service.SaveAsync(new QueueState
+        {
+            Playlists = Array.Empty<Playlist>(),
+            CurrentPlaylistId = string.Empty,
+            UpNextItems = new[] { @"C:\Music\u1.flac" },
+            ActiveUpNextPath = null,
+        });
+
+        var loaded = await service.LoadAsync();
+
+        Assert.Empty(loaded.Playlists);
+        Assert.Equal(string.Empty, loaded.CurrentPlaylistId);
+        Assert.Equal(new[] { @"C:\Music\u1.flac" }, loaded.UpNextItems);
+    }
 }

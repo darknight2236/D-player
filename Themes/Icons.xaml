@@ -62,4 +62,7 @@
     <!-- 折叠/展开箭头（Phase 37）：Lucide chevron-up / chevron-down -->
     <Geometry x:Key="Icon.ChevronUp">M18,15 L12,9 L6,15</Geometry>
     <Geometry x:Key="Icon.ChevronDown">M6,9 L12,15 L18,9</Geometry>
+
+    <!-- 正在播放队列（Phase 38）：播放列表横线 + 右下播放小三角 -->
+    <Geometry x:Key="Icon.PlayQueue">M3,6 H21 M3,12 H14 M3,18 H11 M16,13 L21,16.5 L16,20 Z</Geometry>
 </ResourceDictionary>

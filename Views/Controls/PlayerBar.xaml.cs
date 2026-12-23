@@ -20,11 +20,6 @@ namespace DPlayer.Views.Controls;
 /// </summary>
 public partial class PlayerBar : UserControl
 {
-    // 窄于该宽度时，居中的传输按钮组（272px）会与右对齐的音量/功能按钮组相撞。
-    private const double WideLayoutThreshold = 810;
-    private const double CollapseVolumeThreshold = 685;
-    private const double WideVolumeWidth = 100;
-    private const double MidVolumeWidth = 56;
     private const double WheelVolumeStep = 0.05;
     private const int VolumePopupCloseDelayMs = 180;
     // MenuPopupAnimation=Fade 下 Popup.HideWindow 约 150ms 后才触发 Closed，用于阻断同次按钮重击反弹。
@@ -77,42 +72,20 @@ public partial class PlayerBar : UserControl
         DetachHostWindowEvents();
     }
 
-    /// <summary>三档窄窗自适应：传输组居中固定 272px，最低 600px 宽时隐藏音量条保证零重叠。</summary>
+    /// <summary>三档窄窗自适应：6 枚居中传输键与右侧功能组在 600px 下严格零重叠（实现位于 PlayerBar.Layout.cs）。</summary>
     private void PlayerBar_SizeChanged(object sender, SizeChangedEventArgs e)
         => ApplyResponsiveLayout(e.NewSize.Width);
 
-    private void ApplyResponsiveLayout(double width)
+    internal bool IsVolumePopupOpen => VolumePopup.IsOpen;
+
+    internal void CloseTransientPopups()
     {
-        _isCompactVolumeMode = width < CollapseVolumeThreshold;
-        if (!_isCompactVolumeMode)
-            CloseVolumePopupImmediate();
-
-        if (width >= WideLayoutThreshold)
-        {
-            VolumeSlider.Visibility = Visibility.Visible;
-            VolumeSlider.Width = WideVolumeWidth;
-            var wideGap = new Thickness(8, 0, 0, 0);
-            OutputDeviceButton.Margin = wideGap;
-            EqualizerButton.Margin = wideGap;
-            SettingsButton.Margin = wideGap;
-            return;
-        }
-
-        var compactGap = new Thickness(2, 0, 0, 0);
-        OutputDeviceButton.Margin = compactGap;
-        EqualizerButton.Margin = compactGap;
-        SettingsButton.Margin = compactGap;
-
-        if (width >= CollapseVolumeThreshold)
-        {
-            VolumeSlider.Visibility = Visibility.Visible;
-            VolumeSlider.Width = MidVolumeWidth;
-        }
-        else
-        {
-            VolumeSlider.Visibility = Visibility.Collapsed;
-        }
+        CloseVolumePopupImmediate();
+        CloseOutputMenuImmediate();
     }
+
+    private void PlayQueueBtn_Click(object sender, RoutedEventArgs e)
+        => CloseTransientPopups();
 
     private void AttachHostWindowEvents()
     {

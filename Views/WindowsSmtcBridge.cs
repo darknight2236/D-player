@@ -146,7 +146,11 @@ internal sealed class WindowsSmtcBridge : IDisposable
     private void OnPlaylistsPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (_disposed || _smtc is null) return;
-        if (e.PropertyName is not (nameof(PlaylistsViewModel.CurrentPlaylistId) or nameof(PlaylistsViewModel.ViewedPlaylist)))
+        if (e.PropertyName is not (
+            nameof(PlaylistsViewModel.CurrentPlaylistId)
+            or nameof(PlaylistsViewModel.ViewedPlaylist)
+            or nameof(PlaylistsViewModel.IsPlayingUpNext)
+            or nameof(PlaylistsViewModel.HasUpNextTracks)))
             return;
 
         if (!_dispatcher.CheckAccess())

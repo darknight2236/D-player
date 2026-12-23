@@ -12,6 +12,7 @@
              xmlns:converters="clr-namespace:DPlayer.Converters">
     <UserControl.Resources>
         <!-- 值转换器：TimeSpan → "m:ss" / "h:mm:ss"，PlayState → 播放/暂停几何，byte[] → BitmapImage -->
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
         <converters:TimeSpanToStringConverter x:Key="TimeSpanToString"/>
         <converters:PlayStateToIconConverter x:Key="PlayStateToIcon"/>
         <converters:RepeatModeToIconConverter x:Key="RepeatModeToIcon"/>
@@ -171,16 +172,17 @@
 
         <!-- Row 2：控制按钮组（居中） + 音量区域（右对齐） -->
         <Grid Grid.Row="1">
-            <!-- 居中：上一首、播放/暂停 (圆形紫色)、下一首 -->
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                <Button Command="{Binding DataContext.Playlists.CurrentPlaylist.PrevTrackCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                        Focusable="False"
-                        Width="48" Height="48" ToolTip="上一首 (Ctrl+←)">
+            <!-- 居中：上一首、播放/暂停 (圆形紫色)、下一首、随机、循环、队列 -->
+            <StackPanel x:Name="TransportButtonsPanel" Orientation="Horizontal" HorizontalAlignment="Center">
+                <Button x:Name="PrevTrackButton"
+                        Command="{Binding DataContext.Playlists.PrevTrackCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                        Focusable="False" Padding="0"
+                        Width="42" Height="42" ToolTip="上一首 (Ctrl+←)">
                     <Path Style="{StaticResource IconPath}" Width="20" Height="20" Data="{StaticResource Icon.Prev}" Stroke="{StaticResource ForegroundPrimary}"/>
                 </Button>
 
                 <!-- 圆形播放键：紫色背景 + 圆角 24px -->
-                <Button Width="48" Height="48" Margin="8,0,0,0" Focusable="False" ToolTip="播放 / 暂停 (Space)">
+                <Button x:Name="PlayPauseButton" Width="48" Height="48" Margin="6,0,0,0" Focusable="False" ToolTip="播放 / 暂停 (Space)">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                             <Setter Property="Command" Value="{Binding PlayPauseCommand}"/>
@@ -206,7 +208,7 @@
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding CurrentTrack}" Value="{x:Null}">
                                     <Setter Property="Command"
-                                            Value="{Binding DataContext.Playlists.ViewedPlaylist.PlayCurrentCommand,
+                                            Value="{Binding DataContext.TogglePlayPauseCommand,
                                                     RelativeSource={RelativeSource AncestorType=Window}}"/>
                                 </DataTrigger>
                             </Style.Triggers>
@@ -215,20 +217,51 @@
                     <Path Style="{StaticResource IconPath}" Width="20" Height="20" Data="{Binding PlayState, Converter={StaticResource PlayStateToIcon}}" Stroke="White"/>
                 </Button>
 
-                <Button Command="{Binding DataContext.Playlists.CurrentPlaylist.NextTrackCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                        Focusable="False"
-                        Width="48" Height="48" Margin="8,0,0,0" ToolTip="下一首 (Ctrl+→)">
+                <Button x:Name="NextTrackButton"
+                        Command="{Binding DataContext.Playlists.NextTrackCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                        Focusable="False" Padding="0"
+                        Width="42" Height="42" Margin="6,0,0,0" ToolTip="下一首 (Ctrl+→)">
                     <Path Style="{StaticResource IconPath}" Width="20" Height="20" Data="{StaticResource Icon.Next}" Stroke="{StaticResource ForegroundPrimary}"/>
                 </Button>
-                <Button Command="{Binding DataContext.Playlists.ToggleShuffleCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                        Focusable="False"
-                        Width="48" Height="48" Margin="8,0,0,0" ToolTip="随机播放">
+                <Button x:Name="ShuffleButton"
+                        Command="{Binding DataContext.Playlists.ToggleShuffleCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                        Focusable="False" Padding="0"
+                        Width="42" Height="42" Margin="6,0,0,0" ToolTip="随机播放">
                     <Path Style="{StaticResource IconPath}" Width="18" Height="18" Data="{StaticResource Icon.Shuffle}" Stroke="{Binding DataContext.Playlists.ShuffleEnabled, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToAccentBrush}}"/>
                 </Button>
-                <Button Command="{Binding DataContext.Playlists.CycleRepeatCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                        Focusable="False"
-                        Width="48" Height="48" Margin="8,0,0,0" ToolTip="循环模式">
+                <Button x:Name="RepeatButton"
+                        Command="{Binding DataContext.Playlists.CycleRepeatCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                        Focusable="False" Padding="0"
+                        Width="42" Height="42" Margin="6,0,0,0" ToolTip="循环模式">
                     <Path Style="{StaticResource IconPath}" Width="18" Height="18" Data="{Binding DataContext.Playlists.RepeatMode, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource RepeatModeToIcon}}" Stroke="{Binding DataContext.Playlists.RepeatActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToAccentBrush}}"/>
+                </Button>
+                <Button x:Name="PlayQueueButton"
+                        Command="{Binding DataContext.TogglePlayQueueCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                        Click="PlayQueueBtn_Click"
+                        Focusable="False" Padding="0"
+                        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                        Width="42" Height="42" Margin="6,0,0,0"
+                        AutomationProperties.Name="正在播放队列"
+                        ToolTip="正在播放队列 (Ctrl+L)">
+                    <Grid>
+                        <Path Style="{StaticResource IconPath}" Width="18" Height="18"
+                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                              Data="{StaticResource Icon.PlayQueue}"
+                              Stroke="{Binding DataContext.IsPlayQueueOpen, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToAccentBrush}}"/>
+                        <Border x:Name="UpNextBadge"
+                                IsHitTestVisible="False"
+                                HorizontalAlignment="Right" VerticalAlignment="Top"
+                                Margin="0,3,2,0"
+                                MinWidth="15" Height="15" CornerRadius="7.5" Padding="3,0"
+                                Background="{StaticResource AccentPrimary}"
+                                Visibility="{Binding DataContext.Playlists.HasUpNextTracks, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock x:Name="UpNextBadgeText"
+                                       Text="{Binding DataContext.Playlists.UpNextBadgeText, RelativeSource={RelativeSource AncestorType=Window}}"
+                                       FontSize="9" FontWeight="Bold"
+                                       Foreground="{StaticResource BackgroundPrimary}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </Grid>
                 </Button>
             </StackPanel>
 
@@ -247,7 +280,7 @@
                         <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                             <Setter Property="ToolTipService.IsEnabled" Value="True"/>
                             <Style.Triggers>
-                                <!-- 窄窗 (<685px) 悬停喇叭会弹竖向音量胶囊，此时禁用 ToolTip 避免浮层打架 -->
+                                <!-- 窄窗 (<715px) 悬停喇叭会弹竖向音量胶囊，此时禁用 ToolTip 避免浮层打架 -->
                                 <DataTrigger Binding="{Binding Visibility, ElementName=VolumeSlider}" Value="Collapsed">
                                     <Setter Property="ToolTipService.IsEnabled" Value="False"/>
                                 </DataTrigger>
@@ -292,7 +325,7 @@
                 </Button>
             </StackPanel>
 
-            <!-- 窄窗（&lt; 685px）悬停喇叭按钮弹出的竖向音量胶囊 -->
+            <!-- 窄窗（&lt; 715px）悬停喇叭按钮弹出的竖向音量胶囊 -->
             <Popup x:Name="VolumePopup"
                    PlacementTarget="{Binding ElementName=MuteButton}"
                    Placement="Top"

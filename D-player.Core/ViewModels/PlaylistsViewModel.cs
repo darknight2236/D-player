@@ -114,6 +114,7 @@ public sealed partial class PlaylistsViewModel : ObservableObject
         _rootScanner = rootScanner;
         _syncContext = SynchronizationContext.Current ?? new SynchronizationContext();
         Playlists.CollectionChanged += OnPlaylistsCollectionChanged;
+        InitializeUpNext();
     }
 
     public Task CleanupAsync()
@@ -139,6 +140,7 @@ public sealed partial class PlaylistsViewModel : ObservableObject
         }
         finally
         {
+            CleanupUpNext();
             _folderLifetimeCts.Dispose();
         }
     }
@@ -199,6 +201,8 @@ public sealed partial class PlaylistsViewModel : ObservableObject
             UnhookPlaylistVm(vm);
         Playlists.Clear();
 
+        HydrateUpNext(snapshot);
+
         foreach (var p in snapshot.Playlists)
         {
             var vm = _factory(p);
@@ -220,10 +224,11 @@ public sealed partial class PlaylistsViewModel : ObservableObject
             _libraryPlayback = libraryVm;
         }
 
-        // CurrentPlaylistId: 取持久化值, 但若指向已不存在的歌单则修正到第一个。
+        // CurrentPlaylistId: 取持久化值, 但若指向已不存在的歌单则修正到第一个（孤立插队态保留空串）。
         var matchId =
             _libraryPlayback?.Id == snapshot.CurrentPlaylistId ||
-            Playlists.Any(p => p.Id == snapshot.CurrentPlaylistId)
+            Playlists.Any(p => p.Id == snapshot.CurrentPlaylistId) ||
+            ShouldPreserveIsolatedCurrentPlaylistId(snapshot)
                 ? snapshot.CurrentPlaylistId
                 : (Playlists.Count > 0 ? Playlists[0].Id : string.Empty);
         CurrentPlaylistId = matchId;
@@ -244,6 +249,8 @@ public sealed partial class PlaylistsViewModel : ObservableObject
         }
 
         RecomputeIsActiveFlags();
+        NotifyCurrentPlaylistDerivedProperties();
+        RefreshUpNextCommandStates();
     }
 
     /// <summary>
@@ -302,6 +309,8 @@ public sealed partial class PlaylistsViewModel : ObservableObject
             ? "音乐库播放"
             : contextName;
 
+        ClearActiveUpNextTrack();
+
         _libraryPlayback.BeginQueueBatch();
         try
         {
@@ -318,6 +327,8 @@ public sealed partial class PlaylistsViewModel : ObservableObject
         var index = Math.Clamp(startIndex, 0, tracks.Count - 1);
         await _libraryPlayback.PlayTrackAtCommand.ExecuteAsync(index).ConfigureAwait(true);
         OnPropertyChanged(nameof(IsLibraryPlaybackActive));
+        NotifyCurrentPlaylistDerivedProperties();
+        RefreshUpNextCommandStates();
     }
 
     /// <summary>启动时用库缓存回填库播放队列，避免逐首读标签。</summary>
@@ -351,6 +362,8 @@ public sealed partial class PlaylistsViewModel : ObservableObject
         ShuffleEnabled = ShuffleEnabled,
         RepeatMode = RepeatMode,
         LibraryPlayback = _libraryPlayback?.ToRecord(),
+        UpNextItems = UpNextTracks.Count > 0 ? UpNextTracks.Select(t => t.FilePath).ToArray() : null,
+        ActiveUpNextPath = ActiveUpNextTrack?.FilePath ?? _pendingActiveUpNextPath,
     };
 
     /// <summary>
@@ -436,11 +449,15 @@ public sealed partial class PlaylistsViewModel : ObservableObject
         var index = Playlists.IndexOf(target);
         if (index < 0) return;
 
+        var removedActive = target.Id == CurrentPlaylistId;
+
         UnhookPlaylistVm(target);
         Playlists.RemoveAt(index);
 
-        // 如果删的是当前播放歌单, 让 MainViewModel 在它的 OnCurrentPlaylistIdChanged 处理音频停 + 加载新目标。
-        // 这里只关心容器结构与指针: 若整个集合空了则自动重建空"默认歌单", 保证不存在 0 歌单状态。
+        if (removedActive)
+            StopAndClearPlaybackForRemovedActivePlaylist();
+
+        // 若整个集合空了则自动重建空"默认歌单", 保证不存在 0 歌单状态。
         if (Playlists.Count == 0)
         {
             var defaultSeed = new Playlist(
@@ -459,13 +476,9 @@ public sealed partial class PlaylistsViewModel : ObservableObject
             return;
         }
 
-        // 修指针: 若被删项是当前播放歌单, 停止播放并清空指针。
-        if (target.Id == CurrentPlaylistId)
-        {
-            _player.Stop();
-            _player.Unload();
+        // 修指针: 若被删项是当前播放歌单, 清空指针（孤立态保留 UpNext）。
+        if (removedActive)
             CurrentPlaylistId = string.Empty;
-        }
         // 若被删项是当前查看歌单, 切到相邻项。
         if (ReferenceEquals(target, ViewedPlaylist))
         {
@@ -548,6 +561,8 @@ public sealed partial class PlaylistsViewModel : ObservableObject
         RecomputeIsActiveFlags();
         OnPropertyChanged(nameof(CurrentPlaylist));
         OnPropertyChanged(nameof(IsLibraryPlaybackActive));
+        NotifyCurrentPlaylistDerivedProperties();
+        RefreshUpNextCommandStates();
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -579,19 +594,39 @@ public sealed partial class PlaylistsViewModel : ObservableObject
 
     private void OnPlaylistVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        // IsActivePlaylist 是容器自己设的, 别把它当用户改动 echo 回 save。
-        if (e.PropertyName == nameof(PlaylistViewModel.IsActivePlaylist)) return;
+        // IsActivePlaylist / IsCurrentTrackHighlighted 是派生高亮状态, 别把它当用户改动 echo 回 save。
+        if (e.PropertyName is nameof(PlaylistViewModel.IsActivePlaylist)
+            or nameof(PlaylistViewModel.IsCurrentTrackHighlighted))
+        {
+            return;
+        }
+
+        if (ReferenceEquals(sender, CurrentPlaylist))
+        {
+            if (e.PropertyName == nameof(PlaylistViewModel.Name))
+                OnPropertyChanged(nameof(CurrentPlaylistDisplayName));
+            else if (e.PropertyName is nameof(PlaylistViewModel.CurrentIndex)
+                or nameof(PlaylistViewModel.HasCurrentTrack))
+                RefreshUpNextCommandStates();
+        }
+
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void OnPlaylistTracksChanged(object? sender, NotifyCollectionChangedEventArgs e)
-        => StateChanged?.Invoke(this, EventArgs.Empty);
+    {
+        if (ReferenceEquals(sender, CurrentPlaylist?.Queue))
+            RefreshUpNextCommandStates();
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     private void OnPlaylistsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         // 集合换出/换入可能让 CurrentPlaylistId 解析到另一个 VM（或 null），
         // WPF 的传输按钮绑定依赖这条通知重新求值。
         OnPropertyChanged(nameof(CurrentPlaylist));
+        NotifyCurrentPlaylistDerivedProperties();
+        RefreshUpNextCommandStates();
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 

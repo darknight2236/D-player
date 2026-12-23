@@ -46,6 +46,9 @@ public partial class PlaylistViewModel : ObservableObject
 
     /// <summary>容器侧设置: 本 VM 是否为当前正在播放的歌单。仅读;由 PlaylistsViewModel 维护。</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsCurrentTrackHighlighted))]
+    [NotifyCanExecuteChangedFor(nameof(NextTrackCommand))]
+    [NotifyCanExecuteChangedFor(nameof(PrevTrackCommand))]
     private bool _isActivePlaylist;
 
     /// <summary>该歌单是否正在后台扫描(Phase 10)。由 PlaylistsViewModel 设置。</summary>
@@ -98,6 +101,28 @@ public partial class PlaylistViewModel : ObservableObject
 
     /// <summary>当前是否有正在播放的曲（用于 Next/Prev 按钮 CanExecute）。</summary>
     public bool HasCurrentTrack => CurrentIndex >= 0 && CurrentIndex < Queue.Count;
+
+    /// <summary>当前歌单行是否应点亮紫色 ▶（播插队曲期间熄灭原歌单行标记）。</summary>
+    public bool IsCurrentTrackHighlighted =>
+        IsActivePlaylist && !(Container?.IsPlayingUpNext ?? false);
+
+    private bool CanExecuteNextTrack =>
+        IsActivePlaylist && Container is not null ? Container.CanNextTrack : HasCurrentTrack;
+
+    private bool CanExecutePrevTrack =>
+        IsActivePlaylist && Container is not null ? Container.CanPreviousTrack : HasCurrentTrack;
+
+    internal void NotifyUpNextStateChanged()
+    {
+        OnPropertyChanged(nameof(IsCurrentTrackHighlighted));
+        NextTrackCommand.NotifyCanExecuteChanged();
+        PrevTrackCommand.NotifyCanExecuteChanged();
+    }
+
+    private int AcquireGlobalEpoch() => Container?.AcquirePlaybackEpoch() ?? 0;
+
+    private bool IsGlobalEpochCurrent(int epoch) =>
+        Container is null || Container.IsPlaybackEpochCurrent(epoch);
 
     public PlaylistViewModel(
         Models.Playlist seed,
@@ -310,6 +335,7 @@ public partial class PlaylistViewModel : ObservableObject
     {
         if (index < 0 || index >= Queue.Count)
         {
+            Container?.ClearActiveUpNextTrack();
             _gaplessSessionToken++;
             CancelArmedGaplessPlan(clearPlayer: false);
             _player.Stop();
@@ -320,6 +346,7 @@ public partial class PlaylistViewModel : ObservableObject
         if (skipCount >= 3)
         {
             // 连续 3 个文件失败 → 停止，避免无限错误循环
+            Container?.ClearActiveUpNextTrack();
             _gaplessSessionToken++;
             CancelArmedGaplessPlan(clearPlayer: false);
             _player.Stop();
@@ -327,8 +354,10 @@ public partial class PlaylistViewModel : ObservableObject
             return;
         }
 
-        // 抢占 token：之后任何 await 若发现 token 已变，说明被新调用顶替，立即放弃
+        // 双令牌抢占：本地 _playToken 防本歌单增删错位，全局 _playbackEpoch 防跨插队/跨歌单竞态
         int myToken = ++_playToken;
+        int myGlobalEpoch = AcquireGlobalEpoch();
+        Container?.ClearActiveUpNextTrack();
 
         // 归属同步：真正开始播放的歌单就是"当前播放歌单"。
         // 上一首/下一首绑定 Playlists.CurrentPlaylist，不会从别的歌单直达这里；
@@ -349,7 +378,7 @@ public partial class PlaylistViewModel : ObservableObject
         {
             // 读元数据并回写到 Queue[index]（占位 Track → 完整 Track）
             var meta = await _metadataReader.ReadAsync(Queue[index].FilePath);
-            if (myToken != _playToken) return; // 被顶替, 静默退出
+            if (myToken != _playToken || !IsGlobalEpochCurrent(myGlobalEpoch)) return; // 被顶替, 静默退出
             _suppressCollectionRefresh = true;
             try
             {
@@ -361,13 +390,13 @@ public partial class PlaylistViewModel : ObservableObject
             }
 
             await _player.LoadAsync(meta);
-            if (myToken != _playToken) return; // 被顶替, 不再 Play
+            if (myToken != _playToken || !IsGlobalEpochCurrent(myGlobalEpoch)) return; // 被顶替, 不再 Play
             _player.Play();
             RefreshGaplessNextTrack();
         }
         catch
         {
-            if (myToken != _playToken) return; // 被顶替, 不再 fallback
+            if (myToken != _playToken || !IsGlobalEpochCurrent(myGlobalEpoch)) return; // 被顶替, 不再 fallback
             // 文件损坏 / 不存在 → 跳过到下一首（reader 已不会抛，此 catch 兜底 LoadAsync 异常）
             var failed = index;
             var next = CalculateNextIndex(failedIndex: failed);
@@ -398,8 +427,11 @@ public partial class PlaylistViewModel : ObservableObject
         _playToken++; // 顶替本 VM 任何 in-flight 的播放调用
         _gaplessSessionToken++;
         CancelArmedGaplessPlan(clearPlayer: false);
-        if (IsActivePlaylist)
-            _player.Unload(); // 仅播放中的歌单有权停全局播放器
+        if (IsActivePlaylist && !(Container?.IsPlayingUpNext ?? false))
+        {
+            Container?.AcquirePlaybackEpoch();
+            _player.Unload(); // 仅播放中且非播插队曲的歌单有权停全局播放器
+        }
         CurrentIndex = -1;
     }
 
@@ -645,7 +677,15 @@ public partial class PlaylistViewModel : ObservableObject
             // 修正 CurrentIndex
             if (isCurrent)
             {
-                UnloadCurrentTrack();
+                if (IsActivePlaylist && Container?.IsPlayingUpNext == true)
+                {
+                    // 播插队曲期间删锚点：不打断插队曲，锚点退回 index - 1 以便插队后顺接原下一首
+                    CurrentIndex = index - 1;
+                }
+                else
+                {
+                    UnloadCurrentTrack();
+                }
             }
             else if (index < CurrentIndex)
             {
@@ -669,10 +709,27 @@ public partial class PlaylistViewModel : ObservableObject
         }
     }
 
-    /// <summary>清空整个队列 → 停止播放，重置索引和历史。</summary>
+    /// <summary>清空整个队列 → 停止播放，重置索引和历史（播插队曲期间仅清底层队列，不打断插队曲）。</summary>
     [RelayCommand]
     private void ClearQueue()
     {
+        if (IsActivePlaylist && Container?.IsPlayingUpNext == true)
+        {
+            _playToken++;
+            BeginQueueBatch();
+            try
+            {
+                Queue.Clear();
+                CurrentIndex = -1;
+                _shuffleHistory.Clear();
+            }
+            finally
+            {
+                EndQueueBatch();
+            }
+            return;
+        }
+
         UnloadCurrentTrack();
         Queue.Clear();
         _shuffleHistory.Clear();
@@ -686,22 +743,58 @@ public partial class PlaylistViewModel : ObservableObject
         await PlayTrackAtAsync(index);
     }
 
-    /// <summary>下一首按钮（用户手动）。RepeatOne 下也跳走，不重播当前。</summary>
-    [RelayCommand(CanExecute = nameof(HasCurrentTrack))]
+    /// <summary>下一首按钮（用户手动）。RepeatOne 下也跳走，不重播当前；有插队时优先消耗插队。</summary>
+    [RelayCommand(CanExecute = nameof(CanExecuteNextTrack))]
     private async Task NextTrack()
+    {
+        if (IsActivePlaylist && Container is not null)
+        {
+            await Container.NextTrackCommand.ExecuteAsync(null);
+            return;
+        }
+
+        var next = CalculateNextIndex();
+        if (next == -1) return;
+        await PlayTrackAtAsync(next);
+    }
+
+    /// <summary>上一首按钮；播插队曲时优先回到原歌单锚点。</summary>
+    [RelayCommand(CanExecute = nameof(CanExecutePrevTrack))]
+    private async Task PrevTrack()
+    {
+        if (IsActivePlaylist && Container is not null && Container.IsPlayingUpNext)
+        {
+            await Container.PlayPrevFromUpNextAsync();
+            return;
+        }
+
+        var prev = CalculatePrevIndex();
+        if (prev == -1) return;
+        await PlayTrackAtAsync(prev);
+    }
+
+    internal async Task AdvanceToNextFromContainerAsync()
     {
         var next = CalculateNextIndex();
         if (next == -1) return;
         await PlayTrackAtAsync(next);
     }
 
-    /// <summary>上一首按钮。</summary>
-    [RelayCommand(CanExecute = nameof(HasCurrentTrack))]
-    private async Task PrevTrack()
+    internal async Task PlayAnchorTrackFromUpNextAsync()
     {
-        var prev = CalculatePrevIndex();
-        if (prev == -1) return;
-        await PlayTrackAtAsync(prev);
+        if (!HasCurrentTrack) return;
+        await PlayTrackAtAsync(CurrentIndex);
+    }
+
+    internal async Task AdvanceAfterUpNextFailureAsync(int skipCount)
+    {
+        var next = CalculateNextIndex();
+        if (next == -1)
+        {
+            _player.Stop();
+            return;
+        }
+        await PlayTrackAtAsync(next, skipCount);
     }
 
     /// <summary>清空已播过历史（由 PlaylistsViewModel.ToggleShuffle 调用）。</summary>
@@ -723,12 +816,27 @@ public partial class PlaylistViewModel : ObservableObject
         // （Phase 22 冒烟：非查看中的歌单 "1" 抢播）。
         if (!IsActivePlaylist) return;
 
-        // 单曲循环：仅在自动播完时重播当前
-        if (RepeatMode == RepeatMode.One && CurrentIndex >= 0)
+        // 单曲循环：仅在自动播完时重播当前（插队曲重播插队曲，不消耗 UpNext）
+        if (RepeatMode == RepeatMode.One)
         {
-            await PlayTrackAtAsync(CurrentIndex);
-            return;
+            if (Container?.IsPlayingUpNext == true)
+            {
+                await Container.ReplayActiveUpNextAsync();
+                return;
+            }
+            if (CurrentIndex >= 0)
+            {
+                await PlayTrackAtAsync(CurrentIndex);
+                return;
+            }
         }
+
+        // 非 RepeatOne：UpNext 永远最高优先级（不受 Shuffle 或原歌单是否到底影响）
+        if (Container is not null && await Container.TryPlayNextUpNextAsync())
+            return;
+
+        if (Container?.IsPlayingUpNext == true)
+            Container.ClearActiveUpNextTrack();
 
         var next = CalculateNextIndex();
         if (next == -1)

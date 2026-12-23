@@ -145,6 +145,12 @@ public sealed partial class LibraryViewModel : ObservableObject
         string? name, IReadOnlyList<Track> tracks)
         => _playlists.CreatePlaylistWithTracks(name, tracks);
 
+    public void EnqueueNext(IReadOnlyList<Track> tracks)
+        => _playlists.EnqueueNext(tracks);
+
+    public void EnqueueLast(IReadOnlyList<Track> tracks)
+        => _playlists.EnqueueLast(tracks);
+
     public Task InitializeAsync()
     {
         lock (_cleanupGate)

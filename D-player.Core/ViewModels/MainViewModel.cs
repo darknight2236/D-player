@@ -1,5 +1,6 @@
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using DPlayer.Configuration;
 using DPlayer.Models;
 using DPlayer.Services;
@@ -44,6 +45,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
     [ObservableProperty]
     private bool _isLibraryViewActive;
 
+    /// <summary>Phase 38: 右侧「正在播放队列」抽屉是否展开（会话态，不持久化）。</summary>
+    [ObservableProperty]
+    private bool _isPlayQueueOpen;
+
     /// <summary>启动水化与导航恢复完成后才显示中间内容，避免先闪歌单视图。</summary>
     [ObservableProperty]
     private bool _isInitialized;
@@ -85,6 +90,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         IsLibraryViewActive = false;
     }
 
+    [RelayCommand]
+    private void TogglePlayQueue() => IsPlayQueueOpen = !IsPlayQueueOpen;
+
+    public void ClosePlayQueue() => IsPlayQueueOpen = false;
+
     // —— Phase 36: 统一传输门面（快捷键 / SMTC / 托盘菜单共用） ——
 
     /// <summary>无当前曲目时优先回落查看中的歌单，否则回落当前活跃歌单（覆盖音乐库视图 ViewedPlaylist == null）。</summary>
@@ -97,23 +107,32 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         return null;
     }
 
-    public bool CanPlayOrPause => Player.CurrentTrack is not null || ResolveFallbackPlayPlaylist() is not null;
+    public bool CanPlayOrPause =>
+        Player.CurrentTrack is not null
+        || ResolveFallbackPlayPlaylist() is not null
+        || Playlists.HasUpNextTracks;
 
-    public bool CanPreviousTrack => Playlists.CurrentPlaylist?.PrevTrackCommand.CanExecute(null) == true;
+    public bool CanPreviousTrack => Playlists.CanPreviousTrack;
 
-    public bool CanNextTrack => Playlists.CurrentPlaylist?.NextTrackCommand.CanExecute(null) == true;
+    public bool CanNextTrack => Playlists.CanNextTrack;
 
     private void StartFallbackPlaylistPlayback()
     {
         var playlist = ResolveFallbackPlayPlaylist();
-        if (playlist is null) return;
+        if (playlist is not null)
+        {
+            if (playlist.PlayCurrentCommand.CanExecute(null))
+                playlist.PlayCurrentCommand.Execute(null);
+            else if (playlist.Queue.Count > 0)
+                playlist.PlayTrackAtCommand.Execute(0);
+            return;
+        }
 
-        if (playlist.PlayCurrentCommand.CanExecute(null))
-            playlist.PlayCurrentCommand.Execute(null);
-        else if (playlist.Queue.Count > 0)
-            playlist.PlayTrackAtCommand.Execute(0);
+        if (Playlists.HasUpNextTracks)
+            Playlists.PlayUpNextAtCommand.Execute(0);
     }
 
+    [RelayCommand]
     public void TogglePlayPause()
     {
         if (Player.CurrentTrack is not null)
@@ -151,16 +170,14 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
 
     public void PreviousTrack()
     {
-        var current = Playlists.CurrentPlaylist;
-        if (current?.PrevTrackCommand.CanExecute(null) == true)
-            current.PrevTrackCommand.Execute(null);
+        if (Playlists.PrevTrackCommand.CanExecute(null))
+            Playlists.PrevTrackCommand.Execute(null);
     }
 
     public void NextTrack()
     {
-        var current = Playlists.CurrentPlaylist;
-        if (current?.NextTrackCommand.CanExecute(null) == true)
-            current.NextTrackCommand.Execute(null);
+        if (Playlists.NextTrackCommand.CanExecute(null))
+            Playlists.NextTrackCommand.Execute(null);
     }
 
     partial void OnIsLibraryViewActiveChanged(bool value)
@@ -210,6 +227,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         {
             // 库初始化失败：保留空库，继续断点续播与两路后台扫描。
         }
+
+        Playlists.HydrateUpNextMetadata(Library.CachedEntriesByPath);
 
         AppSettings? settings = null;
         try { settings = await _settings.LoadAsync().ConfigureAwait(true); }
@@ -277,13 +296,42 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
 
     private async Task<string?> RestoreLastPlayedAsync(AppSettings? settings)
     {
-        if (settings is null) return null;
+        if (settings is null)
+        {
+            Playlists.RestoreActiveUpNextTrack(null);
+            return null;
+        }
 
         var path = settings.LastPlayedPath;
-        if (string.IsNullOrWhiteSpace(path)) return null;
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            Playlists.RestoreActiveUpNextTrack(null);
+            return null;
+        }
 
         if (!File.Exists(path))
+        {
+            Playlists.RestoreActiveUpNextTrack(null);
             return $"上次播放的文件已不存在，未恢复播放位置：\n{path}";
+        }
+
+        // Phase 38: 优先命中退出前正在播放的插队曲（保留原有 CurrentPlaylistId 与锚点，含孤立态空串）
+        if (!string.IsNullOrWhiteSpace(Playlists.PendingActiveUpNextPath) &&
+            string.Equals(Playlists.PendingActiveUpNextPath, path, StringComparison.OrdinalIgnoreCase))
+        {
+            var upNextTrack = await Playlists.ReadTrackMetadataForResumeAsync(path).ConfigureAwait(true);
+            Playlists.RestoreActiveUpNextTrack(upNextTrack);
+            await _player.LoadAsync(upNextTrack, attachOutput: false).ConfigureAwait(true);
+
+            var upNextPosition = TimeSpan.FromSeconds(settings.LastPlayedPositionSeconds);
+            if (upNextPosition > TimeSpan.Zero)
+                _player.Seek(upNextPosition);
+
+            Player.SaveLastPlayedState();
+            return null;
+        }
+
+        Playlists.RestoreActiveUpNextTrack(null);
 
         var found = Playlists.FindPlaylistTrackByPath(path);
         if (found is null)

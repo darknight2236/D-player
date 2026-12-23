@@ -213,4 +213,55 @@ public sealed class MainViewModelTransportTests : IDisposable
         await Task.Yield();
         await _player.Received(1).LoadAsync(Arg.Is<Track>(t => t.FilePath == _track1), attachOutput: true);
     }
+
+    [Fact]
+    public void TogglePlayQueue_And_ClosePlayQueue_ManageDrawerState()
+    {
+        var vm = CreateMainVm();
+        Assert.False(vm.IsPlayQueueOpen);
+
+        vm.TogglePlayQueueCommand.Execute(null);
+        Assert.True(vm.IsPlayQueueOpen);
+
+        vm.TogglePlayQueueCommand.Execute(null);
+        Assert.False(vm.IsPlayQueueOpen);
+
+        vm.TogglePlayQueueCommand.Execute(null);
+        Assert.True(vm.IsPlayQueueOpen);
+        vm.ClosePlayQueue();
+        Assert.False(vm.IsPlayQueueOpen);
+    }
+
+    [Fact]
+    public async Task FallbackPlayAndTransport_OperateOnUpNextWhenPlaylistsEmptyOrIsolated()
+    {
+        var vm = CreateMainVm();
+        vm.Playlists.Hydrate(new QueueState
+        {
+            SchemaVersion = 3,
+            Playlists = new[] { new Playlist("p1", "默认歌单", Array.Empty<string>(), -1, false, RepeatMode.Off) },
+            CurrentPlaylistId = "p1",
+        });
+
+        Assert.False(vm.CanPlayOrPause);
+        Assert.False(vm.CanNextTrack);
+
+        vm.Playlists.EnqueueLast(new[] { TrackFor(_track1), TrackFor(_track2) });
+        Assert.True(vm.CanPlayOrPause);
+        Assert.True(vm.CanNextTrack);
+
+        // TogglePlayPauseCommand 兜底播放 UpNext[0]
+        vm.TogglePlayPauseCommand.Execute(null);
+        await Task.Delay(20, TestContext.Current.CancellationToken);
+        Assert.True(vm.Playlists.IsPlayingUpNext);
+        Assert.Equal(_track1, vm.Playlists.ActiveUpNextTrack?.FilePath);
+        await _player.Received(1).LoadAsync(Arg.Is<Track>(t => t.FilePath == _track1), Arg.Any<bool>());
+
+        // NextTrack 切到 UpNext[1]
+        vm.NextTrack();
+        await Task.Delay(20, TestContext.Current.CancellationToken);
+        Assert.Equal(_track2, vm.Playlists.ActiveUpNextTrack?.FilePath);
+        Assert.True(vm.CanPreviousTrack);
+        Assert.False(vm.CanNextTrack);
+    }
 }

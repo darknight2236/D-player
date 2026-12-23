@@ -68,15 +68,15 @@ public class PlaybackResumeTests : IDisposable
     private PlayerViewModel CreatePlayerVm()
         => new(_player, _settings, Options.Create(new AppSettings { DefaultVolume = 0.5f }));
 
-    private MainViewModel CreateMainVm()
+    private MainViewModel CreateMainVm(ITrackMetadataReader? containerMetadataReader = null)
     {
-        // 容器水化会同步读元数据（走独立替代物：ReadAsync 返回 null，歌单保留
+        // 容器水化会同步读元数据（默认走独立替代物：ReadAsync 返回 null，歌单保留
         // CreateFallback 占位曲目）；独立替代物避免与 _metadataReader 的调用次数断言
         //（封面回读）互相干扰。
         var playlists = new PlaylistsViewModel(
             seed => new PlaylistViewModel(seed, _player, _fileDialog, _metadataReader, _playlistFiles),
             _player, _fileDialog, Substitute.For<ILibraryScannerService>(),
-            Substitute.For<ILibraryCache>(), Substitute.For<ITrackMetadataReader>(),
+            Substitute.For<ILibraryCache>(), containerMetadataReader ?? Substitute.For<ITrackMetadataReader>(),
             _playlistFiles, Substitute.For<ILibraryRootScanner>());
         var library = new LibraryViewModel(
             _settings, _rootScanner, _cache, _metadataReader, playlists,
@@ -621,5 +621,111 @@ public class PlaybackResumeTests : IDisposable
 
         await vm.CleanupAsync().WaitAsync(TimeSpan.FromSeconds(5),
             TestContext.Current.CancellationToken);
+    }
+
+    // —— Phase 38: UpNext 插队断点续播与孤立态恢复 ——
+
+    [Fact]
+    public async Task InitializeAsync_ResumesActiveUpNextTrackWithoutWarning_AndPreservesPlaylistAnchor()
+    {
+        var art = new byte[] { 7, 8, 9 };
+        _metadataReader.ReadAsync(_tempTrack2).Returns(Task.FromResult(new Track(
+            _tempTrack2, "UpNext Title", "UpNext Artist", "UpNext Album",
+            null, 2026, 44100, art, TimeSpan.FromMinutes(3), 1)));
+        _playlistService.LoadAsync().Returns(Task.FromResult(new QueueState
+        {
+            SchemaVersion = 3,
+            Playlists = new[] { new Playlist("p1", "歌单1", new[] { _tempTrack }, 0, false, RepeatMode.Off) },
+            CurrentPlaylistId = "p1",
+            ActiveUpNextPath = _tempTrack2,
+        }));
+        _settings.LoadAsync().Returns(Task.FromResult(LastPlayed(_tempTrack2, 25)));
+
+        var vm = CreateMainVm(_metadataReader);
+        var warning = await vm.InitializeAsync();
+
+        Assert.Null(warning);
+        Assert.True(vm.Playlists.IsPlayingUpNext);
+        Assert.Equal(_tempTrack2, vm.Playlists.ActiveUpNextTrack?.FilePath);
+        Assert.Equal("p1", vm.Playlists.CurrentPlaylistId);
+        Assert.Equal(0, vm.Playlists.Playlists[0].CurrentIndex);
+        Assert.False(vm.Playlists.Playlists[0].IsCurrentTrackHighlighted);
+        await _player.Received(1).LoadAsync(
+            Arg.Is<Track>(t => t.FilePath == _tempTrack2 && t.Title == "UpNext Title" && t.AlbumArt != null),
+            attachOutput: false);
+        _player.Received(1).Seek(TimeSpan.FromSeconds(25));
+    }
+
+    [Fact]
+    public async Task InitializeAsync_IsolatedActiveUpNext_PreservesEmptyCurrentPlaylistIdAndLoadsTrack()
+    {
+        _metadataReader.ReadAsync(_tempTrack2).Returns(Task.FromResult(new Track(
+            _tempTrack2, "Isolated UpNext", "Artist", null,
+            null, 2026, 44100, null, TimeSpan.FromMinutes(2), 1)));
+        _playlistService.LoadAsync().Returns(Task.FromResult(new QueueState
+        {
+            SchemaVersion = 3,
+            Playlists = new[] { new Playlist("p1", "歌单1", new[] { _tempTrack }, -1, false, RepeatMode.Off) },
+            CurrentPlaylistId = string.Empty,
+            ActiveUpNextPath = _tempTrack2,
+            UpNextItems = new[] { _tempTrack },
+        }));
+        _settings.LoadAsync().Returns(Task.FromResult(LastPlayed(_tempTrack2, 12)));
+
+        var vm = CreateMainVm(_metadataReader);
+        var warning = await vm.InitializeAsync();
+
+        Assert.Null(warning);
+        Assert.Equal(string.Empty, vm.Playlists.CurrentPlaylistId);
+        Assert.Null(vm.Playlists.CurrentPlaylist);
+        Assert.False(vm.Playlists.Playlists[0].IsActivePlaylist);
+        Assert.True(vm.Playlists.IsPlayingUpNext);
+        Assert.Equal(_tempTrack2, vm.Playlists.ActiveUpNextTrack?.FilePath);
+        await _player.Received(1).LoadAsync(
+            Arg.Is<Track>(t => t.FilePath == _tempTrack2), attachOutput: false);
+        _player.Received(1).Seek(TimeSpan.FromSeconds(12));
+    }
+
+    [Fact]
+    public async Task InitializeAsync_HydratesUpNextMetadataFromLibraryCacheWithReaderFallback()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"dplayer-resume-upnext-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            _metadataReader.ReadAsync(_tempTrack2).Returns(Task.FromResult(new Track(
+                _tempTrack2, "Reader UpNext", "Reader Artist", "Reader Album",
+                null, 2026, 48000, null, TimeSpan.FromMinutes(4), 2)));
+            _playlistService.LoadAsync().Returns(Task.FromResult(new QueueState
+            {
+                SchemaVersion = 3,
+                Playlists = new[] { new Playlist("p1", "P1", Array.Empty<string>(), -1, false, RepeatMode.Off) },
+                CurrentPlaylistId = "p1",
+                UpNextItems = new[] { _tempTrack, _tempTrack2 },
+            }));
+            _settings.LoadAsync().Returns(Task.FromResult(new AppSettings
+            {
+                LibraryFolders = new[] { root },
+            }));
+            _cache.LoadAsync(root).Returns(Task.FromResult<IReadOnlyList<LibraryCacheEntry>>(
+                new[]
+                {
+                    new LibraryCacheEntry(_tempTrack, "Cached UpNext", "Cached Artist", "Cached Album",
+                        null, 2026, TimeSpan.FromMinutes(3), 44100, 1),
+                }));
+
+            var vm = CreateMainVm(_metadataReader);
+            var warning = await vm.InitializeAsync();
+
+            Assert.Null(warning);
+            Assert.Equal(2, vm.Playlists.UpNextTracks.Count);
+            Assert.Equal("Cached UpNext", vm.Playlists.UpNextTracks[0].Title);
+            Assert.Equal("Reader UpNext", vm.Playlists.UpNextTracks[1].Title);
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); }
+            catch { /* best-effort cleanup */ }
+        }
     }
 }

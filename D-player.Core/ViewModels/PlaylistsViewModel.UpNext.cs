@@ -87,6 +87,8 @@ public sealed partial class PlaylistsViewModel
         if (_upNextEventsHooked) return;
         UpNextTracks.CollectionChanged += OnUpNextCollectionChanged;
         _player.TrackEnded += HandleIsolatedTrackEnded;
+        _player.GaplessTransitioned += HandleIsolatedGaplessTransitioned;
+        _player.StateChanged += HandleIsolatedStateChangedForGapless;
         _upNextEventsHooked = true;
     }
 
@@ -95,6 +97,8 @@ public sealed partial class PlaylistsViewModel
         if (!_upNextEventsHooked) return;
         UpNextTracks.CollectionChanged -= OnUpNextCollectionChanged;
         _player.TrackEnded -= HandleIsolatedTrackEnded;
+        _player.GaplessTransitioned -= HandleIsolatedGaplessTransitioned;
+        _player.StateChanged -= HandleIsolatedStateChangedForGapless;
         _upNextEventsHooked = false;
     }
 
@@ -349,9 +353,21 @@ public sealed partial class PlaylistsViewModel
             ActiveUpNextTrack = null;
     }
 
-    internal void RefreshActiveGaplessNextTrack()
+    /// <summary>断点续播恢复插队曲时读取完整元数据（含封面），失败兜底占位 Track。</summary>
+    internal async Task<Track> ReadTrackMetadataForResumeAsync(string filePath)
     {
-        CurrentPlaylist?.RefreshGaplessNextTrack();
+        try
+        {
+            var meta = await _metadataReader.ReadAsync(filePath).ConfigureAwait(true);
+            if (meta is not null)
+                return meta;
+        }
+        catch
+        {
+            // 元数据读取失败退回占位 Track，保证仍可加载播放
+        }
+
+        return _metadataReader.CreateFallback(filePath);
     }
 
     /// <summary>启动时回填 UpNext 元数据：优先命中音乐库缓存，未命中项同步读文件元数据兜底。</summary>
@@ -437,6 +453,13 @@ public sealed partial class PlaylistsViewModel
 
         int myEpoch = AcquirePlaybackEpoch();
         _pendingActiveUpNextPath = null;
+
+        // 读标签 await 窗口前立即递增并撤回旧预装，阻断旧歌单迟到 GaplessTransitioned 篡改 CurrentIndex
+        if (CurrentPlaylist is { } activePlaylist)
+            activePlaylist.CancelGaplessForExternalPlay(clearPlayer: true);
+        else
+            CancelIsolatedGaplessPlan(clearPlayer: true);
+
         ActiveUpNextTrack = track;
 
         try

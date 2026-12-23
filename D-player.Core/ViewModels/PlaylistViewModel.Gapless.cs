@@ -21,14 +21,29 @@ public partial class PlaylistViewModel
     /// <summary>抑制元数据就地回写引发的 Queue.CollectionChanged 自激刷新。</summary>
     private bool _suppressCollectionRefresh;
 
+    private readonly record struct GaplessCandidate(
+        Track Track,
+        bool IsFromUpNext,
+        bool IsActiveUpNextRepeatOne,
+        int PlaylistIndex);
+
     private Track? _armedQueueTrack;
     private string? _armedFilePath;
+    private bool _armedIsFromUpNext;
+    private bool _armedIsActiveUpNextRepeatOne;
     private int _armedAtSessionToken = -1;
     private Track? _plannedShuffleTrack;
     private bool _needsRearmOnPlay;
     private Task _pendingGaplessPreloadTask = Task.CompletedTask;
 
     internal Task PendingGaplessPreloadTask => _pendingGaplessPreloadTask;
+
+    /// <summary>外部播放接管（如播放 UpNext 插队曲）前撤回旧歌单预装并推进会话代际，阻断迟到过渡事件。</summary>
+    internal void CancelGaplessForExternalPlay(bool clearPlayer)
+    {
+        _gaplessSessionToken++;
+        CancelArmedGaplessPlan(clearPlayer);
+    }
 
     internal void BeginQueueBatch() => _queueBatchDepth++;
 
@@ -69,38 +84,42 @@ public partial class PlaylistViewModel
         if (!IsActivePlaylist || _queueBatchDepth > 0 || _player.State == PlayState.Stopped)
             return;
 
-        if (!HasCurrentTrack)
+        bool isPlayingUpNext = Container?.IsPlayingUpNext == true;
+        if (!HasCurrentTrack && !isPlayingUpNext)
         {
             if (_armedFilePath is not null)
                 CancelArmedGaplessPlan(clearPlayer: true);
             return;
         }
 
-        int nextIndex = PeekNextIndex();
-        if (nextIndex < 0 || nextIndex >= Queue.Count)
+        var candidateOpt = PeekNextGaplessCandidate();
+        if (candidateOpt is not { } candidate)
         {
             if (_armedFilePath is not null)
                 CancelArmedGaplessPlan(clearPlayer: true);
             return;
         }
 
-        var candidate = Queue[nextIndex];
         if (_armedAtSessionToken == _gaplessSessionToken
             && _armedFilePath is not null
-            && string.Equals(_armedFilePath, candidate.FilePath, StringComparison.OrdinalIgnoreCase))
+            && _armedIsFromUpNext == candidate.IsFromUpNext
+            && _armedIsActiveUpNextRepeatOne == candidate.IsActiveUpNextRepeatOne
+            && string.Equals(_armedFilePath, candidate.Track.FilePath, StringComparison.OrdinalIgnoreCase))
         {
-            _armedQueueTrack = candidate;
+            _armedQueueTrack = candidate.Track;
             return;
         }
 
-        _armedQueueTrack = candidate;
-        _armedFilePath = candidate.FilePath;
+        _armedQueueTrack = candidate.Track;
+        _armedFilePath = candidate.Track.FilePath;
+        _armedIsFromUpNext = candidate.IsFromUpNext;
+        _armedIsActiveUpNextRepeatOne = candidate.IsActiveUpNextRepeatOne;
         _armedAtSessionToken = _gaplessSessionToken;
         _needsRearmOnPlay = false;
         var sessionToken = _gaplessSessionToken;
         var refreshVersion = ++_gaplessRefreshVersion;
 
-        _pendingGaplessPreloadTask = ArmCandidateAsync(candidate, sessionToken, refreshVersion);
+        _pendingGaplessPreloadTask = ArmCandidateAsync(candidate.Track, sessionToken, refreshVersion);
     }
 
     private void ClearLocalGaplessTracking()
@@ -108,6 +127,8 @@ public partial class PlaylistViewModel
         _gaplessRefreshVersion++;
         _armedQueueTrack = null;
         _armedFilePath = null;
+        _armedIsFromUpNext = false;
+        _armedIsActiveUpNextRepeatOne = false;
         _armedAtSessionToken = -1;
         _plannedShuffleTrack = null;
         _needsRearmOnPlay = false;
@@ -148,9 +169,44 @@ public partial class PlaylistViewModel
         await _player.SetNextTrackAsync(enriched).ConfigureAwait(true);
     }
 
+    private GaplessCandidate? PeekNextGaplessCandidate()
+    {
+        if (RepeatMode == RepeatMode.One)
+        {
+            _plannedShuffleTrack = null;
+            if (Container?.ActiveUpNextTrack is { } activeUpNext)
+            {
+                return new GaplessCandidate(
+                    activeUpNext, IsFromUpNext: false, IsActiveUpNextRepeatOne: true, PlaylistIndex: -1);
+            }
+
+            if (HasCurrentTrack)
+            {
+                return new GaplessCandidate(
+                    Queue[CurrentIndex], IsFromUpNext: false, IsActiveUpNextRepeatOne: false, PlaylistIndex: CurrentIndex);
+            }
+
+            return null;
+        }
+
+        if (Container?.UpNextTracks is { Count: > 0 } upNext)
+        {
+            return new GaplessCandidate(
+                upNext[0], IsFromUpNext: true, IsActiveUpNextRepeatOne: false, PlaylistIndex: -1);
+        }
+
+        int nextIndex = PeekNextIndex();
+        if (nextIndex < 0 || nextIndex >= Queue.Count)
+            return null;
+
+        return new GaplessCandidate(
+            Queue[nextIndex], IsFromUpNext: false, IsActiveUpNextRepeatOne: false, PlaylistIndex: nextIndex);
+    }
+
     private int PeekNextIndex()
     {
-        if (Queue.Count == 0 || !HasCurrentTrack)
+        bool isPlayingUpNext = Container?.IsPlayingUpNext == true;
+        if (Queue.Count == 0 || (!HasCurrentTrack && !isPlayingUpNext))
         {
             _plannedShuffleTrack = null;
             return -1;
@@ -226,6 +282,25 @@ public partial class PlaylistViewModel
         if (!IsActivePlaylist || _armedQueueTrack is null || _armedAtSessionToken != _gaplessSessionToken)
             return;
 
+        if (_armedIsActiveUpNextRepeatOne)
+        {
+            Container?.UpdateActiveUpNextMetadata(actualTrack);
+            ClearLocalGaplessTracking();
+            RefreshGaplessNextTrack();
+            return;
+        }
+
+        if (_armedIsFromUpNext)
+        {
+            Container?.ConsumeArmedUpNextTrack(_armedQueueTrack, actualTrack);
+            ClearLocalGaplessTracking();
+            RefreshGaplessNextTrack();
+            return;
+        }
+
+        // 普通原歌单曲目（含从插队曲无缝切回原歌单）：先清除插队态
+        Container?.ClearActiveUpNextTrack();
+
         int nextIndex = FindTrackIndexByReference(_armedQueueTrack);
         if (nextIndex < 0)
             nextIndex = FindTrackIndexByPathNearCurrent(actualTrack.FilePath);
@@ -268,7 +343,8 @@ public partial class PlaylistViewModel
     {
         if (state == PlayState.Playing)
         {
-            if (IsActivePlaylist && HasCurrentTrack && (_armedQueueTrack is null || _needsRearmOnPlay))
+            bool hasPlayableContext = HasCurrentTrack || Container?.IsPlayingUpNext == true;
+            if (IsActivePlaylist && hasPlayableContext && (_armedQueueTrack is null || _needsRearmOnPlay))
             {
                 if (_needsRearmOnPlay)
                 {

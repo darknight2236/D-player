@@ -11,14 +11,16 @@ public sealed class WindowShortcutResolverTests
         bool isSliderFocused = false,
         bool isSpaceConsumerFocused = false,
         bool isLibraryViewActive = false,
-        bool isRepeat = false)
+        bool isRepeat = false,
+        bool isPlayQueueOpen = false)
         => new(
             IsBlockedByModalOrMenu: isBlockedByModalOrMenu,
             IsTextInputFocused: isTextInputFocused,
             IsSliderFocused: isSliderFocused,
             IsSpaceConsumerFocused: isSpaceConsumerFocused,
             IsLibraryViewActive: isLibraryViewActive,
-            IsRepeat: isRepeat);
+            IsRepeat: isRepeat,
+            IsPlayQueueOpen: isPlayQueueOpen);
 
     [Theory]
     [InlineData(ShortcutKey.Space, ShortcutModifiers.None, false, WindowShortcutAction.TogglePlayPause)]
@@ -139,5 +141,31 @@ public sealed class WindowShortcutResolverTests
         Assert.Equal(WindowShortcutAction.SeekBackward, WindowShortcutResolver.Resolve(ShortcutKey.Left, ShortcutModifiers.None, buttonCtx));
         Assert.Equal(WindowShortcutAction.SeekForward, WindowShortcutResolver.Resolve(ShortcutKey.Right, ShortcutModifiers.None, buttonCtx));
         Assert.Equal(WindowShortcutAction.PreviousTrack, WindowShortcutResolver.Resolve(ShortcutKey.Left, ShortcutModifiers.Control, buttonCtx));
+    }
+
+    [Fact]
+    public void Resolve_PlayQueueShortcuts_HandleCtrlLAndEscapeWithDrawerAndTextFocus()
+    {
+        // Ctrl+L: 正常与搜索框聚焦时均允许，连发和模态阻断时拦截
+        Assert.Equal(WindowShortcutAction.TogglePlayQueue,
+            WindowShortcutResolver.Resolve(ShortcutKey.L, ShortcutModifiers.Control, DefaultContext()));
+        Assert.Equal(WindowShortcutAction.TogglePlayQueue,
+            WindowShortcutResolver.Resolve(ShortcutKey.L, ShortcutModifiers.Control, DefaultContext(isTextInputFocused: true)));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.L, ShortcutModifiers.Control, DefaultContext(isRepeat: true)));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.L, ShortcutModifiers.Control, DefaultContext(isBlockedByModalOrMenu: true)));
+
+        // Esc: 仅抽屉打开时关闭抽屉（即便焦点仍残留在搜索框也优先关闭抽屉，不穿透）
+        Assert.Equal(WindowShortcutAction.ClosePlayQueue,
+            WindowShortcutResolver.Resolve(ShortcutKey.Escape, ShortcutModifiers.None, DefaultContext(isPlayQueueOpen: true)));
+        Assert.Equal(WindowShortcutAction.ClosePlayQueue,
+            WindowShortcutResolver.Resolve(ShortcutKey.Escape, ShortcutModifiers.None, DefaultContext(isTextInputFocused: true, isPlayQueueOpen: true)));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.Escape, ShortcutModifiers.None, DefaultContext(isPlayQueueOpen: false)));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.Escape, ShortcutModifiers.None, DefaultContext(isPlayQueueOpen: true, isRepeat: true)));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.Escape, ShortcutModifiers.None, DefaultContext(isPlayQueueOpen: true, isBlockedByModalOrMenu: true)));
     }
 }

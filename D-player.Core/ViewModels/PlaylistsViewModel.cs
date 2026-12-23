@@ -535,13 +535,13 @@ public sealed partial class PlaylistsViewModel : ObservableObject
     partial void OnShuffleEnabledChanged(bool value)
     {
         if (!_isHydrating)
-            CurrentPlaylist?.RefreshGaplessNextTrack();
+            RefreshActiveGaplessNextTrack();
     }
 
     partial void OnRepeatModeChanged(RepeatMode value)
     {
         if (!_isHydrating)
-            CurrentPlaylist?.RefreshGaplessNextTrack();
+            RefreshActiveGaplessNextTrack();
     }
 
     /// <summary>循环模式三态循环：Off → List → One → Off。</summary>

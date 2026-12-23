@@ -11,7 +11,9 @@ public enum ShortcutKey
     Down,
     M,
     F,
+    L,
     Comma,
+    Escape,
 }
 
 /// <summary>主窗口快捷键关注的修饰键位掩码。</summary>
@@ -31,7 +33,8 @@ public readonly record struct ShortcutFocusContext(
     bool IsSliderFocused,
     bool IsSpaceConsumerFocused,
     bool IsLibraryViewActive,
-    bool IsRepeat);
+    bool IsRepeat,
+    bool IsPlayQueueOpen = false);
 
 /// <summary>主窗口快捷键解析后的语义动作。</summary>
 public enum WindowShortcutAction
@@ -47,6 +50,8 @@ public enum WindowShortcutAction
     ToggleMute,
     FocusLibrarySearch,
     OpenSettings,
+    TogglePlayQueue,
+    ClosePlayQueue,
 }
 
 /// <summary>纯函数主窗口快捷键决策器：统一键位映射、长按连发过滤与智能焦点避让。</summary>
@@ -116,6 +121,16 @@ public static class WindowShortcutResolver
                     ? WindowShortcutAction.None
                     : WindowShortcutAction.OpenSettings,
 
+            (ShortcutKey.L, ShortcutModifiers.Control) =>
+                context.IsRepeat
+                    ? WindowShortcutAction.None
+                    : WindowShortcutAction.TogglePlayQueue,
+
+            (ShortcutKey.Escape, ShortcutModifiers.None) =>
+                context.IsRepeat || !context.IsPlayQueueOpen
+                    ? WindowShortcutAction.None
+                    : WindowShortcutAction.ClosePlayQueue,
+
             _ => WindowShortcutAction.None,
         };
     }
@@ -151,8 +166,9 @@ public static class WindowShortcutCatalog
             "导航与列表",
             [
                 new("Ctrl + F", "聚焦音乐库搜索框", [WindowShortcutAction.FocusLibrarySearch]),
+                new("Ctrl + L", "打开 / 收起正在播放队列", [WindowShortcutAction.TogglePlayQueue]),
                 new("Ctrl + ,", "打开设置", [WindowShortcutAction.OpenSettings]),
-                new("Esc", "清空搜索（搜索框内）", []),
+                new("Esc", "关闭队列抽屉 / 清空搜索", [WindowShortcutAction.ClosePlayQueue]),
                 new("Enter", "打开选中项 / 播放选中曲目", []),
                 new("Delete", "从当前歌单移除选中曲目", []),
             ]),

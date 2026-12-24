@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Shapes;
+using DPlayer.Services;
 using DPlayer.ViewModels;
 using DPlayer.Views.Dialogs;
 
@@ -182,6 +183,17 @@ public partial class PlaylistsSidebarView : UserControl
         if (!ok) return;
         _vm.RenamePlaylistCommand.Execute((target, text));
         e.Handled = true;
+    }
+
+    private void ScanPlaylistReplayGain_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: PlaylistViewModel playlist }
+            && playlist.Queue.Count > 0)
+        {
+            var request = ReplayGainContextHelper.BuildForTracks(playlist.Queue);
+            if (request.Groups.Count > 0)
+                App.GetService<IReplayGainService>().EnqueueScan(request);
+        }
     }
 
     // —— Phase 24: 音乐库 / 歌单视图切换 ——

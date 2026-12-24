@@ -173,12 +173,13 @@
                 <Style TargetType="ListBoxItem">
                     <Setter Property="Padding" Value="0"/>
                     <Setter Property="Background" Value="Transparent"/>
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                     <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
                     <Setter Property="Template">
                         <Setter.Value>
                             <ControlTemplate TargetType="ListBoxItem">
                                 <Border x:Name="bd" Background="Transparent" Padding="6,4" CornerRadius="4">
-                                    <ContentPresenter/>
+                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
                                 </Border>
                                 <ControlTemplate.Triggers>
                                     <Trigger Property="IsMouseOver" Value="True">
@@ -197,7 +198,12 @@
             </ListBox.ItemContainerStyle>
             <ListBox.ItemTemplate>
                 <DataTemplate>
-                    <Grid Margin="0,2">
+                    <Grid Margin="0,2" Background="Transparent">
+                        <Grid.ContextMenu>
+                            <ContextMenu Style="{StaticResource DarkContextMenuStyle}">
+                                <MenuItem Header="扫描歌单响度" Click="ScanPlaylistReplayGain_Click"/>
+                            </ContextMenu>
+                        </Grid.ContextMenu>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="14"/>   <!-- ▶ marker -->
                             <ColumnDefinition Width="20"/>   <!-- icon -->

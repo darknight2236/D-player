@@ -26,6 +26,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <!-- Row 0: 工具栏（双列防撞 + 宽窗完整文字 / 窄窗 28×28 纯图标 / 极窄自动折行） -->
@@ -279,6 +280,8 @@
                                 <ContextMenu Style="{StaticResource DarkContextMenuStyle}">
                                     <MenuItem Header="下一首播放" Click="EnqueueNextMenuItem_Click"/>
                                     <MenuItem Header="加入队列末尾" Click="EnqueueLastMenuItem_Click"/>
+                                    <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
+                                    <MenuItem Header="扫描响度" Click="ScanReplayGainMenuItem_Click"/>
                                 </ContextMenu>
                             </Border.ContextMenu>
                             <Grid>
@@ -351,6 +354,43 @@
                 </ListBox.ItemTemplate>
             </ListBox>
         </Border>
+
+        <!-- Row 2: ReplayGain 非阻塞后台扫描进度横幅（空闲时折叠，0px 高度开销） -->
+        <Grid Grid.Row="2"
+              Margin="0,6,0,4"
+              Visibility="{Binding DataContext.Player.HasReplayGainScanBanner, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0"
+                       Text="{Binding DataContext.Player.ReplayGainScanBannerText, RelativeSource={RelativeSource AncestorType=Window}}"
+                       Foreground="{StaticResource ForegroundSecondary}"
+                       FontSize="11"
+                       TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center"/>
+            <Button Grid.Column="1"
+                    Content="取消"
+                    Focusable="False"
+                    IsTabStop="False"
+                    Padding="6,1"
+                    Margin="8,0,0,0"
+                    FontSize="11"
+                    VerticalAlignment="Center"
+                    Visibility="{Binding DataContext.Player.IsReplayGainScanning, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"
+                    Command="{Binding DataContext.Player.CancelReplayGainScanCommand, RelativeSource={RelativeSource AncestorType=Window}}">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                        <Setter Property="Foreground" Value="{StaticResource ForegroundSecondary}"/>
+                        <Style.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource ForegroundPrimary}"/>
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+            </Button>
+        </Grid>
     </Grid>
     </Border>
 </UserControl>

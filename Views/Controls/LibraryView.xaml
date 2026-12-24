@@ -133,6 +133,8 @@
                         <MenuItem Header="加入队列末尾" Click="EnqueueLastFromLibrary_Click"/>
                         <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
                         <MenuItem Header="加入歌单…" Click="AddAlbumToPlaylist_Click"/>
+                        <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
+                        <MenuItem Header="扫描专辑响度" Click="ScanReplayGainFromLibrary_Click"/>
                     </ContextMenu>
                 </StackPanel.ContextMenu>
                 <Border Width="140" Height="140"
@@ -173,6 +175,8 @@
                         <MenuItem Header="加入队列末尾" Click="EnqueueLastFromLibrary_Click"/>
                         <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
                         <MenuItem Header="加入歌单…" Click="AddTrackToPlaylist_Click"/>
+                        <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
+                        <MenuItem Header="扫描曲目响度" Click="ScanReplayGainFromLibrary_Click"/>
                     </ContextMenu>
                 </Grid.ContextMenu>
                 <Grid.ColumnDefinitions>
@@ -214,6 +218,8 @@
                     <ContextMenu Style="{StaticResource DarkContextMenuStyle}">
                         <MenuItem Header="下一首播放" Click="EnqueueNextFromLibrary_Click"/>
                         <MenuItem Header="加入队列末尾" Click="EnqueueLastFromLibrary_Click"/>
+                        <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
+                        <MenuItem Header="扫描艺术家响度" Click="ScanReplayGainFromLibrary_Click"/>
                     </ContextMenu>
                 </Grid.ContextMenu>
                 <Grid.ColumnDefinitions>
@@ -240,6 +246,8 @@
                         <MenuItem Header="加入队列末尾" Click="EnqueueLastFromLibrary_Click"/>
                         <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
                         <MenuItem Header="加入歌单…" Click="AddAlbumToPlaylist_Click"/>
+                        <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
+                        <MenuItem Header="扫描专辑响度" Click="ScanReplayGainFromLibrary_Click"/>
                     </ContextMenu>
                 </Grid.ContextMenu>
                 <Grid.ColumnDefinitions>
@@ -282,6 +290,8 @@
                         <MenuItem Header="加入队列末尾" Click="EnqueueLastFromLibrary_Click"/>
                         <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
                         <MenuItem Header="加入歌单…" Click="AddTrackToPlaylist_Click"/>
+                        <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
+                        <MenuItem Header="扫描曲目响度" Click="ScanReplayGainFromLibrary_Click"/>
                     </ContextMenu>
                 </Grid.ContextMenu>
                 <Grid.ColumnDefinitions>
@@ -428,6 +438,8 @@
                                     <ContextMenu Style="{StaticResource DarkContextMenuStyle}">
                                         <MenuItem Header="下一首播放" Click="EnqueueNextFromLibrary_Click"/>
                                         <MenuItem Header="加入队列末尾" Click="EnqueueLastFromLibrary_Click"/>
+                                        <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
+                                        <MenuItem Header="扫描艺术家响度" Click="ScanReplayGainFromLibrary_Click"/>
                                     </ContextMenu>
                                 </Grid.ContextMenu>
                                 <Grid.ColumnDefinitions>
@@ -521,6 +533,8 @@
                             <MenuItem Header="加入队列末尾" Click="EnqueueLastFromLibrary_Click"/>
                             <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
                             <MenuItem Header="加入歌单…" Click="AddAlbumToPlaylist_Click"/>
+                            <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
+                            <MenuItem Header="扫描专辑响度" Click="ScanReplayGainFromLibrary_Click"/>
                         </ContextMenu>
                     </StackPanel.ContextMenu>
                     <Grid>
@@ -660,11 +674,64 @@
             </Border>
         </Grid>
 
-        <TextBlock Grid.Row="2"
-                   Text="{Binding StatusText}"
-                   Visibility="{Binding HasStatusText, Converter={StaticResource BoolToVisibility}}"
-                   Foreground="{StaticResource ForegroundSecondary}"
-                   FontSize="11"
-                   Margin="0,6,0,0"/>
+        <Grid Grid.Row="2" Margin="0,6,0,0">
+            <Grid.Style>
+                <Style TargetType="Grid">
+                    <Setter Property="Visibility" Value="Visible"/>
+                    <Style.Triggers>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding HasStatusText}" Value="False"/>
+                                <Condition Binding="{Binding DataContext.Player.HasReplayGainScanBanner, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=False}" Value="False"/>
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </MultiDataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Grid.Style>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0"
+                       Text="{Binding StatusText}"
+                       Visibility="{Binding HasStatusText, Converter={StaticResource BoolToVisibility}}"
+                       Foreground="{StaticResource ForegroundSecondary}"
+                       FontSize="11"
+                       TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center"
+                       Margin="0,0,12,0"/>
+            <StackPanel Grid.Column="1"
+                        Orientation="Horizontal"
+                        VerticalAlignment="Center"
+                        Visibility="{Binding DataContext.Player.HasReplayGainScanBanner, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
+                <TextBlock Text="{Binding DataContext.Player.ReplayGainScanBannerText, RelativeSource={RelativeSource AncestorType=Window}}"
+                           Foreground="{StaticResource ForegroundSecondary}"
+                           FontSize="11"
+                           TextTrimming="CharacterEllipsis"
+                           MaxWidth="320"
+                           VerticalAlignment="Center"/>
+                <Button Content="取消"
+                        Focusable="False"
+                        IsTabStop="False"
+                        Padding="6,1"
+                        Margin="6,0,0,0"
+                        FontSize="11"
+                        VerticalAlignment="Center"
+                        Visibility="{Binding DataContext.Player.IsReplayGainScanning, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"
+                        Command="{Binding DataContext.Player.CancelReplayGainScanCommand, RelativeSource={RelativeSource AncestorType=Window}}">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                            <Setter Property="Foreground" Value="{StaticResource ForegroundSecondary}"/>
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Foreground" Value="{StaticResource ForegroundPrimary}"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+            </StackPanel>
+        </Grid>
     </Grid>
 </UserControl>

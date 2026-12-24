@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using DPlayer.Services;
 using DPlayer.ViewModels;
 using MediaTrack = DPlayer.Models.Track;
 
@@ -35,6 +36,17 @@ public partial class PlaylistView
         var tracks = CollectTracksForQueueMenu(sender);
         if (tracks.Count > 0)
             App.GetService<PlaylistsViewModel>().EnqueueLast(tracks);
+    }
+
+    private void ScanReplayGainMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        var tracks = CollectTracksForQueueMenu(sender);
+        if (tracks.Count == 0)
+            return;
+
+        var request = ReplayGainContextHelper.BuildForTracks(tracks);
+        if (request.Groups.Count > 0)
+            App.GetService<IReplayGainService>().EnqueueScan(request);
     }
 
     private IReadOnlyList<MediaTrack> CollectTracksForQueueMenu(object sender)

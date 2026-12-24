@@ -18,6 +18,8 @@
 - **界面与主题**：全量描边矢量图标；无边框自定义标题栏；内置深色主题（深紫强调色），主要控件均已深色化。
 - **Windows 系统媒体集成、快捷键与深色托盘**（Phase 36）：WPF 主壳对齐 `net11.0-windows10.0.19041.0`（零新增包、不开 WinForms），接入官方 CsWinRT SMTC（曲目卡片、内嵌专辑封面流、节流时间轴、系统进度拖动及全局硬件多媒体键/耳机线控）；主窗口新增智能焦点避让快捷键（`Space` 播放/暂停、`←/→` ±5 秒、`Ctrl+←/→` 上下首、`Ctrl+↑/↓` ±5% 音量、`Ctrl+M` 静音，保留 `Ctrl+F` 与 `Ctrl+,`，并对底栏按钮/滑块防隐形焦点陷阱）；内置纯 Win32 `Shell_NotifyIconW` 深色系统托盘（DPI 矢量深紫音符图标、悬停曲目提示、模态守卫深色右键菜单、Explorer 重启自动重挂）、默认关闭的「点击关闭按钮时最小化到系统托盘」设置开关及按数据目录隔离的轻量单实例唤醒。
 - **本地歌词显示与右栏折叠封面布局**（Phase 37）：纯本地零网络歌词加载（同目录 `.lrc` 优先，其次按顺序查找「设置 → 歌词路径」配置的自定义 `LyricsFolders`，均支持精确同名、`艺术家 - 曲名` / `艺术家-曲名`、`曲名 - 艺术家`、`曲名` 及非法文件名字符清理变体，复用 UTF-8/UTF-16 BOM/GBK 自动探测与 2 MB 限额；音频内嵌 `ATL.Track.Lyrics` 回落并按实测语义施加一次 `[offset:±ms]`），支持同时间戳双语主/译文合并、`//` 占位过滤、增强逐字时间戳清洗、`220ms` 平滑居中跟随、动态半屏留白使首尾句居中、悬浮叠层滚动条、4s 手动翻看让位、单击同步行跳转及非同步纯文本滚动；右栏 `TrackInfoView` 采用稳态三段布局（保底部 `120px` 频谱永不裁切）+ 可持久化的「收起/展开封面」切换（`TrackInfoCoverCollapsed`，默认展开）。
+- **正在播放队列抽屉与临时插队（Up Next）**（Phase 38）：底栏第 6 枚队列按钮（含激活高亮与待播插队计数角标）与 `Ctrl+L` / `Esc` 切换窗口右锚定覆盖抽屉；保留双指针歌单与隐藏库播放队列，支持全场景右键「下一首播放 / 加入队列末尾」、拖拽重排、移除与无缝 Gapless 衔接，重启保留待播插队与断点续播。
+- **ReplayGain 响度均衡与本地 EBU R128 扫描**（Phase 39）：纯 C# 实现 `ITU-R BS.1770-5` / ReplayGain 2.0（`-18.0 LUFS` 基准、全采样率精确 K-weighting、4× 过采样 True Peak），优先读取音频已有标准标签，无标签曲目通过手动后台有限并发扫描落盘至独立本地缓存 `%LocalAppData%\D-player\replaygain-cache.json`（绝不修改原音频文件）；支持关闭 / 自动 / 单曲 / 专辑四态、双前置增益与 True Peak 防削波；在 `GaplessSampleProvider` 槽位源头实现同规格无缝切歌 0 采样错位切换增益、同曲中途 10 ms 平滑斜坡及关闭/0 dB 透明旁路；设置弹窗统一配置与全库扫描/清空缓存，音乐库/歌单/侧栏全场景右键手动扫描，右侧 `TrackInfoView` 仅在开启且命中响度数据时展示直白中文状态与悬停详情。
 
 ## 技术栈
 
@@ -39,13 +41,13 @@
 ```bash
 dotnet restore D-player.slnf
 dotnet build   D-player.slnf -c Debug --nologo -v q      # 门禁 1：0 警告 0 错误
-dotnet test    D-player.slnf -c Debug -v q --filter "Category!=AudioDevice"   # 门禁 2：650 通过 0 失败
+dotnet test    D-player.slnf -c Debug -v q --filter "Category!=AudioDevice"   # 门禁 2：732 通过 0 失败
 dotnet test    D-player.slnf -c Debug -v q --filter "Category=AudioDevice"    # 9 条真实音频（需设备）
 dotnet run     --project D-player.csproj                 # 运行 WPF 壳
 ```
 
 - `D-player.slnf` 只含 Core + WPF + Tests；WinUI 刻意不进日常门禁。
-- 当前 **650 默认测试 + 9 真实音频 = 659**（Phase 37 含 `艺术家 - 曲名.lrc` 匹配与自定义 `LyricsFolders` 管理共新增 45 条默认测试；Phase 36 收官含后续补强为 605 + 9，Phase 35 收官为 517 + 9，Phase 34 为 472 + 8，Phase 33 为 447 + 6，Phase 32 为 436 + 6，Phase 31.1/31.2 为 409 + 5，Phase 31 为 401 + 5，Phase 30 为 363 + 5）；默认门禁不含音频，`-Audio` 才执行 9 条音频测试。
+- 当前 **732 默认测试 + 9 真实音频 = 741**（Phase 39 净增 53 条默认测试；Phase 38 为 679 + 9，Phase 37 为 650 + 9，Phase 36 收官含后续补强为 605 + 9，Phase 35 收官为 517 + 9，Phase 34 为 472 + 8，Phase 33 为 447 + 6，Phase 32 为 436 + 6，Phase 31.1/31.2 为 409 + 5，Phase 31 为 401 + 5，Phase 30 为 363 + 5）；默认门禁不含音频，`-Audio` 才执行 9 条音频测试。
 - 两条测试命令**不要加 `--nologo`**：MTP 不识别该参数，会零测试运行却打印“成功: 0”（退出码 8）。`--nologo` 只用于 `dotnet build`。
 - `dotnet test` 依赖仓库根 `global.json` 的 `{"test":{"runner":"Microsoft.Testing.Platform"}}`，不要删除。
 
@@ -93,6 +95,7 @@ D-player/                    # 仓库根 = WPF 壳工程
   - `settings.json` — 窗口几何、默认音量、「关闭到托盘」开关（`CloseToTray`，默认 `false`）、双轨输出设备与三态模式偏好（`PreferredDeviceId`/`PreferredDeviceName`/`PreferredAsioDriver`/`OutputMode`）、频谱/EQ、库根目录、库导航、断点续播。
   - `queue.json` — 可见歌单、当前播放指针、全局 Shuffle/Repeat，以及隐藏的 `LibraryPlayback` 库队列（Schema v3）。
   - `library-cache.json` — 文件夹歌单与音乐库根共用的元数据缓存（按根目录分组，含 `DiscNumber`；不含封面字节；旧版缺少 `"DiscNumber"` 键时按根自动补读升级）。
+  - `replaygain-cache.json` — 独立本地响度扫描缓存（按完整路径归一化，附带文件大小与修改时间失效校验及损坏文件哨兵，绝不修改原始音频文件，Phase 39）。
 
 ## 开发阶段
 
@@ -117,6 +120,8 @@ D-player/                    # 仓库根 = WPF 壳工程
 | 35 | **ASIO 音频输出模式支持（Core + WPF）**：依赖归口 `NAudio.Core / Wasapi / Asio 3.4.0` + `z440.atl.core 8.1.0`，`AudioOutputMode.Asio` 三态与 `AppSettings.PreferredAsioDriver` 双轨正交持久化、`AsioStaThreadHost` 惰性 Win32 `HWND_MESSAGE` STA 消息泵与 `_controlPanelDepth` 模态重入保护、`AsioManagedWavePlayer` 双声道直通/单声道镜像/静音门控暂停/STA 串行停机/`DriverResetRequest` 热恢复、`RoutingAudioOutputFactory` 三态分发（`WasapiAudioOutputFactory` 零改动）、`PlayerViewModel.Output.cs` 多驱动不盲选与 WPF 底栏三态菜单/`SettingsDialog` 双轨草稿及「打开 ASIO 控制面板」闭环；验收完成 2026-12-19 |
 | 36 | **Windows 系统媒体集成与桌面快捷/托盘操控（Core + WPF）**：Core 新增 `AppSettings.CloseToTray`、`DPlayerDataPaths.GetSingleInstanceIdentifiers`、纯函数 `WindowShortcutResolver` / `TrayTooltipFormatter`、`PlayerViewModel.SeekTo` / `SeekByOffset` 与 `MainViewModel` 统一传输门面；WPF 主壳 TFM 升级至 `net11.0-windows10.0.19041.0`（零新增包、不开 WinForms），新增 `Views/WindowsSmtcBridge.cs`（CsWinRT SMTC 卡片、封面内存流、节流时间轴与全局硬件多媒体键）与 `Views/SystemTrayHost.cs`（纯 Win32 `Shell_NotifyIconW` + DPI 矢量图标 + 模态守卫深色右键菜单 + `TaskbarCreated` 重挂），串联 `MainWindow` 智能焦点避让快捷键、后台输出错误自动唤出、`SessionEnding` 退出放行、`SettingsDialog` 开关、`PlayerBar.xaml` 防隐形焦点及 `App.xaml.cs` 数据目录分桶单实例唤醒；验收完成 2026-12-20 |
 | 37 | **本地歌词显示与右栏折叠封面布局（Core + WPF）**：纯本地零网络歌词架构（`LyricsDocument` / `LyricsParser` / `ILyricsService` / `LyricsService` 复用 `PlaylistFileEncoding.Decode`，外部 `.lrc` 优先、2 MB 限额、内嵌 `ATL.Track.Lyrics` 回落并按实测规则施加一次 `[offset:±ms]`），`LyricLineItem` 与 `PlayerViewModel.Lyrics.cs`（可选构造参数兼容既有测试与冻结 WinUI 壳），`AppSettings.TrackInfoCoverCollapsed` 持久化；WPF `TrackInfoView` 改为外层两行（保 `120px` `SpectrumView`）+ 内层两行可折叠头部与双语同步歌词、`220ms` cubic ease-out 平滑居中、4s 手动翻看让位、单击跳转恢复跟随及防隐形焦点陷阱；验收完成 2026-12-20 |
+| 38 | **正在播放队列抽屉与临时插队（Core + WPF）**：`QueueState` 向后兼容加法持久化字段（`UpNextItems` / `ActiveUpNextPath`）、`PlaylistsViewModel.UpNext.cs` + `.Gapless.cs` 双令牌并发仲裁与无缝衔接、全场景深色右键插队菜单、`PlayerBar` 第 6 枚带角标队列按钮与窄窗三档零碰撞、`PlayQueueDrawer` 覆盖抽屉与 `Ctrl+L`/`Esc` 快捷键；验收完成 2026-12-23 |
+| 39 | **ReplayGain 响度均衡与本地 EBU R128 扫描（Core + WPF）**：纯 C# `ITU-R BS.1770-5` / ReplayGain 2.0（`-18.0 LUFS`、全采样率 K-weighting、4× True Peak）与独立本地侧车缓存 `replaygain-cache.json`（绝不修改原音频文件），`ATL.Track` 已有标签优先 + `IReplayGainService` 低优先级手动后台扫描与清缓存复位，`GaplessSampleProvider` 槽位级采样边界精确增益与 10 ms 平滑斜坡（`IPlaybackService` 25 成员零膨胀、`D-player.WinUI` 0 diff），设置弹窗统一配置与全场景右键扫描入口，`TrackInfoView` 仅在有响度数据时展示中文状态与悬停详情；验收完成 2026-12-24 |
 
 WinUI 壳保留但不再新增功能；后续开发在 Core + WPF。Avalonia 全量重构仅为未来可能（未排期、未选型）。
 
@@ -140,5 +145,5 @@ WinUI 壳保留但不再新增功能；后续开发在 Core + WPF。Avalonia 全
 - [项目架构与模块详解](docs/PROJECT.md)
 - [耦合分析与隐式契约](docs/COUPLING.md)
 - [文档地图](docs/README.md) · [历史归档](docs/archive/README.md)
-- 最近验收：[Phase 37](docs/PHASE37-ACCEPTANCE.md) · [Phase 36](docs/PHASE36-ACCEPTANCE.md) · [Phase 35](docs/PHASE35-ACCEPTANCE.md) · [Phase 34](docs/PHASE34-ACCEPTANCE.md) · [Phase 33](docs/PHASE33-ACCEPTANCE.md) · [Phase 32](docs/PHASE32-ACCEPTANCE.md) · [Phase 31](docs/PHASE31-ACCEPTANCE.md) · [Phase 30](docs/PHASE30-ACCEPTANCE.md) · [Phase 29](docs/PHASE29-ACCEPTANCE.md) · [Phase 28](docs/PHASE28-ACCEPTANCE.md) · [Phase 27](docs/PHASE27-ACCEPTANCE.md) · [Phase 26](docs/PHASE26-ACCEPTANCE.md) · [Phase 25](docs/PHASE25-ACCEPTANCE.md) · [Phase 24](docs/PHASE24-ACCEPTANCE.md)
+- 最近验收：[Phase 39](docs/PHASE39-ACCEPTANCE.md) · [Phase 38](docs/PHASE38-ACCEPTANCE.md) · [Phase 37](docs/PHASE37-ACCEPTANCE.md) · [Phase 36](docs/PHASE36-ACCEPTANCE.md) · [Phase 35](docs/PHASE35-ACCEPTANCE.md) · [Phase 34](docs/PHASE34-ACCEPTANCE.md) · [Phase 33](docs/PHASE33-ACCEPTANCE.md) · [Phase 32](docs/PHASE32-ACCEPTANCE.md) · [Phase 31](docs/PHASE31-ACCEPTANCE.md) · [Phase 30](docs/PHASE30-ACCEPTANCE.md) · [Phase 29](docs/PHASE29-ACCEPTANCE.md) · [Phase 28](docs/PHASE28-ACCEPTANCE.md) · [Phase 27](docs/PHASE27-ACCEPTANCE.md) · [Phase 26](docs/PHASE26-ACCEPTANCE.md) · [Phase 25](docs/PHASE25-ACCEPTANCE.md) · [Phase 24](docs/PHASE24-ACCEPTANCE.md)
 - 历史验收与 WinUI 决策：[Phase 22](docs/PHASE22-ACCEPTANCE.md) · [Phase 21](docs/PHASE21-ACCEPTANCE.md) · [Phase 20 对比](docs/PHASE20-COMPARISON.md)

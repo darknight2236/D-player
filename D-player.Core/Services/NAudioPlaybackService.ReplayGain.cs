@@ -49,9 +49,9 @@ public sealed partial class NAudioPlaybackService
 
     private ReplayGainConfigSnapshot AdvanceReplayGainConfigSnapshot(ReplayGainConfig fallbackConfig)
     {
-        var effectiveConfig = _replayGainService?.Config ?? fallbackConfig;
         lock (_replayGainConfigLock)
         {
+            var effectiveConfig = _replayGainService?.Config ?? fallbackConfig;
             var next = new ReplayGainConfigSnapshot(_replayGainConfigSnapshot.Version + 1, effectiveConfig);
             Volatile.Write(ref _replayGainConfigSnapshot, next);
             return next;

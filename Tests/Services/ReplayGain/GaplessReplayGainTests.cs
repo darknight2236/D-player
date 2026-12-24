@@ -386,6 +386,35 @@ public sealed class GaplessReplayGainTests
     }
 
     [Fact]
+    public async Task NAudioPlaybackService_RapidConfigUpdates_StaleDelayedCallback_CannotRollBack()
+    {
+        var trackA = TrackFor(@"C:\music\cfg_race.flac");
+        var dataA = new ReplayGainTrackData(-6.0, 0.9, -10.0, 0.9, ReplayGainDataSource.FileTag, ReplayGainDataSource.FileTag);
+        var offCfg = ReplayGainConfig.Create(ReplayGainMode.Off, 0.0, 0.0, true);
+        var trackCfg = ReplayGainConfig.Create(ReplayGainMode.Track, 0.0, 0.0, true);
+        var albumCfg = ReplayGainConfig.Create(ReplayGainMode.Album, 0.0, 0.0, true);
+        var albumGain = ReplayGainCalculator.Compute(albumCfg, dataA, preferAlbumGain: true).LinearGain;
+        var output = new FakeWavePlayer();
+        var rgService = new StubReplayGainService(offCfg);
+        rgService.TrackData[trackA.FilePath] = dataA;
+        using var sync = new QueuedSynchronizationContext();
+        using var service = new NAudioPlaybackService(
+            new FakeAudioSourceFactory(_ => new FakeAudioSource(TimeSpan.FromSeconds(4), RepeatConstant(0.8f, 1200))),
+            new FakeAudioOutputFactory(() => output), sync, rgService);
+        service.Volume = 1.0f;
+        await service.LoadAsync(trackA);
+        service.Play();
+        rgService.UpdateConfig(trackCfg);
+        rgService.UpdateConfig(albumCfg);
+        rgService.RaiseConfigChanged(trackCfg); // 模拟并发下晚到的旧配置回调
+        DrainQueued(sync);
+        Assert.Equal(ReplayGainMode.Album, rgService.CurrentPlaybackState.Resolution.EffectiveMode);
+        Assert.Equal(-10.0, rgService.CurrentPlaybackState.Resolution.AppliedGainDb, 1e-6);
+        var samples = PullFloats(output, 1200);
+        Assert.Equal(0.8f * albumGain, samples[1100], 1e-5f);
+    }
+
+    [Fact]
     public async Task NAudioPlaybackService_TrackDataUpdated_AndNextContextChanged_RefreshLiveChainWithoutRebuild()
     {
         var trackA = TrackFor(@"C:\music\live_a.flac");
@@ -548,6 +577,8 @@ public sealed class GaplessReplayGainTests
             Volatile.Write(ref _currentState, snapshot);
             ActivePlaybackStateChanged?.Invoke(snapshot);
         }
+
+        public void RaiseConfigChanged(ReplayGainConfig config) => ConfigChanged?.Invoke(config);
 
         public void RaiseTrackDataUpdated(IReadOnlySet<string> updatedPaths) =>
             TrackDataUpdated?.Invoke(updatedPaths);

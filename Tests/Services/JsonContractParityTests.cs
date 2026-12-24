@@ -70,6 +70,10 @@ public sealed class JsonContractParityTests
             CloseToTray = true,
             TrackInfoCoverCollapsed = true,
             EqualizerBands = new double[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 },
+            ReplayGainMode = "Album",
+            ReplayGainPreampWithRgDb = -2.5,
+            ReplayGainPreampWithoutRgDb = 3.0,
+            ReplayGainPreventClipping = false,
         };
 
         Assert.Equal(
@@ -96,5 +100,37 @@ public sealed class JsonContractParityTests
         Assert.Equal(
             JsonSerializer.Serialize(cache, Reflection),
             JsonSerializer.Serialize(cache, SourceGen));
+    }
+
+    [Fact]
+    public void ReplayGainCacheDocument_SourceGenMatchesReflection()
+    {
+        var document = new ReplayGainCacheDocument
+        {
+            SchemaVersion = 1,
+            Entries = new Dictionary<string, ReplayGainCacheEntry>(StringComparer.OrdinalIgnoreCase)
+            {
+                [@"C:\MUSIC\A.FLAC"] = new ReplayGainCacheEntry(
+                    FileSizeBytes: 12345678,
+                    LastWriteTimeUtcTicks: 638700000000000000L,
+                    TrackGainDb: -6.42,
+                    TrackPeak: 0.987654,
+                    AlbumGainDb: -7.15,
+                    AlbumPeak: 0.998877,
+                    IsScanFailed: false),
+                [@"C:\MUSIC\BROKEN.MP3"] = new ReplayGainCacheEntry(
+                    FileSizeBytes: 1024,
+                    LastWriteTimeUtcTicks: 638700000000000001L,
+                    TrackGainDb: null,
+                    TrackPeak: null,
+                    AlbumGainDb: null,
+                    AlbumPeak: null,
+                    IsScanFailed: true),
+            },
+        };
+
+        Assert.Equal(
+            JsonSerializer.Serialize(document, Reflection),
+            JsonSerializer.Serialize(document, SourceGen));
     }
 }

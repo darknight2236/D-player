@@ -174,4 +174,42 @@ public sealed class JsonSettingsPersistenceTests : IDisposable
         var roundTripped = await persistence.LoadAsync();
         Assert.Equal([@"D:\Music\Lyrics", @"E:\Lrc"], roundTripped.LyricsFolders);
     }
+
+    [Fact]
+    public async Task LoadAndUpdate_ReplayGainSettings_DefaultsOffOnLegacyJson_AndRoundTrips()
+    {
+        Directory.CreateDirectory(_dir);
+        var path = Path.Combine(_dir, "settings.json");
+        await File.WriteAllTextAsync(
+            path,
+            """
+            {
+              "DefaultVolume": 0.75,
+              "OutputMode": "WasapiShared"
+            }
+            """,
+            TestContext.Current.CancellationToken);
+
+        var persistence = new JsonSettingsPersistence(new DPlayerDataPaths { Root = _dir });
+
+        var legacy = await persistence.LoadAsync();
+        Assert.Equal("Off", legacy.ReplayGainMode);
+        Assert.Equal(0.0, legacy.ReplayGainPreampWithRgDb);
+        Assert.Equal(0.0, legacy.ReplayGainPreampWithoutRgDb);
+        Assert.True(legacy.ReplayGainPreventClipping);
+
+        await persistence.UpdateAsync(s => s with
+        {
+            ReplayGainMode = "Album",
+            ReplayGainPreampWithRgDb = -1.5,
+            ReplayGainPreampWithoutRgDb = 2.5,
+            ReplayGainPreventClipping = false,
+        });
+
+        var roundTripped = await persistence.LoadAsync();
+        Assert.Equal("Album", roundTripped.ReplayGainMode);
+        Assert.Equal(-1.5, roundTripped.ReplayGainPreampWithRgDb);
+        Assert.Equal(2.5, roundTripped.ReplayGainPreampWithoutRgDb);
+        Assert.False(roundTripped.ReplayGainPreventClipping);
+    }
 }

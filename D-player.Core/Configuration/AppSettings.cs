@@ -89,4 +89,18 @@ public sealed record AppSettings
 
     /// <summary>EQ 当前预设名（手动偏离即 "Custom"）。</summary>
     public string EqualizerPreset { get; init; } = "Flat";
+
+    // ====== Phase 39: ReplayGain 响度均衡 ======
+
+    /// <summary>ReplayGain 模式：Off / Auto / Track / Album。</summary>
+    public string ReplayGainMode { get; init; } = "Off";
+
+    /// <summary>含 ReplayGain 标签曲目的前置增益 dB（-12 ~ +12）。</summary>
+    public double ReplayGainPreampWithRgDb { get; init; } = 0.0;
+
+    /// <summary>无 ReplayGain 标签曲目的前置增益 dB（-12 ~ +12）。</summary>
+    public double ReplayGainPreampWithoutRgDb { get; init; } = 0.0;
+
+    /// <summary>是否根据 Peak 值限制增益以防削波（默认开启）。</summary>
+    public bool ReplayGainPreventClipping { get; init; } = true;
 }

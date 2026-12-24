@@ -254,10 +254,18 @@ public sealed class PlayerViewModelReplayGainTests : IDisposable
             Assert.True(vm.HasReplayGainScanBanner);
             Assert.Equal("响度扫描完成：新增 7 首，跳过 2 首，失败 1 首", vm.ReplayGainScanBannerText);
 
+            var idleAfterClear = ReplayGainScanSnapshot.Idle(0);
+            _replayGain.ScanSnapshot.Returns(idleAfterClear);
+            _replayGain.ScanStateChanged += Raise.Event<Action<ReplayGainScanSnapshot>>(completed);
+
+            Assert.False(vm.IsReplayGainScanning);
+            Assert.False(vm.HasReplayGainScanBanner);
+            Assert.Equal(string.Empty, vm.ReplayGainScanBannerText);
+
             var canceled = new ReplayGainScanSnapshot(
                 ReplayGainScanPhase.Canceled, 4, 10, 3, 0, 1, null, 3);
             _replayGain.ScanSnapshot.Returns(canceled);
-            _replayGain.ScanStateChanged += Raise.Event<Action<ReplayGainScanSnapshot>>(completed);
+            _replayGain.ScanStateChanged += Raise.Event<Action<ReplayGainScanSnapshot>>(idleAfterClear);
 
             Assert.False(vm.IsReplayGainScanning);
             Assert.True(vm.HasReplayGainScanBanner);

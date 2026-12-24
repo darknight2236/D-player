@@ -78,10 +78,11 @@ internal static class ReplayGainOfflineDecoder
                     throw new InvalidDataException($"Invalid wave format ({sampleRate} Hz, {channels} ch).");
 
                 var analyzer = new EbuR128Analyzer(sampleRate, channels);
-                var buffer = ArrayPool<float>.Shared.Rent(DecodeBufferLength);
+                int alignedLength = Math.Max(channels, (DecodeBufferLength / channels) * channels);
+                var buffer = ArrayPool<float>.Shared.Rent(alignedLength);
                 try
                 {
-                    var span = buffer.AsSpan(0, DecodeBufferLength);
+                    var span = buffer.AsSpan(0, alignedLength);
                     while (!ct.IsCancellationRequested)
                     {
                         var read = provider.Read(span);

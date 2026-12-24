@@ -70,6 +70,25 @@ internal sealed class ReplayGainScanCoordinator
     public void RefreshIdleCachedCount(int cachedTrackCount) => UpdateCachedCount(cachedTrackCount, idleOnly: true);
     public void NotifyCachedTrackCount(int cachedTrackCount) => UpdateCachedCount(cachedTrackCount, idleOnly: false);
 
+    public void ResetAfterClear()
+    {
+        ReplayGainScanSnapshot snapshot;
+        lock (_stateLock)
+        {
+            _phase = ReplayGainScanPhase.Idle;
+            _completedCount = 0;
+            _totalCount = 0;
+            _scannedCount = 0;
+            _skippedCount = 0;
+            _failedCount = 0;
+            _currentTrackName = null;
+            _cachedTrackCount = 0;
+            snapshot = BuildSnapshotLocked();
+        }
+
+        _raiseScanStateChanged(snapshot);
+    }
+
     public void Enqueue(ReplayGainScanRequest request)
     {
         var normalizedGroups = ReplayGainOfflineDecoder.NormalizeGroups(request.Groups, _normalizeKeyOrFallback);

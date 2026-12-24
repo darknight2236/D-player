@@ -296,7 +296,7 @@ public sealed class ReplayGainServiceTests : IDisposable
         using var service = CreateService(cache, _ => new SineWaveProvider(0.3f));
 
         await RunScanAndWaitAsync(service, new([new(null, false, false, [f1])]), ReplayGainScanPhase.Completed, ct);
-        Assert.Equal(1, service.CachedTrackCount);
+        Assert.Equal((1, ReplayGainScanPhase.Completed, 1), (service.CachedTrackCount, service.ScanSnapshot.Phase, service.ScanSnapshot.ScannedCount));
 
         service.ReportActivePlaybackState(activePath, ReplayGainTrackData.Empty, false, ReplayGainResolution.Disabled);
         IReadOnlySet<string>? updated = null;
@@ -304,7 +304,11 @@ public sealed class ReplayGainServiceTests : IDisposable
 
         await service.ClearCacheAsync(ct);
 
-        Assert.Equal((0, 0), (service.CachedTrackCount, service.ScanSnapshot.CachedTrackCount));
+        Assert.Equal(
+            (0, ReplayGainScanPhase.Idle, 0, 0, 0, 0, 0, (string?)null, 0),
+            (service.CachedTrackCount, service.ScanSnapshot.Phase, service.ScanSnapshot.CompletedCount,
+                service.ScanSnapshot.TotalCount, service.ScanSnapshot.ScannedCount, service.ScanSnapshot.SkippedCount,
+                service.ScanSnapshot.FailedCount, service.ScanSnapshot.CurrentTrackName, service.ScanSnapshot.CachedTrackCount));
         Assert.NotNull(updated);
         Assert.Contains(f1, updated, StringComparer.OrdinalIgnoreCase);
         Assert.Contains(activePath, updated, StringComparer.OrdinalIgnoreCase);

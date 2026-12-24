@@ -295,7 +295,7 @@ public sealed class ReplayGainService : IReplayGainService
             if (CurrentPlaybackState.FilePath is { Length: > 0 } activePath)
                 affectedPaths.Add(activePath);
 
-            _scanCoordinator.NotifyCachedTrackCount(0);
+            _scanCoordinator.ResetAfterClear();
 
             if (affectedPaths.Count > 0)
                 TrackDataUpdated?.Invoke(affectedPaths);

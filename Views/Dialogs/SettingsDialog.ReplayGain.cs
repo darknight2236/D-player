@@ -39,10 +39,9 @@ public partial class SettingsDialog
     private LibraryViewModel? _libraryViewModel;
     private bool _replayGainLoaded;
     private bool _replayGainScanSubscribed;
-    private bool _isClosed;
+    private volatile bool _isClosed;
     private bool _isClearingReplayGainCache;
     private ReplayGainConfig? _savedReplayGainConfig;
-    private ReplayGainScanSnapshot? _suppressedSummarySnapshot;
 
     private void InitializeReplayGain(
         IReplayGainService? replayGainService,
@@ -237,7 +236,6 @@ public partial class SettingsDialog
             return;
         }
 
-        _suppressedSummarySnapshot = null;
         _replayGainService.EnqueueScan(request);
     }
 
@@ -258,7 +256,6 @@ public partial class SettingsDialog
         try
         {
             await _replayGainService.ClearCacheAsync().ConfigureAwait(true);
-            _suppressedSummarySnapshot = _replayGainService.ScanSnapshot;
         }
         catch (Exception ex)
         {
@@ -288,7 +285,6 @@ public partial class SettingsDialog
 
         if (snapshot.IsScanning)
         {
-            _suppressedSummarySnapshot = null;
             var pct = snapshot.TotalCount > 0
                 ? Math.Clamp(100.0 * snapshot.CompletedCount / snapshot.TotalCount, 0.0, 100.0)
                 : 0.0;
@@ -315,7 +311,7 @@ public partial class SettingsDialog
 
         var statusText = $"已缓存 {cachedCount} 首曲目";
         bool hasSummary = (snapshot.ScannedCount + snapshot.SkippedCount + snapshot.FailedCount) > 0;
-        if (hasSummary && snapshot != _suppressedSummarySnapshot)
+        if (hasSummary)
         {
             if (snapshot.Phase == ReplayGainScanPhase.Completed)
             {

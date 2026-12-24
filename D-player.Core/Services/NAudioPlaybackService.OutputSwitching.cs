@@ -24,6 +24,8 @@ public sealed partial class NAudioPlaybackService
             Track track;
             TimeSpan resumePos;
             long activeTransitionSeq;
+            ReplayGainTrackData rgData;
+            bool preferAlbumGain;
             PlayState priorNonPlayingState;
             long cancelVersion;
             ChainBuildConfig config;
@@ -36,7 +38,8 @@ public sealed partial class NAudioPlaybackService
                 if (!attachOutput && old.Output == null && _state != PlayState.Playing) return;
 
                 wasPlaying = _state == PlayState.Playing;
-                (track, resumePos, activeTransitionSeq) = old.Gapless.SnapshotActiveStateWithSeq();
+                (_, track, resumePos, activeTransitionSeq, rgData, preferAlbumGain, _) =
+                    old.Gapless.SnapshotActiveStateWithReplayGain();
                 priorNonPlayingState = (_state == PlayState.Stopped && resumePos == TimeSpan.Zero)
                     ? PlayState.Stopped
                     : PlayState.Paused;
@@ -63,7 +66,9 @@ public sealed partial class NAudioPlaybackService
                         allowHeadlessOnOutputUnavailable: true,
                         config,
                         out outputUnavailable,
-                        initialTransitionSeq: activeTransitionSeq);
+                        initialTransitionSeq: activeTransitionSeq,
+                        initialReplayGainData: rgData,
+                        initialPreferAlbumGain: preferAlbumGain);
                 }
                 catch (Exception ex)
                 {
@@ -89,7 +94,7 @@ public sealed partial class NAudioPlaybackService
             bool install;
             long session = 0;
             bool startPolling = false;
-            (Track Track, long Version)? pendingReArm = null;
+            (Track Track, bool PreferAlbumGain, long Version)? pendingReArm = null;
             lock (_chainGate)
             {
                 install = !_disposed && cancelVersion == _loadCancelVersion && newChain != null;
@@ -158,6 +163,8 @@ public sealed partial class NAudioPlaybackService
             Track track;
             TimeSpan resumePos;
             long activeTransitionSeq;
+            ReplayGainTrackData rgData;
+            bool preferAlbumGain;
             ChainBuildConfig config;
 
             lock (_chainGate)
@@ -165,12 +172,13 @@ public sealed partial class NAudioPlaybackService
                 if (_disposed || !ReferenceEquals(_current, targetChain) || intentVersion != _playIntentVersion)
                     return;
 
-                (track, resumePos, activeTransitionSeq) = targetChain.Gapless.SnapshotActiveStateWithSeq();
+                (_, track, resumePos, activeTransitionSeq, rgData, preferAlbumGain, _) =
+                    targetChain.Gapless.SnapshotActiveStateWithReplayGain();
                 config = SnapshotBuildConfigLocked();
             }
 
             var buildResult = await Task.Run(
-                () => TryBuildAttachedChain(track, resumePos, config, activeTransitionSeq))
+                () => TryBuildAttachedChain(track, resumePos, config, activeTransitionSeq, rgData, preferAlbumGain))
                 .ConfigureAwait(false);
 
             if (buildResult.OutputError != null)
@@ -218,7 +226,7 @@ public sealed partial class NAudioPlaybackService
             long session = 0;
             TimeSpan finalResumePos = resumePos;
             AudioOutputUnavailableException? playFailed = null;
-            (Track Track, long Version)? pendingReArm = null;
+            (Track Track, bool PreferAlbumGain, long Version)? pendingReArm = null;
 
             lock (_chainGate)
             {
@@ -280,7 +288,9 @@ public sealed partial class NAudioPlaybackService
         bool allowHeadlessOnOutputUnavailable,
         ChainBuildConfig config,
         out AudioOutputUnavailableException? outputUnavailable,
-        long initialTransitionSeq = 0)
+        long initialTransitionSeq = 0,
+        ReplayGainTrackData? initialReplayGainData = null,
+        bool initialPreferAlbumGain = false)
     {
         outputUnavailable = null;
         GaplessSampleProvider? gapless = null;
@@ -291,7 +301,8 @@ public sealed partial class NAudioPlaybackService
         try
         {
             (gapless, var equalizer, aggregator, var volumeProvider) =
-                OpenSourceAndPipeline(track, initialPosition, config, initialTransitionSeq);
+                OpenSourceAndPipeline(
+                    track, initialPosition, config, initialTransitionSeq, initialReplayGainData, initialPreferAlbumGain);
 
             if (attachOutput)
             {
@@ -322,7 +333,12 @@ public sealed partial class NAudioPlaybackService
     }
 
     private AttachBuildResult TryBuildAttachedChain(
-        Track track, TimeSpan resumePos, ChainBuildConfig config, long initialTransitionSeq = 0)
+        Track track,
+        TimeSpan resumePos,
+        ChainBuildConfig config,
+        long initialTransitionSeq = 0,
+        ReplayGainTrackData? initialReplayGainData = null,
+        bool initialPreferAlbumGain = false)
     {
         IWavePlayer? output = null;
         GaplessSampleProvider? gapless = null;
@@ -341,7 +357,8 @@ public sealed partial class NAudioPlaybackService
             }
 
             (gapless, var equalizer, aggregator, var volumeProvider) =
-                OpenSourceAndPipeline(track, resumePos, config, initialTransitionSeq);
+                OpenSourceAndPipeline(
+                    track, resumePos, config, initialTransitionSeq, initialReplayGainData, initialPreferAlbumGain);
 
             try
             {
@@ -365,7 +382,12 @@ public sealed partial class NAudioPlaybackService
 
     private (GaplessSampleProvider Gapless, EqualizerSampleProvider Equalizer, SampleAggregator Aggregator, VolumeSampleProvider Volume)
         OpenSourceAndPipeline(
-            Track track, TimeSpan? initialPosition, ChainBuildConfig config, long initialTransitionSeq)
+            Track track,
+            TimeSpan? initialPosition,
+            ChainBuildConfig config,
+            long initialTransitionSeq,
+            ReplayGainTrackData? initialReplayGainData,
+            bool initialPreferAlbumGain)
     {
         var source = _sourceFactory.Create(track.FilePath);
         GaplessSampleProvider? gapless = null;
@@ -376,7 +398,10 @@ public sealed partial class NAudioPlaybackService
                 source.CurrentTime = ClampToDuration(pos, source.TotalTime);
 
             // Phase 34: GaplessSampleProvider → EqualizerSampleProvider → SampleAggregator → VolumeSampleProvider
-            gapless = new GaplessSampleProvider(track, source, initialTransitionSeq: initialTransitionSeq);
+            gapless = new GaplessSampleProvider(
+                track, source, initialTransitionSeq: initialTransitionSeq,
+                initialReplayGainConfig: config.ReplayGainConfig,
+                initialTrackData: initialReplayGainData, initialPreferAlbumGain: initialPreferAlbumGain);
             var equalizer = new EqualizerSampleProvider(gapless, config.EqConfig);
             aggregator = new SampleAggregator(equalizer, config.SpectrumConfig);
             var volumeProvider = new VolumeSampleProvider(aggregator) { Volume = config.Volume };
@@ -390,10 +415,10 @@ public sealed partial class NAudioPlaybackService
     }
 
     private ChainBuildConfig SnapshotBuildConfigLocked() =>
-        new(_volume, _equalizerConfig, _spectrumConfig);
+        new(_volume, _equalizerConfig, _spectrumConfig, CurrentReplayGainConfig);
 
     private readonly record struct ChainBuildConfig(
-        float Volume, EqualizerConfig EqConfig, SpectrumConfig SpectrumConfig);
+        float Volume, EqualizerConfig EqConfig, SpectrumConfig SpectrumConfig, ReplayGainConfig ReplayGainConfig);
 
     private PlaybackChain FinalizeChain(
         GaplessSampleProvider gapless,
@@ -435,6 +460,7 @@ public sealed partial class NAudioPlaybackService
         chain.Volume.Volume = _volume;
         chain.Aggregator.Enabled = _spectrumConfig.Enabled;
         chain.Equalizer.Update(_equalizerConfig);
+        ApplyLiveReplayGainConfigLocked(chain);
     }
 
     private bool TryStartOutputLocked(PlaybackChain chain, out long session, out Exception? failure)
@@ -472,7 +498,10 @@ public sealed partial class NAudioPlaybackService
         _syncContext.Post(_ =>
         {
             if (ReferenceEquals(Volatile.Read(ref _current), chain))
+            {
+                ReportChainActiveReplayGainState(chain);
                 PositionChanged?.Invoke(position);
+            }
         }, null);
     }
 

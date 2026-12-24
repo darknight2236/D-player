@@ -25,6 +25,7 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
     private readonly SynchronizationContext _syncContext;
     private readonly IAudioSourceFactory _sourceFactory;
     private readonly IAudioOutputFactory _outputFactory;
+    private readonly IReplayGainService? _replayGainService;
 
     /// <summary>
     /// 链发布闸门：只保护 _current 引用与随链配置快照的交接，持锁时间是几次字段读写。
@@ -170,22 +171,26 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
     }
 
     [ActivatorUtilitiesConstructor]
-    public NAudioPlaybackService(IAudioOutputFactory outputFactory)
+    public NAudioPlaybackService(IAudioOutputFactory outputFactory, IReplayGainService? replayGainService = null)
         : this(
             new MediaFoundationAudioSourceFactory(),
             outputFactory,
-            SynchronizationContext.Current ?? new SynchronizationContext())
+            SynchronizationContext.Current ?? new SynchronizationContext(),
+            replayGainService)
     {
     }
 
     internal NAudioPlaybackService(
         IAudioSourceFactory sourceFactory,
         IAudioOutputFactory outputFactory,
-        SynchronizationContext syncContext)
+        SynchronizationContext syncContext,
+        IReplayGainService? replayGainService = null)
     {
         _sourceFactory = sourceFactory ?? throw new ArgumentNullException(nameof(sourceFactory));
         _outputFactory = outputFactory ?? throw new ArgumentNullException(nameof(outputFactory));
         _syncContext = syncContext ?? throw new ArgumentNullException(nameof(syncContext));
+        _replayGainService = replayGainService;
+        SubscribeReplayGainEvents();
     }
 
     /// <summary>
@@ -197,6 +202,7 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
     {
         ArgumentNullException.ThrowIfNull(track);
         if (_disposed) throw new ObjectDisposedException(nameof(NAudioPlaybackService));
+        bool preferAlbum = _replayGainService?.ConsumeActivePlaybackContext(track.FilePath) ?? false;
 
         await _loadGate.WaitAsync().ConfigureAwait(false);
         try
@@ -226,13 +232,16 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
                 chain = await Task.Run(() =>
                 {
                     old?.Dispose();
+                    var rgData = ResolveReplayGainData(track.FilePath);
                     return BuildChain(
                         track,
                         null,
                         attachOutput: attachOutput,
                         allowHeadlessOnOutputUnavailable: true,
                         config,
-                        out _);
+                        out _,
+                        initialReplayGainData: rgData,
+                        initialPreferAlbumGain: preferAlbum);
                 }).ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -280,6 +289,7 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
             {
                 if (!ReferenceEquals(Volatile.Read(ref _current), chain)) return;
                 var activeTrack = chain.Gapless.ActiveTrack;
+                ReportChainActiveReplayGainState(chain);
                 PositionChanged?.Invoke(TimeSpan.Zero);
                 DurationChanged?.Invoke(activeTrack.Duration);
                 TrackChanged?.Invoke(activeTrack);
@@ -297,7 +307,7 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
         long attachIntent = 0;
         PlaybackChain? chainToAttach = null;
         PlaybackChain? startedChain = null;
-        (Track Track, long Version)? pendingReArm = null;
+        (Track Track, bool PreferAlbumGain, long Version)? pendingReArm = null;
 
         lock (_chainGate)
         {
@@ -410,6 +420,7 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
         }
 
         old?.Dispose();
+        ClearActiveReplayGainStateOnUiThread();
         RaiseOnUIThread(TrackChanged, (Track?)null);
         RaiseOnUIThread(DurationChanged, TimeSpan.Zero);
         RaiseOnUIThread(PositionChanged, TimeSpan.Zero);
@@ -531,6 +542,8 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
             _current = null;
             if (old != null) old.StopRequested = true;
         }
+        UnsubscribeReplayGainEvents();
         old?.Dispose();
+        ClearActiveReplayGainStateImmediate();
     }
 }

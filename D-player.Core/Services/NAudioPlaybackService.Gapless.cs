@@ -7,6 +7,9 @@ public sealed partial class NAudioPlaybackService
     /// <summary>调用方期望在当前链（或热切/补挂后的新链）上预装载的下一曲。</summary>
     private Track? _desiredNextTrack;
 
+    /// <summary>期望下一曲的专辑增益上下文，随热切/补挂重装保留，并支持 NextContextChanged 实时更新。</summary>
+    private bool _desiredNextPreferAlbumGain;
+
     /// <summary>预装载代际：SetNextTrackAsync / LoadAsync / Stop / Unload / Dispose / 重装均递增。</summary>
     private long _nextTrackVersion;
 
@@ -25,6 +28,7 @@ public sealed partial class NAudioPlaybackService
 
     public Task SetNextTrackAsync(Track? track)
     {
+        bool nextPreferAlbum = track is not null && (_replayGainService?.ConsumeNextPlaybackContext(track.FilePath) ?? false);
         if (track is null)
         {
             IDisposable? detached;
@@ -46,6 +50,7 @@ public sealed partial class NAudioPlaybackService
                 return Task.CompletedTask;
 
             _desiredNextTrack = track;
+            _desiredNextPreferAlbumGain = nextPreferAlbum;
             version = ++_nextTrackVersion;
             chain = _current;
         }
@@ -53,15 +58,20 @@ public sealed partial class NAudioPlaybackService
         if (chain is null || chain.StopRequested)
             return Task.CompletedTask;
 
-        var task = PrepareNextOnChainAsync(chain, track, version);
+        var task = PrepareNextOnChainAsync(chain, track, nextPreferAlbum, version);
         Volatile.Write(ref _pendingNextTrackTask, task);
         return task;
     }
 
-    private Task PrepareNextOnChainAsync(PlaybackChain targetChain, Track track, long version) =>
+    private Task PrepareNextOnChainAsync(
+        PlaybackChain targetChain,
+        Track track,
+        bool preferAlbumGain,
+        long version) =>
         Task.Run(() =>
         {
             IAudioSource? candidate = null;
+            ReplayGainTrackData rgData;
             try
             {
                 candidate = _sourceFactory.Create(track.FilePath);
@@ -73,6 +83,8 @@ public sealed partial class NAudioPlaybackService
                     ClearNextIfVersionCurrent(targetChain, version);
                     return;
                 }
+
+                rgData = ResolveReplayGainData(track.FilePath);
             }
             catch
             {
@@ -82,6 +94,7 @@ public sealed partial class NAudioPlaybackService
             }
 
             bool armed = false;
+            ReplayGainConfig? armedConfig = null;
             lock (_chainGate)
             {
                 if (!_disposed
@@ -89,11 +102,28 @@ public sealed partial class NAudioPlaybackService
                     && ReferenceEquals(_current, targetChain)
                     && !targetChain.StopRequested)
                 {
-                    armed = targetChain.Gapless.TryArmNext(track, candidate, version);
+                    armedConfig = CurrentReplayGainConfig;
+                    var effectivePreferAlbum = GaplessSampleProvider.PathsEqual(_desiredNextTrack?.FilePath, track.FilePath)
+                        ? _desiredNextPreferAlbumGain
+                        : preferAlbumGain;
+
+                    armed = targetChain.Gapless.TryArmNext(
+                        track,
+                        candidate,
+                        version,
+                        armedConfig,
+                        rgData,
+                        effectivePreferAlbum);
                 }
             }
 
-            if (!armed)
+            if (armed)
+            {
+                var latestConfig = CurrentReplayGainConfig;
+                if (!ReferenceEquals(latestConfig, armedConfig))
+                    targetChain.Gapless.UpdateReplayGainConfig(latestConfig);
+            }
+            else
             {
                 try { candidate.Dispose(); } catch { }
             }
@@ -118,10 +148,11 @@ public sealed partial class NAudioPlaybackService
     private void ResetDesiredNextTrackLocked()
     {
         _desiredNextTrack = null;
+        _desiredNextPreferAlbumGain = false;
         _nextTrackVersion++;
     }
 
-    private (Track Track, long Version)? ScheduleReArmNextTrackLocked(PlaybackChain newChain)
+    private (Track Track, bool PreferAlbumGain, long Version)? ScheduleReArmNextTrackLocked(PlaybackChain newChain)
     {
         if (_desiredNextTrack is not { } desired || newChain.StopRequested)
             return null;
@@ -130,15 +161,17 @@ public sealed partial class NAudioPlaybackService
             return null;
 
         var version = ++_nextTrackVersion;
-        return (desired, version);
+        return (desired, _desiredNextPreferAlbumGain, version);
     }
 
-    private void StartScheduledReArm(PlaybackChain newChain, (Track Track, long Version)? pendingReArm)
+    private void StartScheduledReArm(
+        PlaybackChain newChain,
+        (Track Track, bool PreferAlbumGain, long Version)? pendingReArm)
     {
         if (pendingReArm is not { } item)
             return;
 
-        var task = PrepareNextOnChainAsync(newChain, item.Track, item.Version);
+        var task = PrepareNextOnChainAsync(newChain, item.Track, item.PreferAlbumGain, item.Version);
         Volatile.Write(ref _pendingNextTrackTask, task);
     }
 
@@ -192,6 +225,7 @@ public sealed partial class NAudioPlaybackService
         if (transitionSeq > 0 && transitionSeq > Volatile.Read(ref _publishedTransitionSeq))
         {
             Volatile.Write(ref _publishedTransitionSeq, transitionSeq);
+            ReportChainActiveReplayGainState(expectedChain);
             PositionChanged?.Invoke(position);
             DurationChanged?.Invoke(actualTrack.Duration);
             TrackChanged?.Invoke(actualTrack);
@@ -200,6 +234,9 @@ public sealed partial class NAudioPlaybackService
         }
 
         if (postPositionEvenIfAlreadyPublished)
+        {
+            ReportChainActiveReplayGainState(expectedChain);
             PositionChanged?.Invoke(position);
+        }
     }
 }

@@ -127,8 +127,7 @@ public partial class PlaylistViewModel
         var sessionToken = _gaplessSessionToken;
         var refreshVersion = ++_gaplessRefreshVersion;
 
-        _pendingGaplessPreloadTask = ArmCandidateAsync(
-            candidate.Track, candidate.PreferAlbumGain, sessionToken, refreshVersion);
+        _pendingGaplessPreloadTask = ArmCandidateAsync(candidate.Track, sessionToken, refreshVersion);
     }
 
     private void ClearLocalGaplessTracking()
@@ -151,7 +150,7 @@ public partial class PlaylistViewModel
             _pendingGaplessPreloadTask = _player.SetNextTrackAsync(null);
     }
 
-    private async Task ArmCandidateAsync(Track candidate, bool preferAlbumGain, int sessionToken, long refreshVersion)
+    private async Task ArmCandidateAsync(Track candidate, int sessionToken, long refreshVersion)
     {
         Track enriched = candidate;
         try
@@ -176,7 +175,8 @@ public partial class PlaylistViewModel
             return;
         }
 
-        _replayGainService?.StageNextPlaybackContext(enriched.FilePath, preferAlbumGain);
+        // 去重短路更新 _armedPreferAlbumGain 时不递增 _gaplessRefreshVersion，此处须读取最新实时值
+        _replayGainService?.StageNextPlaybackContext(enriched.FilePath, _armedPreferAlbumGain);
         await _player.SetNextTrackAsync(enriched).ConfigureAwait(true);
     }
 

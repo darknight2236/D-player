@@ -325,6 +325,56 @@ public sealed class PlayerViewModelReplayGainTests : IDisposable
     }
 
     [Fact]
+    public async Task ArmCandidateAsync_ShuffleToggledMidFlight_StagesLatestPreferAlbumGain()
+    {
+        var preloadTcs = new TaskCompletionSource<Track>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var suspendTrack2Preload = false;
+        _metadataReader.ReadAsync(_track2Path)
+            .Returns(_ => suspendTrack2Preload ? preloadTcs.Task : Task.FromResult(MakeTrack(_track2Path)));
+
+        var playlists = new PlaylistsViewModel(
+            seed => new PlaylistViewModel(seed, _player, _fileDialog, _metadataReader, _playlistFiles, _replayGain),
+            _player, _fileDialog, Substitute.For<ILibraryScannerService>(),
+            _cache, _metadataReader, _playlistFiles, _rootScanner, _replayGain);
+
+        var seed = new Playlist(
+            Id: "pl-inflight",
+            Name: "Album Playlist",
+            Items: [_track1Path, _track2Path],
+            CurrentIndex: -1,
+            ShuffleEnabled: false,
+            RepeatMode: RepeatMode.Off);
+
+        playlists.Hydrate(new QueueState
+        {
+            Playlists = [seed],
+            CurrentPlaylistId = seed.Id,
+            ShuffleEnabled = false,
+            RepeatMode = RepeatMode.Off,
+        });
+
+        var playlist = playlists.Playlists[0];
+        _player.State.Returns(PlayState.Playing);
+        suspendTrack2Preload = true;
+
+        await playlists.HandleDoubleClickPlay(playlist, 0);
+        var preloadTask = playlist.PendingGaplessPreloadTask;
+        Assert.False(preloadTask.IsCompleted);
+        _replayGain.DidNotReceive().StageNextPlaybackContext(Arg.Any<string>(), Arg.Any<bool>());
+
+        // 在途预读期间切换 Shuffle：命中去重短路，不递增刷新版本，仅刷新 _armedPreferAlbumGain
+        playlists.ToggleShuffleCommand.Execute(null);
+        _replayGain.Received(1).UpdateNextPlaybackContext(_track2Path, false);
+
+        preloadTcs.SetResult(MakeTrack(_track2Path));
+        await preloadTask;
+
+        _replayGain.Received(1).StageNextPlaybackContext(_track2Path, false);
+        _replayGain.DidNotReceive().StageNextPlaybackContext(_track2Path, true);
+        await _player.Received(1).SetNextTrackAsync(Arg.Is<Track?>(t => t != null && t.FilePath == _track2Path));
+    }
+
+    [Fact]
     public async Task MainViewModel_CleanupAsync_AwaitsReplayGainServiceCleanup()
     {
         var cleanupTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

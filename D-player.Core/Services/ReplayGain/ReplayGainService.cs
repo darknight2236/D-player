@@ -173,7 +173,7 @@ public sealed class ReplayGainService : IReplayGainService
             var fileTags = SafeReadFileTags(filePath);
             ReplayGainCacheEntry? validEntry = null;
 
-            if (ReplayGainScanCoordinator.TryGetFileStamp(filePath, out var fileSize, out var lastWriteTicks))
+            if (ReplayGainOfflineDecoder.TryGetFileStamp(filePath, out var fileSize, out var lastWriteTicks))
                 validEntry = TryGetValidCacheEntry(filePath, fileSize, lastWriteTicks);
 
             return ReplayGainTagReader.MergeWithCache(fileTags, validEntry);
@@ -269,35 +269,41 @@ public sealed class ReplayGainService : IReplayGainService
     {
         ct.ThrowIfCancellationRequested();
 
-        await _scanCoordinator.CancelAndWaitAsync(ct).ConfigureAwait(false);
-
-        HashSet<string> affectedPaths;
-        await _cacheGate.WaitAsync(ct).ConfigureAwait(false);
+        await _scanCoordinator.BeginClearAsync(ct).ConfigureAwait(false);
         try
         {
-            await _cache.ClearAsync(ct).ConfigureAwait(false);
-
-            lock (_entriesLock)
+            HashSet<string> affectedPaths;
+            await _cacheGate.WaitAsync(ct).ConfigureAwait(false);
+            try
             {
-                affectedPaths = new HashSet<string>(_entries.Keys, StringComparer.OrdinalIgnoreCase);
-                _entries.Clear();
-                _cachedTrackCount = 0;
-                _cacheLoaded = true;
-                _cacheEpoch++;
+                await _cache.ClearAsync(ct).ConfigureAwait(false);
+
+                lock (_entriesLock)
+                {
+                    affectedPaths = new HashSet<string>(_entries.Keys, StringComparer.OrdinalIgnoreCase);
+                    _entries.Clear();
+                    _cachedTrackCount = 0;
+                    _cacheLoaded = true;
+                    _cacheEpoch++;
+                }
             }
+            finally
+            {
+                _cacheGate.Release();
+            }
+
+            if (CurrentPlaybackState.FilePath is { Length: > 0 } activePath)
+                affectedPaths.Add(activePath);
+
+            _scanCoordinator.NotifyCachedTrackCount(0);
+
+            if (affectedPaths.Count > 0)
+                TrackDataUpdated?.Invoke(affectedPaths);
         }
         finally
         {
-            _cacheGate.Release();
+            _scanCoordinator.EndClear();
         }
-
-        if (CurrentPlaybackState.FilePath is { Length: > 0 } activePath)
-            affectedPaths.Add(activePath);
-
-        _scanCoordinator.NotifyCachedTrackCount(0);
-
-        if (affectedPaths.Count > 0)
-            TrackDataUpdated?.Invoke(affectedPaths);
     }
 
     public Task CleanupAsync()

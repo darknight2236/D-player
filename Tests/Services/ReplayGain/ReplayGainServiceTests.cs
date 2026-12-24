@@ -338,6 +338,74 @@ public sealed class ReplayGainServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task CancelScan_FollowedImmediatelyByEnqueueScan_RunsNewScanWithoutDroppingIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var f1 = CreateDummyFile("race1.flac", 10);
+        var f2 = CreateDummyFile("race2.flac", 10);
+        var f3 = CreateDummyFile("race3.flac", 10);
+        var f2Started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var releaseF2 = new ManualResetEventSlim(false);
+
+        using var cache = CreateCache();
+        using var service = CreateService(cache, path =>
+            string.Equals(path, f2, StringComparison.OrdinalIgnoreCase)
+                ? new SineWaveProvider(0.3f, onFirstRead: () => { f2Started.TrySetResult(); releaseF2.Wait(TimeSpan.FromSeconds(5)); })
+                : new SineWaveProvider(0.3f));
+
+        service.EnqueueScan(new([new(null, false, false, [f1, f2])]));
+        await f2Started.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+        var canceled = WaitForNextPhaseAsync(service, ReplayGainScanPhase.Canceled);
+        var nextCompleted = WaitForNextRunCompletedAsync(service);
+
+        service.CancelScan();
+        service.EnqueueScan(new([new(null, false, false, [f3])]));
+        releaseF2.Set();
+
+        await canceled.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        await nextCompleted.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+        Assert.Equal((ReplayGainScanPhase.Completed, 1, 2), (service.ScanSnapshot.Phase, service.ScanSnapshot.ScannedCount, service.CachedTrackCount));
+        var doc = await cache.LoadAsync(ct);
+        Assert.Equal(2, doc.Entries.Count);
+        Assert.Contains(cache.NormalizeKey(f1), doc.Entries.Keys);
+        Assert.Contains(cache.NormalizeKey(f3), doc.Entries.Keys);
+    }
+
+    [Fact]
+    public async Task ClearCacheAsync_WithConcurrentEnqueueScan_DoesNotDropCommittedCountOrLeaveStaleEpoch()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var f1 = CreateDummyFile("epoch1.flac", 10);
+        var f2 = CreateDummyFile("epoch2.flac", 10);
+        var clearEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var releaseClear = new ManualResetEventSlim(false);
+
+        using var innerCache = CreateCache();
+        using var cache = new BlockingReplayGainCache(innerCache, clearEntered, releaseClear);
+        using var service = CreateService(cache, _ => new SineWaveProvider(0.3f));
+
+        await RunScanAndWaitAsync(service, new([new(null, false, false, [f1])]), ReplayGainScanPhase.Completed, ct);
+        Assert.Equal(1, service.CachedTrackCount);
+
+        var clearTask = service.ClearCacheAsync(ct);
+        await clearEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+        var nextCompleted = WaitForNextRunCompletedAsync(service);
+        service.EnqueueScan(new([new(null, false, false, [f2])]));
+        releaseClear.Set();
+
+        await clearTask.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        await nextCompleted.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+        Assert.Equal((ReplayGainScanPhase.Completed, 1, 1), (service.ScanSnapshot.Phase, service.ScanSnapshot.ScannedCount, service.CachedTrackCount));
+        var doc = await innerCache.LoadAsync(ct);
+        Assert.Single(doc.Entries);
+        Assert.Contains(innerCache.NormalizeKey(f2), doc.Entries.Keys);
+    }
+
+    [Fact]
     public async Task CleanupAsync_CancelsRunningScanAndFlushesCompletedEntries()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -409,6 +477,40 @@ public sealed class ReplayGainServiceTests : IDisposable
 
         service.ScanStateChanged += Handler;
         return tcs.Task;
+    }
+
+    private static Task WaitForNextRunCompletedAsync(IReplayGainService service)
+    {
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sawRunning = false;
+        void Handler(ReplayGainScanSnapshot snap)
+        {
+            if (snap.Phase == ReplayGainScanPhase.Running) { sawRunning = true; return; }
+            if (!sawRunning || snap.Phase != ReplayGainScanPhase.Completed) return;
+            service.ScanStateChanged -= Handler;
+            tcs.TrySetResult();
+        }
+
+        service.ScanStateChanged += Handler;
+        return tcs.Task;
+    }
+
+    private sealed class BlockingReplayGainCache(
+        IReplayGainCache inner,
+        TaskCompletionSource clearEntered,
+        ManualResetEventSlim releaseClear) : IReplayGainCache
+    {
+        public Task<ReplayGainCacheDocument> LoadAsync(CancellationToken ct = default) => inner.LoadAsync(ct);
+        public Task SaveAsync(ReplayGainCacheDocument document, CancellationToken ct = default) => inner.SaveAsync(document, ct);
+        public string NormalizeKey(string filePath) => inner.NormalizeKey(filePath);
+        public void Dispose() { }
+
+        public Task ClearAsync(CancellationToken ct = default) => Task.Run(async () =>
+        {
+            clearEntered.TrySetResult();
+            releaseClear.Wait(TimeSpan.FromSeconds(5), ct);
+            await inner.ClearAsync(ct).ConfigureAwait(false);
+        }, ct);
     }
 
     private sealed class FakeAudioDecoder(Func<string, ISampleProvider> factory) : IReplayGainAudioDecoder

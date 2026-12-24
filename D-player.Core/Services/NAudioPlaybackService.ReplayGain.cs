@@ -5,8 +5,13 @@ namespace DPlayer.Services;
 
 public sealed partial class NAudioPlaybackService
 {
+    private sealed record ReplayGainConfigSnapshot(long Version, ReplayGainConfig Config);
+
     private static readonly ReplayGainConfig DisabledReplayGainConfig =
         ReplayGainConfig.Create(ReplayGainMode.Off, 0.0, 0.0, true);
+
+    private readonly Lock _replayGainConfigLock = new();
+    private ReplayGainConfigSnapshot _replayGainConfigSnapshot = new(1, DisabledReplayGainConfig);
 
     /// <summary>最近一次后台 ReplayGain 数据刷新任务，供确定性单测无延时等待完成。</summary>
     private Task _pendingReplayGainRefreshTask = Task.CompletedTask;
@@ -15,6 +20,43 @@ public sealed partial class NAudioPlaybackService
 
     private ReplayGainConfig CurrentReplayGainConfig =>
         _replayGainService?.Config ?? DisabledReplayGainConfig;
+
+    private void InitializeReplayGainConfigSnapshot()
+    {
+        if (_replayGainService is not null)
+            Volatile.Write(ref _replayGainConfigSnapshot, new ReplayGainConfigSnapshot(1, _replayGainService.Config));
+    }
+
+    private ReplayGainConfigSnapshot EnsureLatestReplayGainConfigSnapshot()
+    {
+        var liveConfig = CurrentReplayGainConfig;
+        var current = Volatile.Read(ref _replayGainConfigSnapshot);
+        if (ReferenceEquals(current.Config, liveConfig))
+            return current;
+
+        lock (_replayGainConfigLock)
+        {
+            liveConfig = CurrentReplayGainConfig;
+            if (!ReferenceEquals(_replayGainConfigSnapshot.Config, liveConfig))
+            {
+                var next = new ReplayGainConfigSnapshot(_replayGainConfigSnapshot.Version + 1, liveConfig);
+                Volatile.Write(ref _replayGainConfigSnapshot, next);
+            }
+
+            return _replayGainConfigSnapshot;
+        }
+    }
+
+    private ReplayGainConfigSnapshot AdvanceReplayGainConfigSnapshot(ReplayGainConfig fallbackConfig)
+    {
+        var effectiveConfig = _replayGainService?.Config ?? fallbackConfig;
+        lock (_replayGainConfigLock)
+        {
+            var next = new ReplayGainConfigSnapshot(_replayGainConfigSnapshot.Version + 1, effectiveConfig);
+            Volatile.Write(ref _replayGainConfigSnapshot, next);
+            return next;
+        }
+    }
 
     private ReplayGainTrackData ResolveReplayGainData(string filePath) =>
         _replayGainService?.ResolveTrackData(filePath) ?? ReplayGainTrackData.Empty;
@@ -44,7 +86,10 @@ public sealed partial class NAudioPlaybackService
     private void ApplyLiveReplayGainConfigLocked(PlaybackChain chain)
     {
         if (_replayGainService is not null)
-            chain.Gapless.UpdateReplayGainConfig(_replayGainService.Config);
+        {
+            var snapshot = EnsureLatestReplayGainConfigSnapshot();
+            chain.Gapless.UpdateReplayGainConfig(snapshot.Config, snapshot.Version);
+        }
     }
 
     private void OnReplayGainConfigChanged(ReplayGainConfig config)
@@ -52,11 +97,12 @@ public sealed partial class NAudioPlaybackService
         if (_disposed || config is null)
             return;
 
+        var snapshot = AdvanceReplayGainConfigSnapshot(config);
         var chain = Volatile.Read(ref _current);
         if (chain is null)
             return;
 
-        if (chain.Gapless.UpdateReplayGainConfig(config) is null)
+        if (chain.Gapless.UpdateReplayGainConfig(snapshot.Config, snapshot.Version) is null)
             return;
 
         PostChainActiveReplayGainState(chain);
@@ -180,7 +226,7 @@ public sealed partial class NAudioPlaybackService
         if (_replayGainService is null || _disposed || !ReferenceEquals(Volatile.Read(ref _current), chain))
             return;
 
-        var snapshot = chain.Gapless.SnapshotActiveStateWithReplayGain();
+        var snapshot = chain.Gapless.SnapshotActiveReplayGainSlot();
         if (!snapshot.HasActiveSlot)
             return;
 
@@ -189,6 +235,12 @@ public sealed partial class NAudioPlaybackService
             snapshot.Data,
             snapshot.PreferAlbumGain,
             snapshot.Resolution);
+    }
+
+    private void ClearActiveReplayGainStateIfNoCurrentChain()
+    {
+        if (Volatile.Read(ref _current) is null)
+            ClearActiveReplayGainStateImmediate();
     }
 
     private void ClearActiveReplayGainStateOnUiThread()

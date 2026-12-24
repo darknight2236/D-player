@@ -146,6 +146,37 @@ public sealed class GaplessReplayGainTests
     }
 
     [Fact]
+    public void GaplessSampleProvider_MidTrackConfigChange_SmallChunkReads_ConvergesLinearlyIn480Frames()
+    {
+        const int sampleRate = 48000, channels = 2, rampFrames = sampleRate / 100, chunkFrames = 120;
+        const float inputValue = 0.5f;
+        var dataA = new ReplayGainTrackData(-6.0, 0.9, null, null, ReplayGainDataSource.FileTag);
+        var offConfig = ReplayGainConfig.Create(ReplayGainMode.Off, 0.0, 0.0, true);
+        var onConfig = ReplayGainConfig.Create(ReplayGainMode.Track, 0.0, 0.0, true);
+        var targetGain = ReplayGainCalculator.Compute(onConfig, dataA, false).LinearGain;
+        var settled = inputValue * targetGain;
+        using var source = new FakeAudioSource(TimeSpan.FromSeconds(5), RepeatConstant(inputValue, 720 * channels), sampleRate, channels);
+        using var gapless = new GaplessSampleProvider(TrackFor(@"C:\music\chunk.flac"), source, initialReplayGainConfig: offConfig, initialTrackData: dataA, initialReplayGainConfigVersion: 1);
+
+        Assert.NotNull(gapless.UpdateReplayGainConfig(onConfig, configVersion: 2));
+        // 过期版本号不得回滚已生效的 v2 配置
+        var staleRes = gapless.UpdateReplayGainConfig(offConfig, configVersion: 1);
+        Assert.Equal(targetGain, staleRes!.LinearGain, 1e-6f);
+
+        var collected = new float[720 * channels];
+        for (var c = 0; c < 6; c++)
+            Assert.Equal(chunkFrames * channels, gapless.Read(collected.AsSpan(c * chunkFrames * channels, chunkFrames * channels)));
+
+        for (var f = 0; f < rampFrames; f++)
+        {
+            var expected = inputValue * (float)(1.0 + (targetGain - 1.0) * ((f + 1) / (double)rampFrames));
+            Assert.Equal(expected, collected[f * channels], 1e-5f);
+        }
+        for (var f = rampFrames - 1; f < 720; f++)
+            Assert.Equal(settled, collected[f * channels], 1e-6f);
+    }
+
+    [Fact]
     public void GaplessSampleProvider_DisabledOrZeroDb_BitExactBypass()
     {
         var rawSamples = new float[]
@@ -319,6 +350,39 @@ public sealed class GaplessReplayGainTests
         Assert.True(rgService.CurrentPlaybackState.PreferAlbumGain);
         Assert.Equal(dataA, rgService.CurrentPlaybackState.TrackData);
         Assert.Equal(-9.0, rgService.CurrentPlaybackState.Resolution.AppliedGainDb, 1e-6);
+    }
+
+    [Fact]
+    public async Task NAudioPlaybackService_SwitchOutputAsync_SourceError_ClearsActiveReplayGainState()
+    {
+        var trackA = TrackFor(@"C:\music\switch_fail.flac");
+        var dataA = new ReplayGainTrackData(-6.0, 0.9, null, null, ReplayGainDataSource.FileTag);
+        var config = ReplayGainConfig.Create(ReplayGainMode.Track, 0.0, 0.0, true);
+        var rgService = new StubReplayGainService(config);
+        rgService.TrackData[trackA.FilePath] = dataA;
+        var openCount = 0;
+        using var sync = new QueuedSynchronizationContext();
+        using var service = new NAudioPlaybackService(
+            new FakeAudioSourceFactory(_ => Interlocked.Increment(ref openCount) == 1
+                ? new FakeAudioSource(TimeSpan.FromSeconds(4), RepeatConstant(0.8f, 8))
+                : throw new IOException("disk removed")),
+            new FakeAudioOutputFactory(() => new FakeWavePlayer()),
+            sync,
+            rgService);
+
+        rgService.StageActivePlaybackContext(trackA.FilePath, preferAlbumGain: true);
+        await service.LoadAsync(trackA);
+        DrainQueued(sync);
+        Assert.Equal(trackA.FilePath, rgService.CurrentPlaybackState.FilePath);
+
+        await service.SwitchOutputAsync();
+        DrainQueued(sync);
+
+        Assert.Null(service.CurrentTrack);
+        Assert.Null(rgService.CurrentPlaybackState.FilePath);
+        Assert.Equal(ReplayGainTrackData.Empty, rgService.CurrentPlaybackState.TrackData);
+        Assert.False(rgService.CurrentPlaybackState.PreferAlbumGain);
+        Assert.Equal(ReplayGainResolution.Disabled, rgService.CurrentPlaybackState.Resolution);
     }
 
     [Fact]

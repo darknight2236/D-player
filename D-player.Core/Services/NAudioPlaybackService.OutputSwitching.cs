@@ -400,8 +400,9 @@ public sealed partial class NAudioPlaybackService
             // Phase 34: GaplessSampleProvider → EqualizerSampleProvider → SampleAggregator → VolumeSampleProvider
             gapless = new GaplessSampleProvider(
                 track, source, initialTransitionSeq: initialTransitionSeq,
-                initialReplayGainConfig: config.ReplayGainConfig,
-                initialTrackData: initialReplayGainData, initialPreferAlbumGain: initialPreferAlbumGain);
+                initialReplayGainConfig: config.ReplayGainSnapshot.Config,
+                initialTrackData: initialReplayGainData, initialPreferAlbumGain: initialPreferAlbumGain,
+                initialReplayGainConfigVersion: config.ReplayGainSnapshot.Version);
             var equalizer = new EqualizerSampleProvider(gapless, config.EqConfig);
             aggregator = new SampleAggregator(equalizer, config.SpectrumConfig);
             var volumeProvider = new VolumeSampleProvider(aggregator) { Volume = config.Volume };
@@ -415,10 +416,10 @@ public sealed partial class NAudioPlaybackService
     }
 
     private ChainBuildConfig SnapshotBuildConfigLocked() =>
-        new(_volume, _equalizerConfig, _spectrumConfig, CurrentReplayGainConfig);
+        new(_volume, _equalizerConfig, _spectrumConfig, EnsureLatestReplayGainConfigSnapshot());
 
     private readonly record struct ChainBuildConfig(
-        float Volume, EqualizerConfig EqConfig, SpectrumConfig SpectrumConfig, ReplayGainConfig ReplayGainConfig);
+        float Volume, EqualizerConfig EqConfig, SpectrumConfig SpectrumConfig, ReplayGainConfigSnapshot ReplayGainSnapshot);
 
     private PlaybackChain FinalizeChain(
         GaplessSampleProvider gapless,
@@ -510,6 +511,7 @@ public sealed partial class NAudioPlaybackService
         _syncContext.Post(_ =>
         {
             if (_disposed || cancelVersion != Volatile.Read(ref _loadCancelVersion)) return;
+            ClearActiveReplayGainStateIfNoCurrentChain();
             TrackChanged?.Invoke(null);
             DurationChanged?.Invoke(TimeSpan.Zero);
             PositionChanged?.Invoke(TimeSpan.Zero);

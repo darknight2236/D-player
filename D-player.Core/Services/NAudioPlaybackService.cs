@@ -190,6 +190,7 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
         _outputFactory = outputFactory ?? throw new ArgumentNullException(nameof(outputFactory));
         _syncContext = syncContext ?? throw new ArgumentNullException(nameof(syncContext));
         _replayGainService = replayGainService;
+        InitializeReplayGainConfigSnapshot();
         SubscribeReplayGainEvents();
     }
 

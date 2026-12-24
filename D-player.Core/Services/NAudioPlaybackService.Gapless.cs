@@ -94,7 +94,7 @@ public sealed partial class NAudioPlaybackService
             }
 
             bool armed = false;
-            ReplayGainConfig? armedConfig = null;
+            ReplayGainConfigSnapshot? armedSnapshot = null;
             lock (_chainGate)
             {
                 if (!_disposed
@@ -102,7 +102,7 @@ public sealed partial class NAudioPlaybackService
                     && ReferenceEquals(_current, targetChain)
                     && !targetChain.StopRequested)
                 {
-                    armedConfig = CurrentReplayGainConfig;
+                    armedSnapshot = EnsureLatestReplayGainConfigSnapshot();
                     var effectivePreferAlbum = GaplessSampleProvider.PathsEqual(_desiredNextTrack?.FilePath, track.FilePath)
                         ? _desiredNextPreferAlbumGain
                         : preferAlbumGain;
@@ -111,17 +111,18 @@ public sealed partial class NAudioPlaybackService
                         track,
                         candidate,
                         version,
-                        armedConfig,
+                        armedSnapshot.Config,
                         rgData,
-                        effectivePreferAlbum);
+                        effectivePreferAlbum,
+                        armedSnapshot.Version);
                 }
             }
 
             if (armed)
             {
-                var latestConfig = CurrentReplayGainConfig;
-                if (!ReferenceEquals(latestConfig, armedConfig))
-                    targetChain.Gapless.UpdateReplayGainConfig(latestConfig);
+                var latestSnapshot = EnsureLatestReplayGainConfigSnapshot();
+                if (latestSnapshot.Version > armedSnapshot!.Version)
+                    targetChain.Gapless.UpdateReplayGainConfig(latestSnapshot.Config, latestSnapshot.Version);
             }
             else
             {

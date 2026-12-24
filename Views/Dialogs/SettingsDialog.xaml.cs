@@ -45,6 +45,7 @@ public partial class SettingsDialog : Window
     private readonly PlayerViewModel? _playerViewModel;
     private readonly IFileDialogService _fileDialog;
     private readonly ObservableCollection<string> _libraryFoldersDraft = new();
+    private string[] _initialLibraryFolders = Array.Empty<string>();
 
     private bool _libraryFoldersLoaded;
     private bool _outputDeviceLoaded;
@@ -67,7 +68,9 @@ public partial class SettingsDialog : Window
         ISettingsPersistence persistence,
         IPlaybackService playbackService,
         PlayerViewModel? playerViewModel,
-        IFileDialogService fileDialog)
+        IFileDialogService fileDialog,
+        IReplayGainService? replayGainService = null,
+        LibraryViewModel? libraryViewModel = null)
     {
         ArgumentNullException.ThrowIfNull(persistence);
         _persistence = persistence;
@@ -79,6 +82,7 @@ public partial class SettingsDialog : Window
         InitializeComponent();
         LibraryFoldersList.ItemsSource = _libraryFoldersDraft;
         InitializeLyricsFolders();
+        InitializeReplayGain(replayGainService, libraryViewModel);
         OutputModeComboBox.ItemsSource = OutputModeOptions;
         OutputModeComboBox.SelectedItem = OutputModeOptions[0];
         Loaded += OnLoaded;
@@ -93,9 +97,13 @@ public partial class SettingsDialog : Window
         ISettingsPersistence persistence,
         IPlaybackService playbackService,
         PlayerViewModel? playerViewModel,
-        IFileDialogService fileDialog)
+        IFileDialogService fileDialog,
+        IReplayGainService? replayGainService = null,
+        LibraryViewModel? libraryViewModel = null)
     {
-        var dlg = new SettingsDialog(persistence, playbackService, playerViewModel, fileDialog)
+        var dlg = new SettingsDialog(
+            persistence, playbackService, playerViewModel, fileDialog,
+            replayGainService, libraryViewModel)
         {
             Owner = owner,
         };
@@ -127,6 +135,12 @@ public partial class SettingsDialog : Window
         }
 
         base.OnClosing(e);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        CleanupReplayGain();
+        base.OnClosed(e);
     }
 
     private static async Task ApplySavedOutputDeviceAsync(
@@ -178,8 +192,10 @@ public partial class SettingsDialog : Window
             _libraryFoldersDraft.Clear();
             foreach (var root in settings.LibraryFolders)
                 _libraryFoldersDraft.Add(root);
+            _initialLibraryFolders = LibraryPathNormalizer.NormalizeMany(settings.LibraryFolders).ToArray();
             _libraryFoldersLoaded = true;
             LoadLyricsFolders(settings);
+            LoadReplayGain(settings);
 
             // Phase 31: 构建 WASAPI 输出设备选项快照与初始草稿
             var defaultOption = new OutputDeviceOption(null, null, "系统默认输出");
@@ -473,8 +489,9 @@ public partial class SettingsDialog : Window
             var selectedAsio = _asioDraftDriver;
             var selectedMode = (OutputModeComboBox.SelectedItem as OutputModeOption)?.Mode
                 ?? AudioOutputMode.WasapiShared;
+            _savedReplayGainConfig = CaptureReplayGainDraft();
 
-            await _persistence.UpdateAsync(s => s with
+            await _persistence.UpdateAsync(s => ApplyReplayGainToSettings(s with
             {
                 DefaultVolume = volume,
                 CloseToTray = closeToTray,
@@ -501,12 +518,13 @@ public partial class SettingsDialog : Window
                     : s.PreferredDeviceName,
                 PreferredAsioDriver = _outputDeviceLoaded ? selectedAsio : s.PreferredAsioDriver,
                 OutputMode = _outputModeLoaded ? selectedMode.ToSettingValue() : s.OutputMode,
-            });
+            }));
 
             // 同步更新 PlayerViewModel 属性，使 UI 立即反映新设置；
             // 持久化已由上面的 UpdateAsync 完成，批量同步不再逐字段写盘。
             _playerViewModel?.ApplyDialogSettings(
                 volume, spectrumEnabled, spectrumSensitivity, spectrumColorTheme, spectrumSmoothing, closeToTray);
+            SyncSavedReplayGain();
 
             if (HasLyricsFoldersChanged())
                 _playerViewModel?.ReloadCurrentLyrics();

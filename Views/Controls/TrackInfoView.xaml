@@ -267,6 +267,17 @@
                                       Stroke="{StaticResource ForegroundPrimary}"/>
                             </Button>
                         </Grid>
+
+                        <TextBlock x:Name="ReplayGainStatusTextBlock"
+                                   Text="{Binding ReplayGainStatusText}"
+                                   ToolTip="{Binding ReplayGainDetailToolTip}"
+                                   Foreground="{StaticResource ForegroundSecondary}"
+                                   HorizontalAlignment="Center"
+                                   TextAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   Margin="16,0,16,2"
+                                   FontSize="11"
+                                   Visibility="{Binding ShowReplayGainStatus, Converter={StaticResource BoolToVisibility}}"/>
                     </StackPanel>
                 </ScrollViewer>
 
@@ -307,6 +318,7 @@
                                    Foreground="{StaticResource ForegroundPrimary}"
                                    TextTrimming="CharacterEllipsis"/>
                         <TextBlock Text="{Binding CollapsedSubtitleText}"
+                                   ToolTip="{Binding ReplayGainDetailToolTip}"
                                    Style="{StaticResource CaptionText}"
                                    Margin="0,2,0,0"
                                    TextTrimming="CharacterEllipsis"/>

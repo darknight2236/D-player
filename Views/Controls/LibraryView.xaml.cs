@@ -510,9 +510,11 @@ public partial class LibraryView : UserControl
         var persistence = App.GetService<ISettingsPersistence>();
         var playback = App.GetService<IPlaybackService>();
         var fileDialog = App.GetService<IFileDialogService>();
+        var replayGain = App.GetService<IReplayGainService>();
         var player = (window.DataContext as MainViewModel)?.Player;
+        var library = _vm ?? App.GetService<LibraryViewModel>();
 
-        if (SettingsDialog.Show(window, persistence, playback, player, fileDialog))
+        if (SettingsDialog.Show(window, persistence, playback, player, fileDialog, replayGain, library))
             _ = _vm?.RefreshIfRootsChangedAsync();
     }
 

@@ -539,13 +539,16 @@ public partial class PlayerBar : UserControl
         var persistence = App.GetService<ISettingsPersistence>();
         var playbackService = App.GetService<IPlaybackService>();
         var fileDialog = App.GetService<IFileDialogService>();
+        var replayGainService = App.GetService<IReplayGainService>();
         var playerViewModel = DataContext as PlayerViewModel;
+        var main = Window.GetWindow(this)?.DataContext as MainViewModel;
+        var libraryViewModel = main?.Library ?? App.GetService<LibraryViewModel>();
         if (SettingsDialog.Show(
                 Window.GetWindow(this), persistence, playbackService,
-                playerViewModel, fileDialog))
+                playerViewModel, fileDialog, replayGainService, libraryViewModel))
         {
             // 只有库根目录真的变了才重扫；频谱/音量保存不应触发整库刷新
-            if (Window.GetWindow(this)?.DataContext is MainViewModel main)
+            if (main is not null)
                 _ = main.Library.RefreshIfRootsChangedAsync();
         }
     }

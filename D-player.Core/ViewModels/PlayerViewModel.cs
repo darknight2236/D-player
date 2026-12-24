@@ -119,13 +119,15 @@ public partial class PlayerViewModel : ObservableObject
         ISettingsPersistence persistence,
         IOptions<AppSettings> options,
         IAudioDeviceManager? deviceManager = null,
-        ILyricsService? lyricsService = null)
+        ILyricsService? lyricsService = null,
+        IReplayGainService? replayGainService = null)
     {
         _player = player;
         _persistence = persistence;
         _options = options;
         _deviceManager = deviceManager;
         _lyricsService = lyricsService;
+        _replayGainService = replayGainService;
 
         // 订阅播放服务事件 —— 所有事件已由服务封送到 UI 线程，handler 可直接更新属性
         _player.PositionChanged += HandlePositionChanged;
@@ -170,6 +172,9 @@ public partial class PlayerViewModel : ObservableObject
 
         // Phase 37: 加载右栏封面折叠偏好（构造期不写盘）
         LoadLyricsPreferences(settings);
+
+        // Phase 39: 加载 ReplayGain 设置并订阅运行/扫描状态
+        LoadReplayGainSettings(settings);
 
         _isInitializing = false;
     }
@@ -230,6 +235,7 @@ public partial class PlayerViewModel : ObservableObject
     {
         AlbumArtBytes = track?.AlbumArt;
         CurrentTrack = track;
+        SyncReplayGainForTrack(track);
         OnCurrentTrackChangedForLyrics(track);
         SaveLastPlayedState();
     }
@@ -486,6 +492,9 @@ public partial class PlayerViewModel : ObservableObject
 
         // Phase 37: 取消挂起的歌词加载
         CleanupLyrics();
+
+        // Phase 39: 解绑 ReplayGain 事件并取消横幅延时隐藏计时器
+        CleanupReplayGain();
 
         SaveLastPlayedState(); // 关闭兜底：最后一次位置必须在 IPlaybackService.Dispose 之前读出
 

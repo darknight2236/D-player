@@ -38,23 +38,24 @@ public partial class PlayerViewModel
     [ObservableProperty]
     private bool _isCoverCollapsed;
 
-    /// <summary>收起封面态单行副信息：自动拼接非空的艺术家与采样率，避免多余分隔符。</summary>
+    /// <summary>收起封面态单行副信息：自动拼接非空的艺术家、采样率与已生效响度增益，避免多余分隔符。</summary>
     public string CollapsedSubtitleText
     {
         get
         {
+            var parts = new List<string>(3);
             var artist = CurrentTrack?.Artist?.Trim();
-            var sampleRate = SampleRateText?.Trim();
-            bool hasArtist = !string.IsNullOrEmpty(artist);
-            bool hasSampleRate = !string.IsNullOrEmpty(sampleRate);
+            if (!string.IsNullOrEmpty(artist))
+                parts.Add(artist);
 
-            if (hasArtist && hasSampleRate)
-                return $"{artist} · {sampleRate}";
-            if (hasArtist)
-                return artist!;
-            if (hasSampleRate)
-                return sampleRate!;
-            return string.Empty;
+            var sampleRate = SampleRateText?.Trim();
+            if (!string.IsNullOrEmpty(sampleRate))
+                parts.Add(sampleRate);
+
+            if (ShowReplayGainStatus)
+                parts.Add(ReplayGainCollapsedSuffix);
+
+            return parts.Count == 0 ? string.Empty : string.Join(" · ", parts);
         }
     }
 

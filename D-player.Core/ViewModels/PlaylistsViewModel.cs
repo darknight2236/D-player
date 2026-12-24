@@ -25,6 +25,7 @@ public sealed partial class PlaylistsViewModel : ObservableObject
     private readonly ITrackMetadataReader _metadataReader;
     private readonly IPlaylistFileService _playlistFiles;
     private readonly ILibraryRootScanner _rootScanner;
+    private readonly IReplayGainService? _replayGainService;
     private readonly SynchronizationContext _syncContext;
 
     private readonly CancellationTokenSource _folderLifetimeCts = new();
@@ -94,7 +95,8 @@ public sealed partial class PlaylistsViewModel : ObservableObject
         ILibraryCache cache,
         ITrackMetadataReader metadataReader,
         IPlaylistFileService playlistFiles,
-        ILibraryRootScanner rootScanner)
+        ILibraryRootScanner rootScanner,
+        IReplayGainService? replayGainService = null)
     {
         ArgumentNullException.ThrowIfNull(factory);
         _factory = factory;
@@ -112,6 +114,7 @@ public sealed partial class PlaylistsViewModel : ObservableObject
         _playlistFiles = playlistFiles;
         ArgumentNullException.ThrowIfNull(rootScanner);
         _rootScanner = rootScanner;
+        _replayGainService = replayGainService;
         _syncContext = SynchronizationContext.Current ?? new SynchronizationContext();
         Playlists.CollectionChanged += OnPlaylistsCollectionChanged;
         InitializeUpNext();
@@ -535,7 +538,13 @@ public sealed partial class PlaylistsViewModel : ObservableObject
     partial void OnShuffleEnabledChanged(bool value)
     {
         if (!_isHydrating)
+        {
+            bool preferAlbum = !IsPlayingUpNext
+                && CurrentPlaylist is { HasCurrentTrack: true } current
+                && current.ComputePreferAlbumGainForIndex(current.CurrentIndex);
+            _replayGainService?.NotifyActiveContextChanged(preferAlbum);
             RefreshActiveGaplessNextTrack();
+        }
     }
 
     partial void OnRepeatModeChanged(RepeatMode value)

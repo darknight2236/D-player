@@ -470,6 +470,7 @@ public sealed partial class PlaylistsViewModel
             var resolved = meta ?? track;
             ActiveUpNextTrack = resolved;
 
+            _replayGainService?.StageActivePlaybackContext(resolved.FilePath, preferAlbumGain: false);
             await _player.LoadAsync(resolved).ConfigureAwait(true);
             if (!IsPlaybackEpochCurrent(myEpoch)) return;
 

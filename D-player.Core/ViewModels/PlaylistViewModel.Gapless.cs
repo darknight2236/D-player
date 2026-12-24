@@ -25,12 +25,14 @@ public partial class PlaylistViewModel
         Track Track,
         bool IsFromUpNext,
         bool IsActiveUpNextRepeatOne,
-        int PlaylistIndex);
+        int PlaylistIndex,
+        bool PreferAlbumGain);
 
     private Track? _armedQueueTrack;
     private string? _armedFilePath;
     private bool _armedIsFromUpNext;
     private bool _armedIsActiveUpNextRepeatOne;
+    private bool _armedPreferAlbumGain;
     private int _armedAtSessionToken = -1;
     private Track? _plannedShuffleTrack;
     private bool _needsRearmOnPlay;
@@ -107,6 +109,11 @@ public partial class PlaylistViewModel
             && string.Equals(_armedFilePath, candidate.Track.FilePath, StringComparison.OrdinalIgnoreCase))
         {
             _armedQueueTrack = candidate.Track;
+            if (_armedPreferAlbumGain != candidate.PreferAlbumGain)
+            {
+                _armedPreferAlbumGain = candidate.PreferAlbumGain;
+                _replayGainService?.UpdateNextPlaybackContext(candidate.Track.FilePath, candidate.PreferAlbumGain);
+            }
             return;
         }
 
@@ -114,12 +121,14 @@ public partial class PlaylistViewModel
         _armedFilePath = candidate.Track.FilePath;
         _armedIsFromUpNext = candidate.IsFromUpNext;
         _armedIsActiveUpNextRepeatOne = candidate.IsActiveUpNextRepeatOne;
+        _armedPreferAlbumGain = candidate.PreferAlbumGain;
         _armedAtSessionToken = _gaplessSessionToken;
         _needsRearmOnPlay = false;
         var sessionToken = _gaplessSessionToken;
         var refreshVersion = ++_gaplessRefreshVersion;
 
-        _pendingGaplessPreloadTask = ArmCandidateAsync(candidate.Track, sessionToken, refreshVersion);
+        _pendingGaplessPreloadTask = ArmCandidateAsync(
+            candidate.Track, candidate.PreferAlbumGain, sessionToken, refreshVersion);
     }
 
     private void ClearLocalGaplessTracking()
@@ -129,6 +138,7 @@ public partial class PlaylistViewModel
         _armedFilePath = null;
         _armedIsFromUpNext = false;
         _armedIsActiveUpNextRepeatOne = false;
+        _armedPreferAlbumGain = false;
         _armedAtSessionToken = -1;
         _plannedShuffleTrack = null;
         _needsRearmOnPlay = false;
@@ -141,7 +151,7 @@ public partial class PlaylistViewModel
             _pendingGaplessPreloadTask = _player.SetNextTrackAsync(null);
     }
 
-    private async Task ArmCandidateAsync(Track candidate, int sessionToken, long refreshVersion)
+    private async Task ArmCandidateAsync(Track candidate, bool preferAlbumGain, int sessionToken, long refreshVersion)
     {
         Track enriched = candidate;
         try
@@ -166,6 +176,7 @@ public partial class PlaylistViewModel
             return;
         }
 
+        _replayGainService?.StageNextPlaybackContext(enriched.FilePath, preferAlbumGain);
         await _player.SetNextTrackAsync(enriched).ConfigureAwait(true);
     }
 
@@ -177,13 +188,21 @@ public partial class PlaylistViewModel
             if (Container?.ActiveUpNextTrack is { } activeUpNext)
             {
                 return new GaplessCandidate(
-                    activeUpNext, IsFromUpNext: false, IsActiveUpNextRepeatOne: true, PlaylistIndex: -1);
+                    activeUpNext,
+                    IsFromUpNext: false,
+                    IsActiveUpNextRepeatOne: true,
+                    PlaylistIndex: -1,
+                    PreferAlbumGain: false);
             }
 
             if (HasCurrentTrack)
             {
                 return new GaplessCandidate(
-                    Queue[CurrentIndex], IsFromUpNext: false, IsActiveUpNextRepeatOne: false, PlaylistIndex: CurrentIndex);
+                    Queue[CurrentIndex],
+                    IsFromUpNext: false,
+                    IsActiveUpNextRepeatOne: false,
+                    PlaylistIndex: CurrentIndex,
+                    PreferAlbumGain: ComputePreferAlbumGainForIndex(CurrentIndex));
             }
 
             return null;
@@ -192,7 +211,11 @@ public partial class PlaylistViewModel
         if (Container?.UpNextTracks is { Count: > 0 } upNext)
         {
             return new GaplessCandidate(
-                upNext[0], IsFromUpNext: true, IsActiveUpNextRepeatOne: false, PlaylistIndex: -1);
+                upNext[0],
+                IsFromUpNext: true,
+                IsActiveUpNextRepeatOne: false,
+                PlaylistIndex: -1,
+                PreferAlbumGain: false);
         }
 
         int nextIndex = PeekNextIndex();
@@ -200,7 +223,11 @@ public partial class PlaylistViewModel
             return null;
 
         return new GaplessCandidate(
-            Queue[nextIndex], IsFromUpNext: false, IsActiveUpNextRepeatOne: false, PlaylistIndex: nextIndex);
+            Queue[nextIndex],
+            IsFromUpNext: false,
+            IsActiveUpNextRepeatOne: false,
+            PlaylistIndex: nextIndex,
+            PreferAlbumGain: ComputePreferAlbumGainForIndex(nextIndex));
     }
 
     private int PeekNextIndex()

@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using DPlayer.Configuration;
 using DPlayer.Services;
 using DPlayer.Services.PlaylistFiles;
+using DPlayer.Services.ReplayGain;
 using DPlayer.ViewModels;
 
 namespace DPlayer.Extensions;
@@ -52,6 +53,10 @@ public static class ServiceCollectionExtensions
         // Phase 37: 纯本地歌词惰性加载服务（无状态、按需读盘）
         services.AddSingleton<ILyricsService, LyricsService>();
 
+        // Phase 39: ReplayGain 响度缓存与运行时/扫描服务
+        services.AddSingleton<IReplayGainCache, JsonReplayGainCache>();
+        services.AddSingleton<IReplayGainService, ReplayGainService>();
+
         // Phase 10: 库扫描 + 元数据缓存
         services.AddSingleton<ILibraryScannerService, LibraryScannerService>();
         services.AddSingleton<ILibraryCache, JsonLibraryCache>();
@@ -75,7 +80,8 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<IPlaybackService>(),
                 sp.GetRequiredService<IFileDialogService>(),
                 sp.GetRequiredService<ITrackMetadataReader>(),
-                sp.GetRequiredService<IPlaylistFileService>()));
+                sp.GetRequiredService<IPlaylistFileService>(),
+                sp.GetRequiredService<IReplayGainService>()));
         services.AddSingleton<PlaylistsViewModel>();
         services.AddSingleton<LibraryViewModel>();
         services.AddTransient<MainViewModel>();

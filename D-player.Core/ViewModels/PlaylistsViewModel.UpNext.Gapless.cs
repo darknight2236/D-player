@@ -180,6 +180,7 @@ public sealed partial class PlaylistsViewModel
             return;
         }
 
+        _replayGainService?.StageNextPlaybackContext(enriched.FilePath, preferAlbumGain: false);
         await _player.SetNextTrackAsync(enriched).ConfigureAwait(true);
     }
 

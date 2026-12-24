@@ -27,6 +27,7 @@ public partial class PlaylistViewModel : ObservableObject
     private readonly IFileDialogService _fileDialog;
     private readonly ITrackMetadataReader _metadataReader;
     private readonly IPlaylistFileService _playlistFiles;
+    private readonly IReplayGainService? _replayGainService;
 
     /// <summary>由 PlaylistsViewModel 在 HookPlaylistVm 中设置，用于读取全局 Shuffle/Repeat 状态。</summary>
     internal PlaylistsViewModel? Container { get; set; }
@@ -129,7 +130,8 @@ public partial class PlaylistViewModel : ObservableObject
         IPlaybackService player,
         IFileDialogService fileDialog,
         ITrackMetadataReader metadataReader,
-        IPlaylistFileService playlistFiles)
+        IPlaylistFileService playlistFiles,
+        IReplayGainService? replayGainService = null)
     {
         ArgumentNullException.ThrowIfNull(seed);
         ArgumentNullException.ThrowIfNull(player);
@@ -140,6 +142,7 @@ public partial class PlaylistViewModel : ObservableObject
         _metadataReader = metadataReader;
         ArgumentNullException.ThrowIfNull(playlistFiles);
         _playlistFiles = playlistFiles;
+        _replayGainService = replayGainService;
 
         Id = seed.Id;
         Name = seed.Name;
@@ -389,6 +392,7 @@ public partial class PlaylistViewModel : ObservableObject
                 _suppressCollectionRefresh = false;
             }
 
+            _replayGainService?.StageActivePlaybackContext(meta.FilePath, ComputePreferAlbumGainForIndex(index));
             await _player.LoadAsync(meta);
             if (myToken != _playToken || !IsGlobalEpochCurrent(myGlobalEpoch)) return; // 被顶替, 不再 Play
             _player.Play();
@@ -796,6 +800,14 @@ public partial class PlaylistViewModel : ObservableObject
         }
         await PlayTrackAtAsync(next, skipCount);
     }
+
+    internal bool ComputePreferAlbumGainForIndex(int index)
+        => ReplayGainContextHelper.ShouldPreferAlbumGain(
+            Queue,
+            index,
+            ShuffleEnabled,
+            isUpNext: false,
+            isLibraryPlayback: Id == PlaylistsViewModel.LibraryPlaybackId);
 
     /// <summary>清空已播过历史（由 PlaylistsViewModel.ToggleShuffle 调用）。</summary>
     internal void ClearShuffleHistory()

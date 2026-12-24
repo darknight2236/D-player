@@ -32,6 +32,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
     private readonly IPlaybackService _player;
     private readonly IPlaylistService _playlistService;
     private readonly ISettingsPersistence _settings;
+    private readonly IReplayGainService? _replayGainService;
     private CancellationTokenSource? _saveCts;
     private Task? _saveTask;
     private volatile bool _hydrated;
@@ -59,7 +60,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         LibraryViewModel library,
         IPlaybackService playbackService,
         IPlaylistService playlistService,
-        ISettingsPersistence settings)
+        ISettingsPersistence settings,
+        IReplayGainService? replayGainService = null)
     {
         ArgumentNullException.ThrowIfNull(player);
         Player = player;
@@ -73,6 +75,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         _playlistService = playlistService;
         ArgumentNullException.ThrowIfNull(settings);
         _settings = settings;
+        _replayGainService = replayGainService;
     }
 
     public void ShowLibrary(LibraryPage page)
@@ -321,6 +324,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         {
             var upNextTrack = await Playlists.ReadTrackMetadataForResumeAsync(path).ConfigureAwait(true);
             Playlists.RestoreActiveUpNextTrack(upNextTrack);
+            _replayGainService?.StageActivePlaybackContext(upNextTrack.FilePath, preferAlbumGain: false);
             await _player.LoadAsync(upNextTrack, attachOutput: false).ConfigureAwait(true);
 
             var upNextPosition = TimeSpan.FromSeconds(settings.LastPlayedPositionSeconds);
@@ -345,6 +349,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
             Playlists.CurrentPlaylistId = owner.Id;
 
         track = await owner.EnsureAlbumArtAsync(track).ConfigureAwait(true);
+        var trackIndex = FindTrackIndexForReplayGain(owner, track);
+        _replayGainService?.StageActivePlaybackContext(
+            track.FilePath,
+            owner.ComputePreferAlbumGainForIndex(trackIndex));
         await _player.LoadAsync(track, attachOutput: false).ConfigureAwait(true);
 
         var position = TimeSpan.FromSeconds(settings.LastPlayedPositionSeconds);
@@ -402,9 +410,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         var libraryViewActive = IsLibraryViewActive;
         var navigation = Library.CaptureNavigation();
 
-        // 先封闭库与歌单入口并等待其内部扫描/保存收尾，再写最终快照。
+        // 先封闭库、歌单与 ReplayGain 服务入口并等待内部收尾，再写最终快照。
         var libraryCleanup = Library.CleanupAsync();
         var playlistsCleanup = Playlists.CleanupAsync();
+        var replayGainCleanup = _replayGainService?.CleanupAsync() ?? Task.CompletedTask;
 
         Playlists.StateChanged -= OnPlaylistsStateChanged;
         _saveCts?.Cancel();
@@ -420,7 +429,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         _saveCts = null;
         _saveTask = null;
 
-        await Task.WhenAll(libraryCleanup, playlistsCleanup).ConfigureAwait(true);
+        await Task.WhenAll(libraryCleanup, playlistsCleanup, replayGainCleanup).ConfigureAwait(true);
 
         if (_hydrated)
         {
@@ -469,6 +478,29 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
 
         await Player.CleanupAsync().ConfigureAwait(true);
         _player.Dispose();
+    }
+
+    private static int FindTrackIndexForReplayGain(PlaylistViewModel owner, Track track)
+    {
+        for (int i = 0; i < owner.Queue.Count; i++)
+        {
+            if (ReferenceEquals(owner.Queue[i], track))
+                return i;
+        }
+
+        if (owner.HasCurrentTrack
+            && string.Equals(owner.Queue[owner.CurrentIndex].FilePath, track.FilePath, StringComparison.OrdinalIgnoreCase))
+        {
+            return owner.CurrentIndex;
+        }
+
+        for (int i = 0; i < owner.Queue.Count; i++)
+        {
+            if (string.Equals(owner.Queue[i].FilePath, track.FilePath, StringComparison.OrdinalIgnoreCase))
+                return i;
+        }
+
+        return -1;
     }
 
     public async ValueTask DisposeAsync() => await CleanupAsync().ConfigureAwait(false);

@@ -70,7 +70,11 @@ public partial class LibraryView : UserControl
     }
 
     private void AlbumsList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
-        => OpenAlbum(FindItemDataContext<LibraryAlbum>(e), fromArtist: false);
+    {
+        if (VisualTreeHelpers.FindAncestor<Button>(e.OriginalSource as DependencyObject) is not null)
+            return;
+        OpenAlbum(FindItemDataContext<LibraryAlbum>(e), fromArtist: false);
+    }
 
     private void AlbumsList_KeyDown(object sender, KeyEventArgs e)
     {
@@ -79,13 +83,30 @@ public partial class LibraryView : UserControl
     }
 
     private void ArtistAlbumsList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
-        => OpenAlbum(FindItemDataContext<LibraryAlbum>(e), fromArtist: true);
+    {
+        if (VisualTreeHelpers.FindAncestor<Button>(e.OriginalSource as DependencyObject) is not null)
+            return;
+        OpenAlbum(FindItemDataContext<LibraryAlbum>(e), fromArtist: true);
+    }
 
     private void ArtistAlbumsList_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter) return;
         OpenAlbum(((ListBox)sender).SelectedItem as LibraryAlbum, fromArtist: true);
     }
+
+    private void QuickPlayAlbum_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (_vm is null || (sender as FrameworkElement)?.DataContext is not LibraryAlbum album)
+            return;
+
+        if (_vm.PlayAlbumCommand.CanExecute(album))
+            _vm.PlayAlbumCommand.Execute(album);
+    }
+
+    private void QuickPlayAlbum_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+        => e.Handled = true;
 
     private void OpenAlbum(LibraryAlbum? album, bool fromArtist)
     {

@@ -9,6 +9,7 @@ using System.Windows.Threading;
 using DPlayer.Models;
 using DPlayer.Services;
 using DPlayer.ViewModels;
+using DPlayer.Views.Theming;
 using MediaTrack = DPlayer.Models.Track;
 
 namespace DPlayer.Views.Controls;
@@ -24,9 +25,12 @@ public partial class LibraryAlbumDetailView : UserControl
     private readonly BatchObservableCollection<LibraryAlbumTrackRow> _albumTrackRows = new();
     private readonly MarqueeDragSelector _dragSelector;
     private LibraryViewModel? _vm;
+    private LibraryAlbum? _subscribedAlbum;
     private MainViewModel? _shell;
     private PlayerViewModel? _player;
     private PlaylistsViewModel? _playlists;
+    private bool _vmSubscribed;
+    private bool _themeSubscribed;
     private bool _generatorHooked;
     private bool _indicatorRefreshQueued;
 
@@ -55,20 +59,28 @@ public partial class LibraryAlbumDetailView : UserControl
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        if (_vm is not null)
-            _vm.PropertyChanged -= OnVmPropertyChanged;
-
+        DetachVm();
         _vm = e.NewValue as LibraryViewModel;
-
-        if (_vm is not null)
-            _vm.PropertyChanged += OnVmPropertyChanged;
+        if (IsLoaded)
+        {
+            AttachVmSubscriptions();
+            AttachAlbum(_vm?.SelectedAlbum);
+        }
 
         RebuildAlbumTrackRows();
+        UpdateHeroAmbientOverlay();
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         AttachShell();
+        AttachVmSubscriptions();
+        AttachAlbum(_vm?.SelectedAlbum);
+        if (!_themeSubscribed)
+        {
+            ThemeManager.EffectiveThemeChanged += OnEffectiveThemeChanged;
+            _themeSubscribed = true;
+        }
         if (!_generatorHooked)
         {
             AlbumTracksList.ItemContainerGenerator.StatusChanged += OnContainersStatusChanged;
@@ -76,6 +88,7 @@ public partial class LibraryAlbumDetailView : UserControl
         }
         RebuildAlbumTrackRows();
         EnsureSelectedAlbumCover();
+        UpdateHeroAmbientOverlay();
         ScheduleRefreshTrackIndicator();
     }
 
@@ -83,12 +96,85 @@ public partial class LibraryAlbumDetailView : UserControl
     {
         _dragSelector.Cancel();
         DetachShell();
+        DetachAlbum();
+        if (_vm is not null && _vmSubscribed)
+        {
+            _vm.PropertyChanged -= OnVmPropertyChanged;
+            _vmSubscribed = false;
+        }
+        if (_themeSubscribed)
+        {
+            ThemeManager.EffectiveThemeChanged -= OnEffectiveThemeChanged;
+            _themeSubscribed = false;
+        }
         if (_generatorHooked)
         {
             AlbumTracksList.ItemContainerGenerator.StatusChanged -= OnContainersStatusChanged;
             _generatorHooked = false;
         }
     }
+
+    private void AttachVmSubscriptions()
+    {
+        if (_vm is null || _vmSubscribed)
+            return;
+
+        _vm.PropertyChanged += OnVmPropertyChanged;
+        _vmSubscribed = true;
+    }
+
+    private void DetachVm()
+    {
+        DetachAlbum();
+        if (_vm is not null && _vmSubscribed)
+        {
+            _vm.PropertyChanged -= OnVmPropertyChanged;
+            _vmSubscribed = false;
+        }
+    }
+
+    private void AttachAlbum(LibraryAlbum? album)
+    {
+        if (ReferenceEquals(_subscribedAlbum, album))
+            return;
+
+        DetachAlbum();
+        if (album is null)
+            return;
+
+        _subscribedAlbum = album;
+        _subscribedAlbum.PropertyChanged += OnAlbumPropertyChanged;
+    }
+
+    private void DetachAlbum()
+    {
+        if (_subscribedAlbum is null)
+            return;
+
+        _subscribedAlbum.PropertyChanged -= OnAlbumPropertyChanged;
+        _subscribedAlbum = null;
+    }
+
+    private void OnAlbumPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(LibraryAlbum.CoverArt))
+            DispatchUpdateHeroAmbientOverlay();
+    }
+
+    private void OnEffectiveThemeChanged(AppThemeMode _)
+        => DispatchUpdateHeroAmbientOverlay();
+
+    private void DispatchUpdateHeroAmbientOverlay()
+    {
+        if (Dispatcher.CheckAccess())
+            UpdateHeroAmbientOverlay();
+        else
+            _ = Dispatcher.BeginInvoke(UpdateHeroAmbientOverlay);
+    }
+
+    private void UpdateHeroAmbientOverlay()
+        => HeroAmbientOverlay.Background =
+            AlbumAccentSampler.GetAmbientGlowBrush(_vm?.SelectedAlbum?.CoverArt, ThemeManager.IsDarkEffective);
 
     private void AttachShell()
     {
@@ -143,8 +229,11 @@ public partial class LibraryAlbumDetailView : UserControl
     {
         if (e.PropertyName == nameof(LibraryViewModel.SelectedAlbum))
         {
+            if (IsLoaded)
+                AttachAlbum(_vm?.SelectedAlbum);
             EnsureSelectedAlbumCover();
             RebuildAlbumTrackRows();
+            UpdateHeroAmbientOverlay();
         }
 
         if (e.PropertyName is nameof(LibraryViewModel.SelectedAlbum) or nameof(LibraryViewModel.Page))

@@ -13,39 +13,61 @@
         <converters:BytesToBitmapImageConverter x:Key="BytesToBitmapImage"/>
         <converters:TimeSpanToStringConverter x:Key="TimeSpanToString"/>
 
-        <Style x:Key="LibrarySearchRowItemStyle" TargetType="ListBoxItem">
-            <Setter Property="MinHeight" Value="28"/>
+        <!-- 外层圆角玻璃搜索框：聚焦时边框切换至 AccentPrimary -->
+        <Style x:Key="SearchInputBorderStyle" TargetType="Border">
+            <Setter Property="CornerRadius" Value="{StaticResource CornerRadiusCover}"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceInputBackground}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderInteractiveBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="MinHeight" Value="36"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsKeyboardFocusWithin, ElementName=SearchBox}" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentPrimary}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 内联圆形清空按钮：输入框为空时自动折叠 -->
+        <Style x:Key="SearchClearButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="24"/>
+            <Setter Property="Height" Value="24"/>
             <Setter Property="Padding" Value="0"/>
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Visibility" Value="Visible"/>
             <Setter Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="ListBoxItem">
-                        <Grid>
-                            <Border x:Name="bd"
-                                    Background="{TemplateBinding Background}"
-                                    Padding="8,4">
-                                <ContentPresenter HorizontalAlignment="Stretch"/>
-                            </Border>
-                            <Border Height="1"
-                                    Background="{StaticResource BackgroundTertiary}"
-                                    VerticalAlignment="Bottom"
-                                    Margin="8,0"/>
-                        </Grid>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="clearBd"
+                                Width="{TemplateBinding Width}"
+                                Height="{TemplateBinding Height}"
+                                CornerRadius="{StaticResource CornerRadiusPill}"
+                                Background="{TemplateBinding Background}">
+                            <Path Style="{StaticResource IconPath}"
+                                  Data="{StaticResource Icon.Close}"
+                                  Stroke="{DynamicResource ForegroundSecondary}"
+                                  Width="10" Height="10"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"/>
+                        </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bd" Property="Background"
-                                        Value="{StaticResource BackgroundTertiary}"/>
+                                <Setter TargetName="clearBd" Property="Background" Value="{DynamicResource HoverFillBrush}"/>
                             </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="bd" Property="Background"
-                                        Value="{StaticResource AccentPressed}"/>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="clearBd" Property="Background" Value="{DynamicResource PressedFillBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
 
         <DataTemplate DataType="{x:Type vm:LibraryArtist}">
@@ -63,12 +85,12 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="{Binding Name}"
-                           Foreground="{StaticResource ForegroundPrimary}"
+                           Style="{StaticResource BodyText}"
                            TextTrimming="CharacterEllipsis"
                            VerticalAlignment="Center"/>
                 <TextBlock Grid.Column="1"
                            Text="{Binding Summary}"
-                           Foreground="{StaticResource ForegroundSecondary}"
+                           Style="{StaticResource CaptionText}"
                            Margin="12,0,0,0"
                            VerticalAlignment="Center"/>
             </Grid>
@@ -92,28 +114,32 @@
                     <ColumnDefinition Width="40"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
-                <Border Width="36" Height="36"
-                        Background="{StaticResource BackgroundTertiary}"
-                        CornerRadius="4"
-                        HorizontalAlignment="Left">
-                    <Grid>
+                <Grid Width="36" Height="36" HorizontalAlignment="Left">
+                    <Border CornerRadius="{StaticResource CornerRadiusControl}"
+                            Background="{DynamicResource HoverFillBrush}">
                         <Path Style="{StaticResource IconPath}"
                               Data="{StaticResource Icon.MusicNote}"
-                              Stroke="{StaticResource ForegroundSecondary}"
+                              Stroke="{DynamicResource ForegroundSecondary}"
                               Width="16" Height="16"
                               HorizontalAlignment="Center"
                               VerticalAlignment="Center"/>
-                        <Image Source="{Binding CoverArt, Converter={StaticResource BytesToBitmapImage}, ConverterParameter=40}"
-                               Stretch="UniformToFill"/>
-                    </Grid>
-                </Border>
+                    </Border>
+                    <Border CornerRadius="{StaticResource CornerRadiusControl}"
+                            BorderBrush="{DynamicResource BorderElevationBrush}"
+                            BorderThickness="1">
+                        <Border.Background>
+                            <ImageBrush ImageSource="{Binding CoverArt, Converter={StaticResource BytesToBitmapImage}, ConverterParameter=40}"
+                                        Stretch="UniformToFill"/>
+                        </Border.Background>
+                    </Border>
+                </Grid>
                 <StackPanel Grid.Column="1" Margin="8,0,0,0"
                             VerticalAlignment="Center">
                     <TextBlock Text="{Binding Title}"
-                               Foreground="{StaticResource ForegroundPrimary}"
+                               Style="{StaticResource BodyText}"
                                TextTrimming="CharacterEllipsis"/>
                     <TextBlock Text="{Binding Subtitle}"
-                               Foreground="{StaticResource ForegroundSecondary}"
+                               Style="{StaticResource CaptionText}"
                                FontSize="11"
                                TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
@@ -140,16 +166,16 @@
                 <Path x:Name="PART_Marker"
                       Grid.Column="0"
                       Data="{StaticResource Icon.PlayMarker}"
-                      Fill="{StaticResource ForegroundPrimary}"
+                      Fill="{DynamicResource AccentPrimary}"
                       Width="9" Height="9" Stretch="Uniform"
                       Visibility="Collapsed"
                       VerticalAlignment="Center"/>
                 <StackPanel Grid.Column="1" Margin="0,0,8,0"
                             VerticalAlignment="Center">
                     <TextBlock Text="{Binding Title}"
-                               Foreground="{StaticResource ForegroundPrimary}"
+                               Style="{StaticResource BodyText}"
                                TextTrimming="CharacterEllipsis"/>
-                    <TextBlock Foreground="{StaticResource ForegroundSecondary}"
+                    <TextBlock Style="{StaticResource CaptionText}"
                                FontSize="11"
                                TextTrimming="CharacterEllipsis">
                         <Run Text="{Binding Artist, Mode=OneWay}"/>
@@ -159,7 +185,7 @@
                 </StackPanel>
                 <TextBlock Grid.Column="2"
                            Text="{Binding Duration, Converter={StaticResource TimeSpanToString}}"
-                           Foreground="{StaticResource ForegroundSecondary}"
+                           Style="{StaticResource TabularCaptionText}"
                            VerticalAlignment="Center"/>
             </Grid>
         </DataTemplate>
@@ -172,97 +198,128 @@
         </Grid.RowDefinitions>
 
         <Grid x:Name="SearchBarPanel" Grid.Row="0" Margin="0,6,0,8" SizeChanged="SearchBarPanel_SizeChanged">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <Border Background="{StaticResource BackgroundSecondary}"
-                    CornerRadius="4">
+            <Border Style="{StaticResource SearchInputBorderStyle}">
                 <Grid>
-                    <TextBox x:Name="SearchBox"
-                             Background="Transparent"
-                             BorderThickness="0"
-                             MinHeight="30"
-                             Foreground="{StaticResource ForegroundPrimary}"
-                             CaretBrush="{StaticResource ForegroundPrimary}"
-                             Padding="8,5"
-                             Text="{Binding SearchQuery, Mode=OneWay}"
-                             AutomationProperties.Name="搜索艺术家、专辑或曲目"
-                             ToolTip="搜索艺术家、专辑或曲目 (Ctrl+F)"
-                             TextChanged="SearchBox_TextChanged"
-                             PreviewKeyDown="SearchBox_PreviewKeyDown"/>
-                    <TextBlock Text="搜索艺术家、专辑或曲目"
-                               Foreground="{StaticResource ForegroundSecondary}"
-                               Margin="8,0,0,0"
-                               TextTrimming="CharacterEllipsis"
-                               VerticalAlignment="Center"
-                               IsHitTestVisible="False">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Setter Property="Visibility" Value="Collapsed"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Text, ElementName=SearchBox}"
-                                                 Value="">
-                                        <Setter Property="Visibility" Value="Visible"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Path Grid.Column="0"
+                          Style="{StaticResource IconPath}"
+                          Data="{StaticResource Icon.Search}"
+                          Stroke="{DynamicResource ForegroundSecondary}"
+                          Width="14" Height="14"
+                          Margin="11,0,8,0"
+                          VerticalAlignment="Center"
+                          IsHitTestVisible="False"/>
+                    <Grid Grid.Column="1" VerticalAlignment="Center">
+                        <TextBox x:Name="SearchBox"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 MinHeight="34"
+                                 Padding="0"
+                                 FontFamily="{StaticResource PrimaryFont}"
+                                 FontSize="13"
+                                 VerticalContentAlignment="Center"
+                                 Foreground="{DynamicResource ForegroundPrimary}"
+                                 CaretBrush="{DynamicResource ForegroundPrimary}"
+                                 SelectionBrush="{DynamicResource AccentPrimary}"
+                                 FocusVisualStyle="{x:Null}"
+                                 Text="{Binding SearchQuery, Mode=OneWay}"
+                                 AutomationProperties.Name="搜索艺术家、专辑或曲目"
+                                 ToolTip="搜索艺术家、专辑或曲目 (Ctrl+F)"
+                                 TextChanged="SearchBox_TextChanged"
+                                 PreviewKeyDown="SearchBox_PreviewKeyDown">
+                            <TextBox.Template>
+                                <ControlTemplate TargetType="TextBox">
+                                    <ScrollViewer x:Name="PART_ContentHost"
+                                                  VerticalAlignment="Center"
+                                                  Focusable="False"/>
+                                </ControlTemplate>
+                            </TextBox.Template>
+                        </TextBox>
+                        <TextBlock Text="搜索艺术家、专辑或曲目"
+                                   Margin="2,0,0,0"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center"
+                                   IsHitTestVisible="False">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource BodyText}">
+                                    <Setter Property="Foreground" Value="{DynamicResource ForegroundSecondary}"/>
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text, ElementName=SearchBox}"
+                                                     Value="">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+                    <Button Grid.Column="2"
+                            Style="{StaticResource SearchClearButtonStyle}"
+                            Margin="6,0,6,0"
+                            VerticalAlignment="Center"
+                            Click="ClearSearch_Click"
+                            ToolTip="清空搜索 (Esc)"
+                            AutomationProperties.Name="清空搜索"/>
                 </Grid>
             </Border>
-            <Button Grid.Column="1" Content="清空" Margin="6,0,0,0"
-                    Style="{StaticResource DialogSecondaryButton}"
-                    Click="ClearSearch_Click" AutomationProperties.Name="清空搜索"/>
         </Grid>
 
         <Grid Grid.Row="1">
-            <ListBox x:Name="SearchResultsList"
-                     ItemsSource="{Binding SearchRowsView, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                     BorderThickness="0"
-                     Background="{StaticResource BackgroundSecondary}"
-                     Visibility="{Binding IsSearchPage, Converter={StaticResource BoolToVisibility}}"
-                     ScrollViewer.CanContentScroll="True"
-                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                     VirtualizingPanel.IsVirtualizing="True"
-                     VirtualizingPanel.IsVirtualizingWhenGrouping="True"
-                     VirtualizingPanel.VirtualizationMode="Recycling"
-                     ItemContainerStyle="{StaticResource LibrarySearchRowItemStyle}"
-                     PreviewMouseLeftButtonUp="SearchResults_MouseLeftButtonUp"
-                     MouseDoubleClick="SearchResults_MouseDoubleClick"
-                     KeyDown="SearchResults_KeyDown"
-                     PreviewMouseLeftButtonDown="SearchResultsList_PreviewMouseLeftButtonDown">
-                <ListBox.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <VirtualizingStackPanel/>
-                    </ItemsPanelTemplate>
-                </ListBox.ItemsPanel>
-                <ListBox.GroupStyle>
-                    <GroupStyle>
-                        <GroupStyle.HeaderTemplate>
-                            <DataTemplate>
-                                <TextBlock Foreground="{StaticResource ForegroundSecondary}"
-                                           FontSize="11"
-                                           FontWeight="SemiBold"
-                                           Margin="8,8,0,4">
-                                    <Run Text="{Binding Name, Mode=OneWay}"/>
-                                    <Run Text=" ("/>
-                                    <Run Text="{Binding ItemCount, Mode=OneWay}"/>
-                                    <Run Text=")"/>
-                                </TextBlock>
-                            </DataTemplate>
-                        </GroupStyle.HeaderTemplate>
-                    </GroupStyle>
-                </ListBox.GroupStyle>
-                <ListBox.ItemTemplate>
-                    <DataTemplate>
-                        <ContentControl Content="{Binding Item}"/>
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
+            <Border Style="{StaticResource ElevatedGlassCardBorderStyle}"
+                    Padding="4"
+                    Visibility="{Binding IsSearchPage, Converter={StaticResource BoolToVisibility}}">
+                <ListBox x:Name="SearchResultsList"
+                         ItemsSource="{Binding SearchRowsView, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                         BorderThickness="0"
+                         Background="Transparent"
+                         ScrollViewer.CanContentScroll="True"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         VirtualizingPanel.IsVirtualizing="True"
+                         VirtualizingPanel.IsVirtualizingWhenGrouping="True"
+                         VirtualizingPanel.VirtualizationMode="Recycling"
+                         ItemContainerStyle="{StaticResource GlassListRowItemStyle}"
+                         PreviewMouseLeftButtonUp="SearchResults_MouseLeftButtonUp"
+                         MouseDoubleClick="SearchResults_MouseDoubleClick"
+                         KeyDown="SearchResults_KeyDown"
+                         PreviewMouseLeftButtonDown="SearchResultsList_PreviewMouseLeftButtonDown">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <VirtualizingStackPanel/>
+                        </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.GroupStyle>
+                        <GroupStyle>
+                            <GroupStyle.HeaderTemplate>
+                                <DataTemplate>
+                                    <TextBlock Style="{StaticResource CaptionText}"
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Margin="8,8,0,4">
+                                        <Run Text="{Binding Name, Mode=OneWay}"/>
+                                        <Run Text=" ("/>
+                                        <Run Text="{Binding ItemCount, Mode=OneWay}"/>
+                                        <Run Text=")"/>
+                                    </TextBlock>
+                                </DataTemplate>
+                            </GroupStyle.HeaderTemplate>
+                        </GroupStyle>
+                    </ListBox.GroupStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <ContentControl Content="{Binding Item}"/>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Border>
 
             <TextBlock Text="{Binding SearchMessage}"
-                       Foreground="{StaticResource ForegroundSecondary}"
+                       Style="{StaticResource BodyText}"
+                       Foreground="{DynamicResource ForegroundSecondary}"
                        HorizontalAlignment="Center"
                        VerticalAlignment="Center"
                        TextWrapping="Wrap"

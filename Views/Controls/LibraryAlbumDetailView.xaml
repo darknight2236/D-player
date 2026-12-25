@@ -11,73 +11,10 @@
         <converters:BytesToBitmapImageConverter x:Key="BytesToBitmapImage"/>
         <converters:TimeSpanToStringConverter x:Key="TimeSpanToString"/>
 
-        <Style x:Key="AlbumDetailActionButton" TargetType="Button"
-               BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Background" Value="{StaticResource AccentPrimary}"/>
-            <Setter Property="Foreground" Value="{StaticResource BackgroundPrimary}"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Padding" Value="12,5"/>
-            <Setter Property="Margin" Value="0,10,0,0"/>
-            <Setter Property="HorizontalAlignment" Value="Left"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="border"
-                                Background="{TemplateBinding Background}"
-                                CornerRadius="4"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="border" Property="Background"
-                                        Value="{StaticResource AccentHover}"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="border" Property="Background"
-                                        Value="{StaticResource AccentPressed}"/>
-                                <Setter Property="Foreground" Value="White"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="AlbumTrackRowItemStyle" TargetType="ListBoxItem">
-            <Setter Property="MinHeight" Value="28"/>
-            <Setter Property="Padding" Value="0"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <!-- 复用共享玻璃列表行，并保留右键多选保持事件 -->
+        <Style x:Key="AlbumTrackRowItemStyle" TargetType="ListBoxItem"
+               BasedOn="{StaticResource GlassListRowItemStyle}">
             <EventSetter Event="PreviewMouseRightButtonDown" Handler="AlbumTrackItem_PreviewMouseRightButtonDown"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ListBoxItem">
-                        <Grid>
-                            <Border x:Name="bd"
-                                    Background="{TemplateBinding Background}"
-                                    Padding="8,4">
-                                <ContentPresenter HorizontalAlignment="Stretch"/>
-                            </Border>
-                            <Border Height="1"
-                                    Background="{StaticResource BackgroundTertiary}"
-                                    VerticalAlignment="Bottom"
-                                    Margin="8,0"/>
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bd" Property="Background"
-                                        Value="{StaticResource BackgroundTertiary}"/>
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="bd" Property="Background"
-                                        Value="{StaticResource AccentPressed}"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
         </Style>
 
         <DataTemplate x:Key="TrackRowTemplate">
@@ -103,24 +40,24 @@
                 <Path x:Name="PART_Marker"
                       Grid.Column="0"
                       Data="{StaticResource Icon.PlayMarker}"
-                      Fill="{StaticResource AccentPrimary}"
+                      Fill="{DynamicResource AccentPrimary}"
                       Width="9" Height="9" Stretch="Uniform"
                       Visibility="Collapsed"
                       VerticalAlignment="Center"/>
                 <TextBlock Grid.Column="1"
                            Text="{Binding Track.TrackNumber}"
-                           Foreground="{StaticResource ForegroundSecondary}"
+                           Style="{StaticResource TabularCaptionText}"
                            HorizontalAlignment="Right"
                            Margin="0,0,8,0"
                            VerticalAlignment="Center"/>
                 <TextBlock Grid.Column="2"
                            Text="{Binding Track.Title}"
-                           Foreground="{StaticResource ForegroundPrimary}"
+                           Style="{StaticResource BodyText}"
                            TextTrimming="CharacterEllipsis"
                            VerticalAlignment="Center"/>
                 <TextBlock Grid.Column="3"
                            Text="{Binding Track.Duration, Converter={StaticResource TimeSpanToString}}"
-                           Foreground="{StaticResource ForegroundSecondary}"
+                           Style="{StaticResource TabularCaptionText}"
                            HorizontalAlignment="Right"
                            VerticalAlignment="Center"/>
             </Grid>
@@ -133,8 +70,12 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0" Margin="0,0,0,8" Background="Transparent">
-            <StackPanel.ContextMenu>
+        <!-- 一体化 Hero Header 卡片：底层铺设专辑封面氛围光（严禁放置独立响度扫描按钮） -->
+        <Border Grid.Row="0"
+                Margin="0,0,0,10"
+                ClipToBounds="True"
+                Style="{StaticResource ElevatedGlassCardBorderStyle}">
+            <Border.ContextMenu>
                 <ContextMenu DataContext="{Binding SelectedAlbum}"
                              Style="{StaticResource DarkContextMenuStyle}">
                     <MenuItem Header="下一首播放" Click="EnqueueNext_Click"/>
@@ -144,46 +85,71 @@
                     <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
                     <MenuItem Header="扫描专辑响度" Click="ScanReplayGain_Click"/>
                 </ContextMenu>
-            </StackPanel.ContextMenu>
+            </Border.ContextMenu>
             <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="120"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <Border Width="120" Height="120"
-                        Background="{StaticResource BackgroundTertiary}"
-                        CornerRadius="6"
-                        Loaded="AlbumDetailCover_Loaded"
-                        DataContextChanged="AlbumDetailCover_DataContextChanged">
-                    <Grid>
-                        <Path Style="{StaticResource IconPath}"
-                              Data="{StaticResource Icon.MusicNote}"
-                              Stroke="{StaticResource ForegroundSecondary}"
-                              Width="36" Height="36"
-                              HorizontalAlignment="Center"
-                              VerticalAlignment="Center"/>
-                        <Image Source="{Binding SelectedAlbum.CoverArt, Converter={StaticResource BytesToBitmapImage}, ConverterParameter=120}"
-                               Stretch="UniformToFill"/>
+                <Border x:Name="HeroAmbientOverlay"
+                        CornerRadius="9"
+                        Background="{DynamicResource DefaultAmbientGlowBrush}"
+                        IsHitTestVisible="False"/>
+                <Grid Margin="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="120"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid Width="120" Height="120"
+                          Loaded="AlbumDetailCover_Loaded"
+                          DataContextChanged="AlbumDetailCover_DataContextChanged">
+                        <Border CornerRadius="{StaticResource CornerRadiusCover}"
+                                Background="{DynamicResource HoverFillBrush}">
+                            <Path Style="{StaticResource IconPath}"
+                                  Data="{StaticResource Icon.MusicNote}"
+                                  Stroke="{DynamicResource ForegroundSecondary}"
+                                  Width="36" Height="36"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"/>
+                        </Border>
+                        <Border CornerRadius="{StaticResource CornerRadiusCover}"
+                                BorderBrush="{DynamicResource BorderElevationBrush}"
+                                BorderThickness="1">
+                            <Border.Background>
+                                <ImageBrush ImageSource="{Binding SelectedAlbum.CoverArt, Converter={StaticResource BytesToBitmapImage}, ConverterParameter=120}"
+                                            Stretch="UniformToFill"/>
+                            </Border.Background>
+                        </Border>
                     </Grid>
-                </Border>
-                <StackPanel Grid.Column="1" Margin="12,0,0,0">
-                    <TextBlock Text="{Binding SelectedAlbum.Title}"
-                               FontSize="18" FontWeight="SemiBold"
-                               TextTrimming="CharacterEllipsis"/>
-                    <TextBlock Text="{Binding SelectedAlbum.Subtitle}"
-                               Foreground="{StaticResource ForegroundSecondary}"
-                               TextTrimming="CharacterEllipsis"/>
-                </StackPanel>
+                    <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
+                        <Border Style="{StaticResource GlassPillBadgeStyle}"
+                                HorizontalAlignment="Left"
+                                Margin="0,0,0,8">
+                            <TextBlock Text="专辑"
+                                       FontFamily="{StaticResource SmallFont}"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource PillAccentForeground}"/>
+                        </Border>
+                        <TextBlock Text="{Binding SelectedAlbum.Title}"
+                                   Style="{StaticResource DisplayTitleText}"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding SelectedAlbum.Subtitle}"
+                                   Style="{StaticResource BodyText}"
+                                   Foreground="{DynamicResource ForegroundSecondary}"
+                                   TextTrimming="CharacterEllipsis"
+                                   Margin="0,4,0,0"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                            <Button Content="播放全部"
+                                    Style="{StaticResource PrimaryActionButtonStyle}"
+                                    HorizontalAlignment="Left"
+                                    Command="{Binding PlayAlbumCommand}"
+                                    CommandParameter="{Binding SelectedAlbum}"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
             </Grid>
-            <Button Content="播放全部"
-                    Style="{StaticResource AlbumDetailActionButton}"
-                    Command="{Binding PlayAlbumCommand}"
-                    CommandParameter="{Binding SelectedAlbum}"/>
-        </StackPanel>
+        </Border>
 
         <Border Grid.Row="1"
-                Background="{StaticResource BackgroundSecondary}"
-                CornerRadius="4">
+                Padding="4"
+                Style="{StaticResource ElevatedGlassCardBorderStyle}">
             <ListBox x:Name="AlbumTracksList"
                      ItemsSource="{Binding AlbumTracksView, RelativeSource={RelativeSource AncestorType=UserControl}}"
                      ItemTemplate="{StaticResource TrackRowTemplate}"
@@ -208,7 +174,7 @@
                         <GroupStyle.HeaderTemplate>
                             <DataTemplate>
                                 <TextBlock Text="{Binding Name, Mode=OneWay}"
-                                           Foreground="{StaticResource ForegroundSecondary}"
+                                           Style="{StaticResource CaptionText}"
                                            FontSize="12"
                                            FontWeight="SemiBold"
                                            Margin="8,10,8,4"/>

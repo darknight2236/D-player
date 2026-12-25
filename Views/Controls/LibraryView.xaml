@@ -8,72 +8,46 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance Type=vm:LibraryViewModel}"
-             Background="{StaticResource BackgroundPrimary}">
+             Background="Transparent">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
         <converters:InverseBooleanToVisibilityConverter x:Key="InverseBoolToVisibility"/>
         <converters:BytesToBitmapImageConverter x:Key="BytesToBitmapImage"/>
 
-        <!-- 库内主操作按钮：实心强调底 + 深色文字，避免与标题/副标题混淆 -->
-        <Style x:Key="LibraryActionButton" TargetType="Button"
-               BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Background" Value="{StaticResource AccentPrimary}"/>
-            <Setter Property="Foreground" Value="{StaticResource BackgroundPrimary}"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Padding" Value="12,5"/>
-            <Setter Property="Margin" Value="0,10,0,0"/>
-            <Setter Property="HorizontalAlignment" Value="Left"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="border"
-                                Background="{TemplateBinding Background}"
-                                CornerRadius="4"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="border" Property="Background"
-                                        Value="{StaticResource AccentHover}"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="border" Property="Background"
-                                        Value="{StaticResource AccentPressed}"/>
-                                <Setter Property="Foreground" Value="White"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- 专辑 tile 的选中/悬停走深色模板，并让封面与文字在网格项内居中 -->
+        <!-- 专辑卡片项：柔和玻璃悬停与选中态，尺寸与 TileWidth=156 / TileHeight=196 精确对齐 -->
         <Style x:Key="AlbumTileItemStyle" TargetType="ListBoxItem">
-            <Setter Property="Margin" Value="4"/>
+            <Setter Property="Margin" Value="3"/>
             <Setter Property="Padding" Value="4"/>
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
                         <Border x:Name="bd"
-                                Background="Transparent"
-                                CornerRadius="4"
-                                Padding="{TemplateBinding Padding}">
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{StaticResource CornerRadiusCover}"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
                             <ContentPresenter HorizontalAlignment="Center"
                                               VerticalAlignment="Top"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="bd" Property="Background"
-                                        Value="{StaticResource BackgroundTertiary}"/>
+                                        Value="{DynamicResource HoverFillBrush}"/>
+                                <Setter TargetName="bd" Property="BorderBrush"
+                                        Value="{DynamicResource BorderElevationBrush}"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="bd" Property="Background"
-                                        Value="{StaticResource AccentPressed}"/>
+                                        Value="{DynamicResource SelectionFillBrush}"/>
+                                <Setter TargetName="bd" Property="BorderBrush"
+                                        Value="{DynamicResource SelectionBorderBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -81,40 +55,57 @@
             </Setter>
         </Style>
 
-        <!-- 行式列表沿用队列的外观：卡片底 + 行分隔 + 深色悬停/选中 -->
-        <Style x:Key="LibraryRowItemStyle" TargetType="ListBoxItem">
-            <Setter Property="MinHeight" Value="28"/>
+        <!-- 专辑封面右下角悬停快捷播放球 -->
+        <Style x:Key="AlbumQuickPlayOrbStyle" TargetType="Button">
+            <Setter Property="Width" Value="34"/>
+            <Setter Property="Height" Value="34"/>
             <Setter Property="Padding" Value="0"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Opacity" Value="0"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Background" Value="{DynamicResource PlayOrbFillBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource PlayOrbBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="ListBoxItem">
-                        <Grid>
-                            <Border x:Name="bd"
-                                    Background="{TemplateBinding Background}"
-                                    Padding="8,4">
-                                <ContentPresenter HorizontalAlignment="Stretch"/>
-                            </Border>
-                            <Border Height="1"
-                                    Background="{StaticResource BackgroundTertiary}"
-                                    VerticalAlignment="Bottom"
-                                    Margin="8,0"/>
-                        </Grid>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="orb"
+                                Width="{TemplateBinding Width}"
+                                Height="{TemplateBinding Height}"
+                                CornerRadius="{StaticResource CornerRadiusPill}"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                SnapsToDevicePixels="True">
+                            <Path Data="{StaticResource Icon.PlaySolid}"
+                                  Fill="#FFFFFF"
+                                  Width="12" Height="12"
+                                  Stretch="Uniform"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"
+                                  Margin="1.5,0,0,0"/>
+                        </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bd" Property="Background"
-                                        Value="{StaticResource BackgroundTertiary}"/>
+                                <Setter TargetName="orb" Property="Background"
+                                        Value="{DynamicResource PlayOrbHoverFillBrush}"/>
                             </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="bd" Property="Background"
-                                        Value="{StaticResource AccentPressed}"/>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="orb" Property="Opacity" Value="0.88"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                             Value="True">
+                    <Setter Property="Opacity" Value="1"/>
+                    <Setter Property="IsHitTestVisible" Value="True"/>
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
 
         <DataTemplate x:Key="AlbumTileTemplate">
@@ -133,29 +124,42 @@
                         <MenuItem Header="扫描专辑响度" Click="ScanReplayGainFromLibrary_Click"/>
                     </ContextMenu>
                 </StackPanel.ContextMenu>
-                <Border Width="140" Height="140"
-                        HorizontalAlignment="Center"
-                        Background="{StaticResource BackgroundTertiary}"
-                        CornerRadius="6">
-                    <Grid>
+                <Grid Width="140" Height="140" HorizontalAlignment="Center">
+                    <Border CornerRadius="{StaticResource CornerRadiusCover}"
+                            Background="{DynamicResource HoverFillBrush}">
                         <Path Style="{StaticResource IconPath}"
                               Data="{StaticResource Icon.MusicNote}"
-                              Stroke="{StaticResource ForegroundSecondary}"
+                              Stroke="{DynamicResource ForegroundSecondary}"
                               Width="36" Height="36"
                               HorizontalAlignment="Center"
                               VerticalAlignment="Center"/>
-                        <Image Source="{Binding CoverArt, Converter={StaticResource BytesToBitmapImage}, ConverterParameter=140}"
-                               Stretch="UniformToFill"/>
-                    </Grid>
-                </Border>
+                    </Border>
+                    <Border CornerRadius="{StaticResource CornerRadiusCover}"
+                            BorderBrush="{DynamicResource BorderElevationBrush}"
+                            BorderThickness="1">
+                        <Border.Background>
+                            <ImageBrush ImageSource="{Binding CoverArt, Converter={StaticResource BytesToBitmapImage}, ConverterParameter=140}"
+                                        Stretch="UniformToFill"/>
+                        </Border.Background>
+                    </Border>
+                    <Button Style="{StaticResource AlbumQuickPlayOrbStyle}"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Bottom"
+                            Margin="0,0,8,8"
+                            ToolTip="播放此专辑"
+                            AutomationProperties.Name="播放此专辑"
+                            Click="QuickPlayAlbum_Click"
+                            MouseDoubleClick="QuickPlayAlbum_MouseDoubleClick"/>
+                </Grid>
                 <TextBlock Text="{Binding Title}"
-                           Foreground="{StaticResource ForegroundPrimary}"
+                           Style="{StaticResource BodyText}"
+                           FontSize="12.5"
                            TextTrimming="CharacterEllipsis"
                            TextAlignment="Center"
                            HorizontalAlignment="Center"
-                           Margin="0,6,0,0"/>
+                           Margin="0,5,0,0"/>
                 <TextBlock Text="{Binding Subtitle}"
-                           Foreground="{StaticResource ForegroundSecondary}"
+                           Style="{StaticResource CaptionText}"
                            FontSize="11"
                            TextTrimming="CharacterEllipsis"
                            TextAlignment="Center"
@@ -178,12 +182,12 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="{Binding Name}"
-                           Foreground="{StaticResource ForegroundPrimary}"
+                           Style="{StaticResource BodyText}"
                            TextTrimming="CharacterEllipsis"
                            VerticalAlignment="Center"/>
                 <TextBlock Grid.Column="1"
                            Text="{Binding Summary}"
-                           Foreground="{StaticResource ForegroundSecondary}"
+                           Style="{StaticResource CaptionText}"
                            Margin="12,0,0,0"
                            VerticalAlignment="Center"/>
             </Grid>
@@ -207,11 +211,11 @@
                         Click="Back_Click">
                     <Path Style="{StaticResource IconPath}"
                           Data="M10,0 L2,8 L10,16"
-                          Stroke="{StaticResource ForegroundPrimary}"
+                          Stroke="{DynamicResource ForegroundPrimary}"
                           Width="12" Height="12"/>
                 </Button>
                 <TextBlock Text="{Binding HeaderTitle}"
-                           FontSize="16" FontWeight="SemiBold"
+                           Style="{StaticResource HeaderText}"
                            Margin="8,0,40,0"
                            TextTrimming="CharacterEllipsis"
                            VerticalAlignment="Center"
@@ -224,7 +228,7 @@
                     Click="Refresh_Click">
                 <Path Style="{StaticResource IconPath}"
                       Data="{StaticResource Icon.Refresh}"
-                      Stroke="{StaticResource ForegroundPrimary}"
+                      Stroke="{DynamicResource ForegroundPrimary}"
                       Width="14" Height="14"/>
             </Button>
         </Grid>
@@ -243,8 +247,8 @@
 
             <Grid Grid.Row="1"
                   Visibility="{Binding IsSearchPage, Converter={StaticResource InverseBoolToVisibility}}">
-                <Border Background="{StaticResource BackgroundSecondary}"
-                        CornerRadius="4"
+                <Border Style="{StaticResource ElevatedGlassCardBorderStyle}"
+                        Padding="4"
                         Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}">
                     <ListBox x:Name="ArtistsList"
                              ItemsSource="{Binding Artists}"
@@ -254,61 +258,17 @@
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              VirtualizingPanel.IsVirtualizing="True"
                              VirtualizingPanel.VirtualizationMode="Recycling"
-                             ItemContainerStyle="{StaticResource LibraryRowItemStyle}"
+                             ItemContainerStyle="{StaticResource GlassListRowItemStyle}"
                              MouseDoubleClick="ArtistsList_MouseDoubleClick"
                              KeyDown="ArtistsList_KeyDown"
                              PreviewMouseLeftButtonDown="LibraryList_PreviewMouseLeftButtonDown"/>
                 </Border>
 
-                <ListBox x:Name="AlbumsList"
-                         ItemsSource="{Binding Albums}"
-                         ItemTemplate="{StaticResource AlbumTileTemplate}"
-                         ItemContainerStyle="{StaticResource AlbumTileItemStyle}"
-                         BorderThickness="0"
-                         Background="Transparent"
-                         ScrollViewer.CanContentScroll="True"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                         VirtualizingPanel.IsVirtualizing="True"
-                         VirtualizingPanel.VirtualizationMode="Recycling"
-                         VirtualizingPanel.ScrollUnit="Pixel"
-                         Visibility="{Binding IsAlbumsPage, Converter={StaticResource BoolToVisibility}}"
-                         MouseDoubleClick="AlbumsList_MouseDoubleClick"
-                         KeyDown="AlbumsList_KeyDown"
-                         PreviewMouseLeftButtonDown="LibraryList_PreviewMouseLeftButtonDown">
-                    <ListBox.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <controls:VirtualizingTilePanel TileWidth="156" TileHeight="196"/>
-                        </ItemsPanelTemplate>
-                    </ListBox.ItemsPanel>
-                </ListBox>
-
-                <Grid Visibility="{Binding IsArtistDetailPage, Converter={StaticResource BoolToVisibility}}">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-                    <StackPanel Grid.Row="0" Margin="0,0,0,8">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="{Binding SelectedArtist.Name}"
-                                       FontSize="18" FontWeight="SemiBold"
-                                       TextTrimming="CharacterEllipsis"/>
-                            <TextBlock Grid.Column="1"
-                                       Text="{Binding SelectedArtist.Summary}"
-                                       Foreground="{StaticResource ForegroundSecondary}"
-                                       Margin="12,0,0,0"/>
-                        </Grid>
-                        <Button Content="播放全部"
-                                Style="{StaticResource LibraryActionButton}"
-                                Command="{Binding PlayArtistCommand}"
-                                CommandParameter="{Binding SelectedArtist}"/>
-                    </StackPanel>
-                    <ListBox x:Name="ArtistAlbumsList"
-                             Grid.Row="1"
-                             ItemsSource="{Binding SelectedArtist.Albums}"
+                <Border Style="{StaticResource ElevatedGlassCardBorderStyle}"
+                        Padding="4"
+                        Visibility="{Binding IsAlbumsPage, Converter={StaticResource BoolToVisibility}}">
+                    <ListBox x:Name="AlbumsList"
+                             ItemsSource="{Binding Albums}"
                              ItemTemplate="{StaticResource AlbumTileTemplate}"
                              ItemContainerStyle="{StaticResource AlbumTileItemStyle}"
                              BorderThickness="0"
@@ -318,8 +278,8 @@
                              VirtualizingPanel.IsVirtualizing="True"
                              VirtualizingPanel.VirtualizationMode="Recycling"
                              VirtualizingPanel.ScrollUnit="Pixel"
-                             MouseDoubleClick="ArtistAlbumsList_MouseDoubleClick"
-                             KeyDown="ArtistAlbumsList_KeyDown"
+                             MouseDoubleClick="AlbumsList_MouseDoubleClick"
+                             KeyDown="AlbumsList_KeyDown"
                              PreviewMouseLeftButtonDown="LibraryList_PreviewMouseLeftButtonDown">
                         <ListBox.ItemsPanel>
                             <ItemsPanelTemplate>
@@ -327,25 +287,84 @@
                             </ItemsPanelTemplate>
                         </ListBox.ItemsPanel>
                     </ListBox>
+                </Border>
+
+                <Grid Visibility="{Binding IsArtistDetailPage, Converter={StaticResource BoolToVisibility}}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{Binding SelectedArtist.Name}"
+                                       Style="{StaticResource DisplayTitleText}"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding SelectedArtist.Summary}"
+                                       Style="{StaticResource CaptionText}"
+                                       VerticalAlignment="Center"
+                                       Margin="12,0,0,0"/>
+                        </Grid>
+                        <Button Content="播放全部"
+                                Style="{StaticResource PrimaryActionButtonStyle}"
+                                Margin="0,10,0,0"
+                                HorizontalAlignment="Left"
+                                Command="{Binding PlayArtistCommand}"
+                                CommandParameter="{Binding SelectedArtist}"/>
+                    </StackPanel>
+                    <Border Grid.Row="1"
+                            Style="{StaticResource ElevatedGlassCardBorderStyle}"
+                            Padding="4">
+                        <ListBox x:Name="ArtistAlbumsList"
+                                 ItemsSource="{Binding SelectedArtist.Albums}"
+                                 ItemTemplate="{StaticResource AlbumTileTemplate}"
+                                 ItemContainerStyle="{StaticResource AlbumTileItemStyle}"
+                                 BorderThickness="0"
+                                 Background="Transparent"
+                                 ScrollViewer.CanContentScroll="True"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 VirtualizingPanel.IsVirtualizing="True"
+                                 VirtualizingPanel.VirtualizationMode="Recycling"
+                                 VirtualizingPanel.ScrollUnit="Pixel"
+                                 MouseDoubleClick="ArtistAlbumsList_MouseDoubleClick"
+                                 KeyDown="ArtistAlbumsList_KeyDown"
+                                 PreviewMouseLeftButtonDown="LibraryList_PreviewMouseLeftButtonDown">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <controls:VirtualizingTilePanel TileWidth="156" TileHeight="196"/>
+                                </ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                        </ListBox>
+                    </Border>
                 </Grid>
 
                 <controls:LibraryAlbumDetailView x:Name="AlbumDetailView"
                                                  Visibility="{Binding IsAlbumDetailPage, Converter={StaticResource BoolToVisibility}}"/>
 
-                <Border Background="{StaticResource BackgroundPrimary}"
+                <Border Background="Transparent"
                         Visibility="{Binding ShowLibraryEmptyState, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel HorizontalAlignment="Center"
                                 VerticalAlignment="Center">
+                        <Path Style="{StaticResource IconPath}"
+                              Data="{StaticResource Icon.MusicNote}"
+                              Stroke="{DynamicResource ForegroundDisabled}"
+                              Width="36" Height="36"
+                              HorizontalAlignment="Center"
+                              Margin="0,0,0,12"/>
                         <TextBlock Text="{Binding EmptyStateText}"
-                                   Foreground="{StaticResource ForegroundPrimary}"
-                                   FontSize="15"
+                                   Style="{StaticResource HeaderText}"
                                    HorizontalAlignment="Center"/>
                         <TextBlock Text="在设置中添加一个或多个音乐文件夹"
-                                   Foreground="{StaticResource ForegroundSecondary}"
-                                   Margin="0,6,0,12"
+                                   Style="{StaticResource CaptionText}"
+                                   Margin="0,6,0,14"
                                    HorizontalAlignment="Center"/>
                         <Button Content="打开设置"
-                                Padding="14,6"
+                                Style="{StaticResource GlassSecondaryButtonStyle}"
+                                Padding="16,7"
                                 HorizontalAlignment="Center"
                                 Click="OpenSettings_Click"/>
                     </StackPanel>
@@ -356,7 +375,7 @@
         <StackPanel Grid.Row="2">
             <TextBlock Text="{Binding StatusText}"
                        Visibility="{Binding HasStatusText, Converter={StaticResource BoolToVisibility}}"
-                       Foreground="{StaticResource ForegroundSecondary}"
+                       Style="{StaticResource CaptionText}"
                        FontSize="11"
                        TextTrimming="CharacterEllipsis"
                        Margin="0,6,0,0"/>

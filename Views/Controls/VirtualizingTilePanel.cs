@@ -165,7 +165,33 @@ public sealed class VirtualizingTilePanel : VirtualizingPanel, IScrollInfo
         }
 
         base.OnItemsChanged(sender, args);
-        InvalidateMeasure();
+
+        if (args.Action == NotifyCollectionChangedAction.Reset)
+        {
+            if (Math.Abs(_offset.Y) >= 0.001)
+            {
+                _offset.Y = 0;
+                ScrollOwner?.InvalidateScrollInfo();
+                InvalidateMeasure();
+            }
+            return;
+        }
+
+        var maxOffsetY = ComputeMaxVerticalOffset();
+        if (_offset.Y > maxOffsetY + 0.001)
+        {
+            _offset.Y = maxOffsetY;
+            ScrollOwner?.InvalidateScrollInfo();
+            InvalidateMeasure();
+        }
+    }
+
+    private double ComputeMaxVerticalOffset()
+    {
+        var itemCount = ItemsControl.GetItemsOwner(this)?.Items.Count ?? 0;
+        var columns = Math.Max(1, _columns);
+        var rowCount = itemCount == 0 ? 0 : (itemCount + columns - 1) / columns;
+        return Math.Max(0, rowCount * TileHeight - _viewport.Height);
     }
 
     protected override void BringIndexIntoView(int index)

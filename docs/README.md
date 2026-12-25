@@ -5,7 +5,8 @@
 - [README](../README.md) — 入口、快速开始、当前限制
 - [PROJECT.md](./PROJECT.md) — 架构、模块、数据流、已知陷阱
 - [COUPLING.md](./COUPLING.md) — 耦合分析、隐式契约、不要做的事
-- [PHASE40-ACCEPTANCE.md](./PHASE40-ACCEPTANCE.md) — 当前最近一次验收（架构解耦与全链路性能优化 · Core + WPF）
+- [PHASE41-ACCEPTANCE.md](./PHASE41-ACCEPTANCE.md) — 当前最近一次验收（Aero × Fluent 视觉重构与双主题系统 · Core + WPF）
+- [PHASE40-ACCEPTANCE.md](./PHASE40-ACCEPTANCE.md) — 上一阶段验收（架构解耦与全链路性能优化 · Core + WPF）
 - [PHASE40-PERF-BASELINE.md](./PHASE40-PERF-BASELINE.md) / [PHASE40-PERF-AFTER.md](./PHASE40-PERF-AFTER.md) — Phase 40 改前（`5426906`）与改后（`3480809`）基准读数
 - [PHASE39-ACCEPTANCE.md](./PHASE39-ACCEPTANCE.md) — 上一阶段验收（ReplayGain 响度均衡与本地 EBU R128 扫描 · Core + WPF）
 - [PHASE38-ACCEPTANCE.md](./PHASE38-ACCEPTANCE.md) — 上一阶段验收（正在播放队列抽屉与临时插队 · Core + WPF）

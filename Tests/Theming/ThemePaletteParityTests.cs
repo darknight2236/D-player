@@ -88,6 +88,14 @@ public sealed class ThemePaletteParityTests
         @"\{DynamicResource\s+",
         RegexOptions.Compiled);
 
+    private static readonly Regex XmlCommentRegex = new(
+        @"<!--.*?-->",
+        RegexOptions.Compiled | RegexOptions.Singleline);
+
+    private static readonly Regex ClearTypeEnabledRegex = new(
+        @"ClearTypeHint\s*=\s*""Enabled""",
+        RegexOptions.Compiled);
+
     [Fact]
     public void DarkAndLightPalettes_HaveIdenticalResourceKeys()
     {
@@ -174,6 +182,95 @@ public sealed class ThemePaletteParityTests
 
         Assert.True(violations.Count == 0,
             $"Found palette resource binding violations:{Environment.NewLine}{string.Join(Environment.NewLine, violations)}");
+    }
+
+    [Fact]
+    public void AllViews_UseDynamicResourceForPaletteBrushes()
+    {
+        var repoRoot = FindRepoRoot();
+        var paletteKeys = LoadPaletteKeys("Themes/Palettes/DarkTwilight.xaml")
+            .Concat(LoadPaletteKeys("Themes/Palettes/LightFrost.xaml"))
+            .ToHashSet(StringComparer.Ordinal);
+
+        Assert.NotEmpty(paletteKeys);
+
+        var viewsDir = Path.Combine(repoRoot, "Views");
+        var themesDir = Path.Combine(repoRoot, "Themes");
+        Assert.True(Directory.Exists(viewsDir), "Expected Views directory to exist.");
+        Assert.True(Directory.Exists(themesDir), "Expected Themes directory to exist.");
+
+        var viewFiles = Directory.GetFiles(viewsDir, "*.xaml", SearchOption.AllDirectories)
+            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var themeFiles = Directory.GetFiles(themesDir, "*.xaml", SearchOption.TopDirectoryOnly)
+            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        Assert.NotEmpty(viewFiles);
+        Assert.NotEmpty(themeFiles);
+
+        var violations = new List<string>();
+
+        foreach (var fullPath in viewFiles)
+        {
+            var relativePath = Path.GetRelativePath(repoRoot, fullPath).Replace('\\', '/');
+            var rawContent = File.ReadAllText(fullPath);
+            var strippedContent = StripXmlCommentsPreservingLines(rawContent);
+            var lines = strippedContent.Split('\n');
+
+            for (var i = 0; i < lines.Length; i++)
+            {
+                var line = lines[i];
+                foreach (Match match in StaticResourceRegex.Matches(line))
+                {
+                    var key = match.Groups["key"].Value;
+                    if (paletteKeys.Contains(key))
+                    {
+                        violations.Add($"{relativePath}:{i + 1} uses StaticResource for palette key '{key}'");
+                    }
+                }
+
+                if (ClearTypeEnabledRegex.IsMatch(line))
+                {
+                    violations.Add($"{relativePath}:{i + 1} sets ClearTypeHint=\"Enabled\"");
+                }
+            }
+
+            var doc = XDocument.Parse(strippedContent);
+            foreach (var stop in doc.Descendants(PresentationNs + "GradientStop"))
+            {
+                var colorValue = stop.Attribute("Color")?.Value ?? string.Empty;
+                if (DynamicResourceRegex.IsMatch(colorValue))
+                {
+                    violations.Add($"{relativePath} uses DynamicResource inside GradientStop.Color ('{colorValue}')");
+                }
+            }
+        }
+
+        foreach (var fullPath in themeFiles)
+        {
+            var relativePath = Path.GetRelativePath(repoRoot, fullPath).Replace('\\', '/');
+            var rawContent = File.ReadAllText(fullPath);
+            var strippedContent = StripXmlCommentsPreservingLines(rawContent);
+            var lines = strippedContent.Split('\n');
+
+            for (var i = 0; i < lines.Length; i++)
+            {
+                if (ClearTypeEnabledRegex.IsMatch(lines[i]))
+                {
+                    violations.Add($"{relativePath}:{i + 1} sets ClearTypeHint=\"Enabled\"");
+                }
+            }
+        }
+
+        Assert.True(violations.Count == 0,
+            $"Found view/theme dynamic resource or ClearTypeHint violations:{Environment.NewLine}{string.Join(Environment.NewLine, violations)}");
+    }
+
+    private static string StripXmlCommentsPreservingLines(string content)
+    {
+        return XmlCommentRegex.Replace(content, static match =>
+            string.Concat(match.Value.Select(c => c == '\n' ? '\n' : ' ')));
     }
 
     private static void AssertContainsRequiredKeys(string fileName, XDocument doc)

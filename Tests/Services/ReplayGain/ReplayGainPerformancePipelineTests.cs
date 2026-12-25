@@ -305,6 +305,91 @@ public sealed class ReplayGainPerformancePipelineTests : IDisposable
             Assert.True(Stopwatch.GetElapsedTime(lastTs, terminalTs).TotalMilliseconds < 1_000);
     }
 
+    [Fact]
+    public async Task DecoderThrowingOnCancellation_DoesNotCrashWorkerOrRecordFailedSentinel()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (ok, throwOce, throwIo) = (CreateDummyFile("cancel-ok.flac", 10), CreateDummyFile("cancel-oce.flac", 10), CreateDummyFile("cancel-io.flac", 10));
+        using var bothEntered = new CountdownEvent(2);
+        using var release = new ManualResetEventSlim(false);
+
+        using var cache = CreateCache();
+        using var service = new ReplayGainService(
+            cache,
+            new FakeAudioDecoder(path =>
+            {
+                if (string.Equals(path, ok, StringComparison.OrdinalIgnoreCase)) return new SineWaveProvider(0.25f, totalFrames: 4_800);
+                return new SineWaveProvider(0.25f, totalFrames: 4_800, onFirstRead: () =>
+                {
+                    bothEntered.Signal();
+                    release.Wait(TimeSpan.FromSeconds(5));
+                    if (string.Equals(path, throwOce, StringComparison.OrdinalIgnoreCase))
+                        throw new OperationCanceledException("Simulated decoder cancel.");
+                    throw new IOException("Simulated COM/IO abort raced with cancel.");
+                });
+            }),
+            _ => ReplayGainTrackData.Empty,
+            maxScanConcurrency: 3);
+
+        var canceledWait = WaitForNextPhaseAsync(service, ReplayGainScanPhase.Canceled);
+        // Covers both ProcessSingleTrack (throwOce) and ProcessAlbumTrack (throwIo) cancellation races.
+        service.EnqueueScan(new([new(null, false, false, [ok, throwOce]), new("CancelAlbum", true, false, [throwIo])]));
+        Assert.True(bothEntered.Wait(TimeSpan.FromSeconds(5), ct));
+        Assert.True(SpinWait.SpinUntil(() => service.ScanSnapshot.ScannedCount >= 1, TimeSpan.FromSeconds(5)));
+
+        service.CancelScan();
+        release.Set();
+        await canceledWait.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+        Assert.Equal((1, 0), (service.ScanSnapshot.ScannedCount, service.ScanSnapshot.FailedCount));
+        var doc = await cache.LoadAsync(ct);
+        Assert.Single(doc.Entries);
+        Assert.Contains(cache.NormalizeKey(ok), doc.Entries.Keys);
+    }
+
+    [Fact]
+    public async Task Dispose_WithoutCleanupAsync_FlushesPendingDirtyEntriesUnderSingleThreadedSyncContext()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var paths = Enumerable.Range(0, 5).Select(i => CreateDummyFile($"disp-{i}.flac", 10)).ToArray();
+        var track3Started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var releaseTrack3 = new ManualResetEventSlim(false);
+        using var innerCache = CreateCache();
+        using var countingCache = new CountingReplayGainCache(innerCache);
+
+        var service = new ReplayGainService(
+            countingCache,
+            new FakeAudioDecoder(path => string.Equals(path, paths[3], StringComparison.OrdinalIgnoreCase)
+                ? new SineWaveProvider(0.3f, totalFrames: 4_800, onFirstRead: () => { track3Started.TrySetResult(); releaseTrack3.Wait(TimeSpan.FromSeconds(5)); })
+                : new SineWaveProvider(0.3f, totalFrames: 4_800)),
+            _ => ReplayGainTrackData.Empty,
+            maxScanConcurrency: 1);
+
+        service.EnqueueScan(new([new(null, false, false, paths)]));
+        await track3Started.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        Assert.Equal(0, countingCache.SaveCallCount);
+
+        var prevContext = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new UnpumpedSingleThreadSyncContext());
+        try
+        {
+            _ = Task.Run(() => { Thread.Sleep(100); releaseTrack3.Set(); }, ct);
+            service.Dispose();
+            service.Dispose(); // idempotent
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(prevContext); }
+
+        Assert.Equal(1, countingCache.SaveCallCount);
+        var doc = await innerCache.LoadAsync(ct);
+        Assert.Equal(3, doc.Entries.Count);
+        for (var i = 0; i < 3; i++) Assert.Contains(innerCache.NormalizeKey(paths[i]), doc.Entries.Keys);
+    }
+
+    private sealed class UnpumpedSingleThreadSyncContext : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback d, object? state) { }
+        public override void Send(SendOrPostCallback d, object? state) => throw new InvalidOperationException("Blocked UI context.");
+    }
     private async Task<int> RunAndCancelAtAsync(IReplayGainCache cache, ReplayGainScanRequest request, string pausePath, CancellationToken ct)
     {
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -356,14 +441,7 @@ public sealed class ReplayGainPerformancePipelineTests : IDisposable
     }
 
     private JsonReplayGainCache CreateCache() => new(new DPlayerDataPaths { Root = _dir });
-
-    private string CreateDummyFile(string name, int bytes)
-    {
-        var path = Path.Combine(_dir, name);
-        File.WriteAllBytes(path, new byte[bytes]);
-        return path;
-    }
-
+    private string CreateDummyFile(string name, int bytes) { var path = Path.Combine(_dir, name); File.WriteAllBytes(path, new byte[bytes]); return path; }
     private string WriteSineWav(string name, WaveFormat format, float amplitude, int frames)
     {
         var path = Path.Combine(_dir, name);
@@ -439,22 +517,18 @@ public sealed class ReplayGainPerformancePipelineTests : IDisposable
     {
         public ISampleProvider Open(string filePath, out IDisposable owner) { owner = new NoopDisposable(); return factory(filePath); }
     }
-
     private sealed class NoopDisposable : IDisposable { public void Dispose() { } }
-
     private sealed class SineWaveProvider(float amplitude, int sampleRate = 48_000, int channels = 2, int totalFrames = 24_000, Action? onFirstRead = null) : ISampleProvider
     {
         private readonly WaveFormat _waveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, channels);
         private int _frameIndex;
         private bool _firstReadInvoked;
         public WaveFormat WaveFormat => _waveFormat;
-
         public int Read(Span<float> buffer)
         {
             if (!_firstReadInvoked) { _firstReadInvoked = true; onFirstRead?.Invoke(); }
             var remaining = totalFrames - _frameIndex;
             if (remaining <= 0) return 0;
-
             var frames = Math.Min(remaining, buffer.Length / channels);
             for (var f = 0; f < frames; f++)
             {
@@ -462,7 +536,6 @@ public sealed class ReplayGainPerformancePipelineTests : IDisposable
                 var baseIdx = f * channels;
                 for (var ch = 0; ch < channels; ch++) buffer[baseIdx + ch] = sample;
             }
-
             _frameIndex += frames;
             return frames * channels;
         }

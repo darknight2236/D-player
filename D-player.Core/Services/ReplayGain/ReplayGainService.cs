@@ -324,10 +324,18 @@ public sealed class ReplayGainService : IReplayGainService
         return completion.Task;
     }
 
+    private static readonly TimeSpan DisposeFlushTimeout = TimeSpan.FromSeconds(10);
+
     public void Dispose()
     {
-        _disposed = true;
-        _scanCoordinator.Cancel();
+        try
+        {
+            Task.Run(CleanupAsync).Wait(DisposeFlushTimeout);
+        }
+        catch
+        {
+            // Dispose must never throw or propagate teardown faults.
+        }
     }
 
     private async Task CompleteCleanupAsync(TaskCompletionSource completion)

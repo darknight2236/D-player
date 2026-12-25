@@ -74,11 +74,20 @@ internal sealed class ReplayGainScanWorkerPool
                 var totalFiles = 0;
                 foreach (var group in initialGroups)
                 {
+                    if (group.FilePaths.Count == 0) continue;
                     _pendingGroups.Enqueue(group);
                     totalFiles += group.FilePaths.Count;
                 }
 
-                toStart = CreateWorkersLocked(totalFiles);
+                if (totalFiles == 0)
+                {
+                    _closed = true;
+                    finishImmediately = true;
+                }
+                else
+                {
+                    toStart = CreateWorkersLocked(totalFiles);
+                }
             }
         }
 
@@ -174,12 +183,21 @@ internal sealed class ReplayGainScanWorkerPool
                 }
             }
         }
+        catch (Exception ex) when (ex is OperationCanceledException || _ct.IsCancellationRequested)
+        {
+            // Cancellation raced with worker teardown; never let raw threads crash the host process.
+        }
+        catch
+        {
+            // Last-resort guard so raw background threads cannot terminate the process.
+        }
         finally
         {
             if (Interlocked.Decrement(ref _remainingThreads) == 0)
             {
                 _cancelRegistration.Dispose();
-                FinalizeRemainingAlbums();
+                try { FinalizeRemainingAlbums(); }
+                catch { /* Last-resort guard during teardown. */ }
                 _doneTcs.TrySetResult();
             }
         }
@@ -358,8 +376,13 @@ internal sealed class ReplayGainScanWorkerPool
                 _recordOutcome(1, 0, 0);
             }
         }
-        catch when (!_ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (_ct.IsCancellationRequested)
         {
+            // Expected cancellation from decoder/IO layer; do not record a failed sentinel.
+        }
+        catch
+        {
+            if (_ct.IsCancellationRequested) return;
             var sentinel = ReplayGainOfflineDecoder.CreateFailedSentinel(fileSize, lastWriteTicks);
             if (_trySetCacheEntry(path, sentinel, _runEpoch))
             {
@@ -380,8 +403,13 @@ internal sealed class ReplayGainScanWorkerPool
             if (analysis is not null && !_ct.IsCancellationRequested)
                 batch.Results[index] = analysis;
         }
-        catch when (!_ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (_ct.IsCancellationRequested)
         {
+            // Expected cancellation from decoder/IO layer; do not record a failed sentinel.
+        }
+        catch
+        {
+            if (_ct.IsCancellationRequested) return;
             var sentinel = ReplayGainOfflineDecoder.CreateFailedSentinel(item.FileSizeBytes, item.LastWriteTimeUtcTicks);
             if (_trySetCacheEntry(item.Path, sentinel, _runEpoch))
             {

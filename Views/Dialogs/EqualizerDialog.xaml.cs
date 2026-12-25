@@ -4,6 +4,7 @@ using DPlayer.Configuration;
 using DPlayer.Models;
 using DPlayer.Services;
 using DPlayer.ViewModels;
+using DPlayer.Views.Theming;
 
 namespace DPlayer.Views.Dialogs;
 
@@ -37,6 +38,12 @@ public partial class EqualizerDialog : Window
         InitializeComponent();
         Loaded += OnLoaded;
         Closed += OnClosed;
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        ThemeManager.RegisterWindow(this, isDialog: true);
     }
 
     /// <summary>模态显示均衡器对话框。返回 true = 用户保存。</summary>
@@ -109,7 +116,7 @@ public partial class EqualizerDialog : Window
         var value = new TextBlock
         {
             Text = "0",
-            Style = (Style)FindResource("CaptionText"),
+            Style = (Style)FindResource("TabularCaptionText"),
             HorizontalAlignment = HorizontalAlignment.Center,
             Margin = new Thickness(0, 0, 0, 4)
         };

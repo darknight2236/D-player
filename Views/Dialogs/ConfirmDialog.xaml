@@ -4,49 +4,57 @@
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:controls="clr-namespace:DPlayer.Views.Controls"
         Title="确认"
-        Width="360" Height="170"
+        Width="360" Height="176"
         WindowStartupLocation="CenterOwner"
-        WindowStyle="None"
+        WindowStyle="SingleBorderWindow"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
-        Background="{StaticResource BackgroundPrimary}"
-        Foreground="{StaticResource ForegroundPrimary}">
+        Background="{DynamicResource SurfaceElevatedBackground}"
+        Foreground="{DynamicResource ForegroundPrimary}">
     <shell:WindowChrome.WindowChrome>
-        <shell:WindowChrome CaptionHeight="32" UseAeroCaptionButtons="False" GlassFrameThickness="0"/>
+        <shell:WindowChrome CaptionHeight="36" UseAeroCaptionButtons="False" ResizeBorderThickness="0" CornerRadius="0"/>
     </shell:WindowChrome.WindowChrome>
-    <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
-        <controls:TitleBar x:Name="DialogTitleBar" Grid.Row="0" Title="确认" ShowMaximize="False"/>
-        <Grid Grid.Row="1" Margin="16">
+    <Border x:Name="ShellSurfaceRoot" Background="{DynamicResource SurfaceElevatedBackground}">
+        <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
+            <controls:TitleBar x:Name="DialogTitleBar" Grid.Row="0" Title="确认" ShowMaximize="False"/>
+            <Grid Grid.Row="1" Margin="16">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
 
-            <TextBlock x:Name="MessageText"
-                       Grid.Row="0"
-                       TextWrapping="Wrap"
-                       VerticalAlignment="Center"/>
+                <TextBlock x:Name="MessageText"
+                           Grid.Row="0"
+                           TextWrapping="Wrap"
+                           VerticalAlignment="Center"/>
 
-            <StackPanel Grid.Row="1"
-                        Orientation="Horizontal"
-                        HorizontalAlignment="Right"
-                        Margin="0,12,0,0">
-                <Button Content="取消"
-                        x:Name="CancelButton"
-                        Width="80" Height="28"
-                        Margin="0,0,8,0"
-                        Style="{StaticResource DialogSecondaryButton}"
-                        IsCancel="True"/>
-                <Button Content="确定"
-                        Width="80" Height="28"
-                        Style="{StaticResource DialogPrimaryButton}"
-                        IsDefault="True"
-                        Click="Ok_Click"/>
-            </StackPanel>
+                <StackPanel Grid.Row="1"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            Margin="0,12,0,0">
+                    <Button Content="取消"
+                            x:Name="CancelButton"
+                            Width="80" Height="28"
+                            Margin="0,0,8,0"
+                            Style="{StaticResource DialogSecondaryButton}"
+                            IsCancel="True"/>
+                    <Button Content="确定"
+                            Width="80" Height="28"
+                            Style="{StaticResource DialogPrimaryButton}"
+                            IsDefault="True"
+                            Click="Ok_Click"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- 顶层微光折射层（不拦截输入） -->
+            <Border Grid.RowSpan="2"
+                    Panel.ZIndex="90"
+                    IsHitTestVisible="False"
+                    Background="{DynamicResource AeroSheenBrush}"/>
         </Grid>
-    </Grid>
+    </Border>
 </Window>

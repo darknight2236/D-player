@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Input;
+using DPlayer.Views.Theming;
 
 namespace DPlayer.Views.Dialogs;
 
@@ -17,6 +18,12 @@ public partial class PromptDialog : Window
             InputBox.Focus();
             InputBox.SelectAll();
         };
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        ThemeManager.RegisterWindow(this, isDialog: true);
     }
 
     /// <summary>

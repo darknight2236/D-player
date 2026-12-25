@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using DPlayer.ViewModels;
+using DPlayer.Views.Theming;
 
 namespace DPlayer.Views.Dialogs;
 
@@ -43,6 +44,12 @@ public partial class AddToPlaylistDialog : Window
                 NewNameBox.SelectAll();
             }
         };
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        ThemeManager.RegisterWindow(this, isDialog: true);
     }
 
     public static AddToPlaylistResult? Show(

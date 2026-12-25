@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Input;
+using DPlayer.Views.Theming;
 
 namespace DPlayer.Views.Dialogs;
 
@@ -13,6 +14,12 @@ public partial class ConfirmDialog : Window
     public ConfirmDialog()
     {
         InitializeComponent();
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        ThemeManager.RegisterWindow(this, isDialog: true);
     }
 
     /// <summary>模态显示确认框。owner 用于居中；title 同时用于窗口标题与自绘标题栏。</summary>

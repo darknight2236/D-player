@@ -7,8 +7,8 @@
                    Style="{StaticResource HeaderText}"
                    Margin="0,0,0,8"/>
 
-        <Border Background="{StaticResource BackgroundSecondary}"
-                CornerRadius="8" Padding="16">
+        <Border Style="{StaticResource ElevatedGlassCardBorderStyle}"
+                Padding="16">
             <StackPanel>
                 <DockPanel Margin="0,0,0,8" LastChildFill="True">
                     <TextBlock Text="均衡模式"
@@ -30,7 +30,7 @@
 
                 <CheckBox x:Name="ReplayGainPreventClippingCheckBox"
                           Content="防止削波失真（按真峰值自动限幅）"
-                          Foreground="{StaticResource ForegroundPrimary}"
+                          Foreground="{DynamicResource ForegroundPrimary}"
                           Margin="0,10,0,8"/>
 
                 <DockPanel Margin="0,0,0,8" LastChildFill="True">
@@ -40,7 +40,7 @@
                                DockPanel.Dock="Left"/>
                     <TextBlock x:Name="ReplayGainPreampWithValue"
                                Text="+0.0 dB"
-                               Style="{StaticResource CaptionText}"
+                               Style="{StaticResource TabularCaptionText}"
                                Width="52" TextAlignment="Right"
                                VerticalAlignment="Center"
                                DockPanel.Dock="Right"/>
@@ -61,7 +61,7 @@
                                DockPanel.Dock="Left"/>
                     <TextBlock x:Name="ReplayGainPreampWithoutValue"
                                Text="+0.0 dB"
-                               Style="{StaticResource CaptionText}"
+                               Style="{StaticResource TabularCaptionText}"
                                Width="52" TextAlignment="Right"
                                VerticalAlignment="Center"
                                DockPanel.Dock="Right"/>
@@ -76,7 +76,7 @@
                 </DockPanel>
 
                 <Border Height="1"
-                        Background="{StaticResource BackgroundTertiary}"
+                        Background="{DynamicResource BorderSubtleBrush}"
                         Margin="0,12,0,10"/>
 
                 <TextBlock x:Name="ReplayGainCacheStatusText"
@@ -89,8 +89,8 @@
                              Height="4"
                              Margin="0,6,0,0"
                              Minimum="0" Maximum="100"
-                             Foreground="{StaticResource AccentPrimary}"
-                             Background="{StaticResource SliderTrack}"
+                             Foreground="{DynamicResource AccentPrimary}"
+                             Background="{DynamicResource SliderTrack}"
                              BorderThickness="0"
                              Visibility="Collapsed"/>
 

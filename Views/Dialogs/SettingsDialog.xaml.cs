@@ -3,6 +3,7 @@ using System.Windows;
 using DPlayer.Models;
 using DPlayer.Services;
 using DPlayer.ViewModels;
+using DPlayer.Views.Theming;
 
 namespace DPlayer.Views.Dialogs;
 
@@ -19,6 +20,8 @@ public partial class SettingsDialog : Window
     private float _initialPlaybackVolume;
     private bool _initialVolumeCaptured;
     private bool _volumeChangedSinceOpen;
+    private readonly AppThemeMode _initialThemeMode;
+    private readonly bool _initialEnableAcrylic;
 
     private AudioOutputDeviceOption? _savedOutputSelection;
     private string? _savedAsioDriver;
@@ -43,8 +46,16 @@ public partial class SettingsDialog : Window
 
         _initialPlaybackVolume = _playbackService.Volume;
         _initialVolumeCaptured = true;
+        _initialThemeMode = ThemeManager.ConfiguredMode;
+        _initialEnableAcrylic = ThemeManager.EnableAcrylicBackdrop;
 
         InitializeComponent();
+
+        var maxHeight = Math.Max(360, SystemParameters.WorkArea.Height - 40);
+        MaxHeight = maxHeight;
+        Height = Math.Min(660, maxHeight);
+
+        AppearanceSection.PreviewRequested += OnAppearancePreviewRequested;
 
         LibraryFoldersEditor.FileDialogService = fileDialog;
         LyricsFoldersEditor.FileDialogService = fileDialog;
@@ -103,6 +114,12 @@ public partial class SettingsDialog : Window
         return saved;
     }
 
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        ThemeManager.RegisterWindow(this, isDialog: true);
+    }
+
     protected override void OnClosing(CancelEventArgs e)
     {
         if (AudioOutputSection.IsOpeningControlPanel)
@@ -113,12 +130,18 @@ public partial class SettingsDialog : Window
 
         base.OnClosing(e);
 
-        if (!e.Cancel && _initialVolumeCaptured && DialogResult != true)
-            _playbackService.Volume = _initialPlaybackVolume;
+        if (!e.Cancel && DialogResult != true)
+        {
+            if (_initialVolumeCaptured)
+                _playbackService.Volume = _initialPlaybackVolume;
+
+            ThemeManager.Apply(_initialThemeMode, _initialEnableAcrylic);
+        }
     }
 
     protected override void OnClosed(EventArgs e)
     {
+        AppearanceSection.PreviewRequested -= OnAppearancePreviewRequested;
         AudioOutputSection.ControlPanelBusyChanged -= OnControlPanelBusyChanged;
         ReplayGainSection.Cleanup();
         base.OnClosed(e);
@@ -163,6 +186,7 @@ public partial class SettingsDialog : Window
         try
         {
             var settings = await _persistence.LoadAsync().ConfigureAwait(true);
+            AppearanceSection.Load(settings);
             VolumeSlider.Value = settings.DefaultVolume;
             VolumePercent.Text = $"{settings.DefaultVolume:P0}";
             CloseToTrayCheckBox.IsChecked = settings.CloseToTray;
@@ -184,6 +208,9 @@ public partial class SettingsDialog : Window
             // settings.json missing/corrupt → slider stays at XAML default (0), acceptable
         }
     }
+
+    private static void OnAppearancePreviewRequested(AppThemeMode mode, bool enableAcrylic)
+        => ThemeManager.Apply(mode, enableAcrylic);
 
     private void OnControlPanelBusyChanged(object? sender, bool busy)
     {
@@ -209,6 +236,7 @@ public partial class SettingsDialog : Window
 
         try
         {
+            var appearanceDraft = AppearanceSection.CaptureDraft();
             var outputDraft = AudioOutputSection.CaptureDraft();
             var replayGainDraft = ReplayGainSection.CaptureDraft();
             var lyricsFoldersChanged = LyricsFoldersEditor.HasChanges;
@@ -222,6 +250,9 @@ public partial class SettingsDialog : Window
 
             await _persistence.UpdateAsync(s => ReplayGainSettingsSection.ApplyToSettings(s with
             {
+                ThemeMode = appearanceDraft.IsLoaded ? appearanceDraft.ThemeMode.ToSettingValue() : s.ThemeMode,
+                EnableAcrylicBackdrop = appearanceDraft.IsLoaded ? appearanceDraft.EnableAcrylicBackdrop : s.EnableAcrylicBackdrop,
+
                 DefaultVolume = volume,
                 CloseToTray = closeToTray,
 
@@ -242,6 +273,9 @@ public partial class SettingsDialog : Window
                 PreferredAsioDriver = outputDraft.IsDeviceLoaded ? outputDraft.AsioDriver : s.PreferredAsioDriver,
                 OutputMode = outputDraft.IsModeLoaded ? outputDraft.OutputMode.ToSettingValue() : s.OutputMode,
             }, replayGainDraft));
+
+            if (appearanceDraft.IsLoaded)
+                ThemeManager.Apply(appearanceDraft.ThemeMode, appearanceDraft.EnableAcrylicBackdrop);
 
             // 同步更新 PlayerViewModel 属性，使 UI 立即反映新设置；持久化已由上面的 UpdateAsync 完成。
             _playerViewModel?.ApplyDialogSettings(

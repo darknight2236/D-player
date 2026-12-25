@@ -15,13 +15,24 @@ public sealed class JsonLibraryCache : ILibraryCache, IDisposable
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        WriteIndented = true,
+        WriteIndented = false,
         Converters = { new JsonStringEnumConverter() },
         TypeInfoResolver = DPlayerJsonContext.Default,
     };
 
+    private readonly record struct FileStamp(
+        bool Exists,
+        long Length,
+        long LastWriteTimeUtcTicks,
+        long CreationTimeUtcTicks);
+
     private readonly SemaphoreSlim _lock = new(1, 1);
     private readonly string _path;
+    private Dictionary<string, List<LibraryCacheEntry>> _cachedRoots = new(StringComparer.Ordinal);
+    private Dictionary<string, IReadOnlyList<LibraryCacheEntry>> _cachedReadOnly = new(StringComparer.Ordinal);
+    private HashSet<string> _rootsMissingDiscNumber = new(StringComparer.Ordinal);
+    private FileStamp _lastStamp;
+    private bool _loaded;
 
     public JsonLibraryCache(DPlayerDataPaths paths)
     {
@@ -42,29 +53,14 @@ public sealed class JsonLibraryCache : ILibraryCache, IDisposable
         await _lock.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (!File.Exists(_path))
+            await EnsureLoadedLockedAsync().ConfigureAwait(false);
+
+            if (_rootsMissingDiscNumber.Contains(key))
                 return Array.Empty<LibraryCacheEntry>();
 
-            var text = await JsonFileStore.ReadAllTextAsync(_path).ConfigureAwait(false);
-
-            Dictionary<string, List<LibraryCacheEntry>>? cache;
-            try
-            {
-                cache = JsonSerializer.Deserialize<Dictionary<string, List<LibraryCacheEntry>>>(text, JsonOptions);
-            }
-            catch
-            {
-                return Array.Empty<LibraryCacheEntry>();
-            }
-
-            if (cache is null || !cache.TryGetValue(key, out var entries))
-                return Array.Empty<LibraryCacheEntry>();
-
-            // Phase 33 缓存升级：旧版条目未序列化 "DiscNumber" 属性键，按根目录独立触发一次性重扫。
-            if (entries.Count > 0 && !HasDiscNumberProperty(text, key))
-                return Array.Empty<LibraryCacheEntry>();
-
-            return entries;
+            return _cachedReadOnly.TryGetValue(key, out var entries)
+                ? entries
+                : Array.Empty<LibraryCacheEntry>();
         }
         catch
         {
@@ -85,31 +81,35 @@ public sealed class JsonLibraryCache : ILibraryCache, IDisposable
         await _lock.WaitAsync().ConfigureAwait(false);
         try
         {
-            Dictionary<string, List<LibraryCacheEntry>> cache;
+            await EnsureLoadedLockedAsync().ConfigureAwait(false);
 
-            if (File.Exists(_path))
+            var updatedList = new List<LibraryCacheEntry>(entries);
+            var hadPrev = _cachedRoots.TryGetValue(key, out var prevList);
+            var hadPrevReadOnly = _cachedReadOnly.TryGetValue(key, out var prevReadOnly);
+            var wasMissingDisc = _rootsMissingDiscNumber.Remove(key);
+
+            _cachedRoots[key] = updatedList;
+            _cachedReadOnly[key] = updatedList.AsReadOnly();
+
+            try
             {
-                var text = await JsonFileStore.ReadAllTextAsync(_path).ConfigureAwait(false);
-
-                try
-                {
-                    cache = JsonSerializer.Deserialize<Dictionary<string, List<LibraryCacheEntry>>>(text, JsonOptions)
-                            ?? new Dictionary<string, List<LibraryCacheEntry>>();
-                }
-                catch
-                {
-                    cache = new Dictionary<string, List<LibraryCacheEntry>>();
-                }
+                await JsonFileStore.WriteAtomicAsync(_path, _cachedRoots, JsonOptions)
+                    .ConfigureAwait(false);
             }
-            else
+            catch
             {
-                cache = new Dictionary<string, List<LibraryCacheEntry>>();
+                if (hadPrev && prevList is not null) _cachedRoots[key] = prevList;
+                else _cachedRoots.Remove(key);
+                if (hadPrevReadOnly && prevReadOnly is not null) _cachedReadOnly[key] = prevReadOnly;
+                else _cachedReadOnly.Remove(key);
+                if (wasMissingDisc) _rootsMissingDiscNumber.Add(key);
+                _loaded = false;
+                _lastStamp = default;
+                throw;
             }
 
-            cache[key] = new List<LibraryCacheEntry>(entries);
-
-            await JsonFileStore.WriteAtomicAsync(_path, cache, JsonOptions)
-                .ConfigureAwait(false);
+            _lastStamp = GetFileStamp(_path);
+            _loaded = true;
         }
         finally
         {
@@ -117,19 +117,108 @@ public sealed class JsonLibraryCache : ILibraryCache, IDisposable
         }
     }
 
-    private static bool HasDiscNumberProperty(string json, string normalizedKey)
+    private async Task EnsureLoadedLockedAsync()
     {
-        using var doc = JsonDocument.Parse(json);
-        if (doc.RootElement.ValueKind != JsonValueKind.Object)
-            return false;
-        if (!doc.RootElement.TryGetProperty(normalizedKey, out var arr))
-            return false;
-        if (arr.ValueKind != JsonValueKind.Array || arr.GetArrayLength() == 0)
-            return false;
+        var currentStamp = GetFileStamp(_path);
+        if (_loaded && currentStamp == _lastStamp)
+            return;
 
-        var first = arr[0];
-        return first.ValueKind == JsonValueKind.Object
-            && first.TryGetProperty(nameof(LibraryCacheEntry.DiscNumber), out _);
+        if (!currentStamp.Exists)
+        {
+            ResetMemoryCache(currentStamp);
+            return;
+        }
+
+        byte[] utf8Bytes;
+        try
+        {
+            utf8Bytes = await File.ReadAllBytesAsync(_path).ConfigureAwait(false);
+        }
+        catch
+        {
+            ResetMemoryCache(currentStamp);
+            return;
+        }
+
+        if (utf8Bytes.Length == 0)
+        {
+            ResetMemoryCache(currentStamp);
+            return;
+        }
+
+        var roots = new Dictionary<string, List<LibraryCacheEntry>>(StringComparer.Ordinal);
+        var readOnly = new Dictionary<string, IReadOnlyList<LibraryCacheEntry>>(StringComparer.Ordinal);
+        var missingDisc = new HashSet<string>(StringComparer.Ordinal);
+
+        try
+        {
+            // 单遍解析：同步完成 DiscNumber 属性键升级检测与条目反序列化，消除双解析。
+            using var doc = JsonDocument.Parse(utf8Bytes);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                ResetMemoryCache(currentStamp);
+                return;
+            }
+
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                if (prop.Value.ValueKind != JsonValueKind.Array)
+                {
+                    ResetMemoryCache(currentStamp);
+                    return;
+                }
+
+                var list = new List<LibraryCacheEntry>(prop.Value.GetArrayLength());
+                bool firstChecked = false;
+                bool lacksDiscNumber = false;
+                foreach (var elem in prop.Value.EnumerateArray())
+                {
+                    if (!firstChecked)
+                    {
+                        firstChecked = true;
+                        lacksDiscNumber = elem.ValueKind != JsonValueKind.Object
+                            || !elem.TryGetProperty(nameof(LibraryCacheEntry.DiscNumber), out _);
+                    }
+
+                    var entry = elem.Deserialize<LibraryCacheEntry>(JsonOptions);
+                    if (entry is not null)
+                        list.Add(entry);
+                }
+
+                roots[prop.Name] = list;
+                readOnly[prop.Name] = list.AsReadOnly();
+                if (list.Count > 0 && lacksDiscNumber)
+                    missingDisc.Add(prop.Name);
+            }
+        }
+        catch
+        {
+            ResetMemoryCache(currentStamp);
+            return;
+        }
+
+        _cachedRoots = roots;
+        _cachedReadOnly = readOnly;
+        _rootsMissingDiscNumber = missingDisc;
+        _lastStamp = currentStamp;
+        _loaded = true;
+    }
+
+    private void ResetMemoryCache(FileStamp stamp)
+    {
+        _cachedRoots = new Dictionary<string, List<LibraryCacheEntry>>(StringComparer.Ordinal);
+        _cachedReadOnly = new Dictionary<string, IReadOnlyList<LibraryCacheEntry>>(StringComparer.Ordinal);
+        _rootsMissingDiscNumber = new HashSet<string>(StringComparer.Ordinal);
+        _lastStamp = stamp;
+        _loaded = true;
+    }
+
+    private static FileStamp GetFileStamp(string path)
+    {
+        var info = new FileInfo(path);
+        if (!info.Exists)
+            return default;
+        return new FileStamp(true, info.Length, info.LastWriteTimeUtc.Ticks, info.CreationTimeUtc.Ticks);
     }
 
     private static string NormalizePath(string path)

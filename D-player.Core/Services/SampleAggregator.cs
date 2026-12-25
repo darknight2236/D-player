@@ -221,10 +221,9 @@ public sealed class SampleAggregator : ISampleProvider, IDisposable
             int count = 0;
             for (int i = startBin; i < endBin; i++)
             {
-                float magnitude = (float)Math.Sqrt(
-                    _fftBuffer[i].X * _fftBuffer[i].X +
-                    _fftBuffer[i].Y * _fftBuffer[i].Y);
-                sumSquared += magnitude * magnitude;
+                float re = _fftBuffer[i].X;
+                float im = _fftBuffer[i].Y;
+                sumSquared += re * re + im * im;
                 count++;
             }
 

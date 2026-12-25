@@ -66,8 +66,10 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
     [ObservableProperty]
     private bool _hasScanError;
 
-    /// <summary>当前播放队列。ObservableCollection 自动通知 UI 增删改。</summary>
-    public ObservableCollection<Track> Queue { get; } = new();
+    private readonly BatchObservableCollection<Track> _queue = new();
+
+    /// <summary>当前播放队列。ObservableCollection 自动通知 UI 增删改（底层支持单次 Reset 批量更新）。</summary>
+    public ObservableCollection<Track> Queue => _queue;
 
     /// <summary>当前播放曲在 Queue 中的索引；-1 表示未选/队列空。</summary>
     [ObservableProperty]
@@ -152,8 +154,7 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
 
         var seedItems = seed.Items ?? Array.Empty<string>();
         var existing = seedItems.Where(File.Exists).ToList();
-        foreach (var path in existing)
-            Queue.Add(_metadataReader.CreateFallback(path));
+        _queue.AddRange(existing.Select(_metadataReader.CreateFallback));
 
         CurrentIndex = PlaylistQueueEditor.MapCurrentIndexAfterFilter(seedItems, existing, seed.CurrentIndex);
     }
@@ -170,6 +171,8 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
     internal void CancelGaplessForExternalPlay(bool clearPlayer) => _gapless.CancelForExternalPlay(clearPlayer);
     internal void BeginQueueBatch() => _gapless.BeginQueueBatch();
     internal void EndQueueBatch() => _gapless.EndQueueBatch();
+    internal void ReplaceQueue(IEnumerable<Track> items) => _queue.ReplaceAll(items);
+    internal void AddTracksRange(IEnumerable<Track> items) => _queue.AddRange(items);
     internal void RunWithSuppressedCollectionRefresh(Action action) => _gapless.RunWithSuppressedCollectionRefresh(action);
     internal void RefreshGaplessNextTrack() => _gapless.RefreshNextTrack();
 

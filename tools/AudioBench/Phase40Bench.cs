@@ -8,6 +8,7 @@ using DPlayer.Configuration;
 using DPlayer.Models;
 using DPlayer.Services;
 using DPlayer.Services.ReplayGain;
+using DPlayer.ViewModels;
 
 namespace AudioBench;
 
@@ -179,7 +180,9 @@ internal static class Phase40Bench
                 throw new InvalidOperationException("ReplayGain self-test produced invalid timing metrics.");
             if (report.Library.Cache.TotalEntries <= 0 || report.Library.MetadataBatch.TracksRead <= 0)
                 throw new InvalidOperationException("Library self-test produced invalid metrics.");
-            if (report.CollectionReplace.Count == 0 || report.CollectionReplace[0].CollectionChangedCount <= 0)
+            if (report.CollectionReplace.Count < 2
+                || report.CollectionReplace[0].CollectionChangedCount <= 0
+                || report.CollectionReplace[1].CollectionChangedCount != 1)
                 throw new InvalidOperationException("CollectionReplace self-test produced invalid metrics.");
         }
         finally
@@ -300,12 +303,12 @@ internal static class Phase40Bench
 
                 double lufsErr = Math.Abs(analysis.IntegratedLufs.Value - reference.IntegratedLufs.Value);
                 double peakErr = Math.Abs(analysis.TruePeak - reference.TruePeak);
-                if (lufsErr > maxLufsError) maxLufsError = lufsErr;
-                if (peakErr > maxPeakError) maxPeakError = peakErr;
+                if (!(lufsErr <= maxLufsError)) maxLufsError = lufsErr;
+                if (!(peakErr <= maxPeakError)) maxPeakError = peakErr;
                 lastAnalysis = analysis;
             }
 
-            if (maxLufsError > AccuracyTolerance || maxPeakError > AccuracyTolerance)
+            if (!(maxLufsError <= AccuracyTolerance) || !(maxPeakError <= AccuracyTolerance))
             {
                 throw new InvalidOperationException(
                     $"DSP accuracy check failed for '{spec.Name}': " +
@@ -504,41 +507,53 @@ internal static class Phase40Bench
         long saveAlloc = GC.GetTotalAllocatedBytes(precise: true) - saveAllocBefore;
         long cacheFileSize = File.Exists(cacheFilePath) ? new FileInfo(cacheFilePath).Length : 0;
 
-        // Cold load all roots on a fresh JsonLibraryCache instance
-        ForceFullGc();
-        long coldLoadAllocBefore = GC.GetTotalAllocatedBytes(precise: true);
-        var coldLoadSw = Stopwatch.StartNew();
-        using var loadCache = new JsonLibraryCache(dataPaths);
-        int coldLoadedCount = 0;
-        foreach (var (folder, _) in roots)
-            coldLoadedCount += loadCache.LoadAsync(folder).GetAwaiter().GetResult().Count;
-        coldLoadSw.Stop();
-        long coldLoadAlloc = GC.GetTotalAllocatedBytes(precise: true) - coldLoadAllocBefore;
-
         int expectedTotalEntries = rootCount * entriesPerRoot;
-        if (coldLoadedCount != expectedTotalEntries)
-            throw new InvalidOperationException($"JsonLibraryCache cold load expected {expectedTotalEntries} entries, got {coldLoadedCount}.");
+        double coldLoadMs;
+        long coldLoadAlloc;
+        double warmLoadMs;
+        long warmLoadAlloc;
+        double incSaveMs;
+        long incSaveAlloc;
 
-        // Warm load all roots on the same JsonLibraryCache instance
-        ForceFullGc();
-        long warmLoadAllocBefore = GC.GetTotalAllocatedBytes(precise: true);
-        var warmLoadSw = Stopwatch.StartNew();
-        int warmLoadedCount = 0;
-        foreach (var (folder, _) in roots)
-            warmLoadedCount += loadCache.LoadAsync(folder).GetAwaiter().GetResult().Count;
-        warmLoadSw.Stop();
-        long warmLoadAlloc = GC.GetTotalAllocatedBytes(precise: true) - warmLoadAllocBefore;
+        using (var loadCache = new JsonLibraryCache(dataPaths))
+        {
+            // Cold load all roots on a fresh JsonLibraryCache instance
+            ForceFullGc();
+            long coldLoadAllocBefore = GC.GetTotalAllocatedBytes(precise: true);
+            var coldLoadSw = Stopwatch.StartNew();
+            int coldLoadedCount = 0;
+            foreach (var (folder, _) in roots)
+                coldLoadedCount += loadCache.LoadAsync(folder).GetAwaiter().GetResult().Count;
+            coldLoadSw.Stop();
+            coldLoadAlloc = GC.GetTotalAllocatedBytes(precise: true) - coldLoadAllocBefore;
+            coldLoadMs = coldLoadSw.Elapsed.TotalMilliseconds;
 
-        if (warmLoadedCount != expectedTotalEntries)
-            throw new InvalidOperationException($"JsonLibraryCache warm load expected {expectedTotalEntries} entries, got {warmLoadedCount}.");
+            if (coldLoadedCount != expectedTotalEntries)
+                throw new InvalidOperationException($"JsonLibraryCache cold load expected {expectedTotalEntries} entries, got {coldLoadedCount}.");
 
-        // Incremental save of 1 root with all 5 roots present
-        ForceFullGc();
-        long incSaveAllocBefore = GC.GetTotalAllocatedBytes(precise: true);
-        var incSaveSw = Stopwatch.StartNew();
-        loadCache.SaveAsync(roots[0].FolderPath, roots[0].Entries).GetAwaiter().GetResult();
-        incSaveSw.Stop();
-        long incSaveAlloc = GC.GetTotalAllocatedBytes(precise: true) - incSaveAllocBefore;
+            // Warm load all roots on the same JsonLibraryCache instance
+            ForceFullGc();
+            long warmLoadAllocBefore = GC.GetTotalAllocatedBytes(precise: true);
+            var warmLoadSw = Stopwatch.StartNew();
+            int warmLoadedCount = 0;
+            foreach (var (folder, _) in roots)
+                warmLoadedCount += loadCache.LoadAsync(folder).GetAwaiter().GetResult().Count;
+            warmLoadSw.Stop();
+            warmLoadAlloc = GC.GetTotalAllocatedBytes(precise: true) - warmLoadAllocBefore;
+            warmLoadMs = warmLoadSw.Elapsed.TotalMilliseconds;
+
+            if (warmLoadedCount != expectedTotalEntries)
+                throw new InvalidOperationException($"JsonLibraryCache warm load expected {expectedTotalEntries} entries, got {warmLoadedCount}.");
+
+            // Incremental save of 1 root with all 5 roots present
+            ForceFullGc();
+            long incSaveAllocBefore = GC.GetTotalAllocatedBytes(precise: true);
+            var incSaveSw = Stopwatch.StartNew();
+            loadCache.SaveAsync(roots[0].FolderPath, roots[0].Entries).GetAwaiter().GetResult();
+            incSaveSw.Stop();
+            incSaveAlloc = GC.GetTotalAllocatedBytes(precise: true) - incSaveAllocBefore;
+            incSaveMs = incSaveSw.Elapsed.TotalMilliseconds;
+        }
 
         var cacheResult = new LibraryCacheBenchmarkResult(
             RootCount: rootCount,
@@ -546,11 +561,11 @@ internal static class Phase40Bench
             TotalEntries: expectedTotalEntries,
             SaveAllRootsElapsedMs: saveSw.Elapsed.TotalMilliseconds,
             SaveAllRootsAllocatedBytes: saveAlloc,
-            ColdLoadAllRootsElapsedMs: coldLoadSw.Elapsed.TotalMilliseconds,
+            ColdLoadAllRootsElapsedMs: coldLoadMs,
             ColdLoadAllRootsAllocatedBytes: coldLoadAlloc,
-            WarmLoadAllRootsElapsedMs: warmLoadSw.Elapsed.TotalMilliseconds,
+            WarmLoadAllRootsElapsedMs: warmLoadMs,
             WarmLoadAllRootsAllocatedBytes: warmLoadAlloc,
-            IncrementalSaveOneRootElapsedMs: incSaveSw.Elapsed.TotalMilliseconds,
+            IncrementalSaveOneRootElapsedMs: incSaveMs,
             IncrementalSaveOneRootAllocatedBytes: incSaveAlloc,
             CacheFileSizeBytes: cacheFileSize);
 
@@ -587,8 +602,64 @@ internal static class Phase40Bench
         var rows = new List<CollectionReplaceRow>(capacity: 2)
         {
             MeasureObservableCollectionClearAdd(items, warmupRuns, runs),
+            MeasureBatchObservableCollectionReplaceAll(items, warmupRuns, runs),
         };
         return rows;
+    }
+
+    private static CollectionReplaceRow MeasureBatchObservableCollectionReplaceAll(
+        string[] items,
+        int warmupRuns,
+        int runs)
+    {
+        var collection = new BatchObservableCollection<string>(items);
+        int eventCount = 0;
+        long itemsNotified = 0;
+        NotifyCollectionChangedEventHandler handler = (_, e) =>
+        {
+            eventCount++;
+            if (e.NewItems is not null)
+                itemsNotified += e.NewItems.Count;
+            if (e.OldItems is not null)
+                itemsNotified += e.OldItems.Count;
+        };
+        collection.CollectionChanged += handler;
+
+        for (int w = 0; w < warmupRuns; w++)
+            collection.ReplaceAll(items);
+
+        ForceFullGc();
+        var elapsed = new double[runs];
+        long totalAlloc = 0;
+        int totalEvents = 0;
+        long totalItems = 0;
+
+        for (int r = 0; r < runs; r++)
+        {
+            eventCount = 0;
+            itemsNotified = 0;
+            long allocBefore = GC.GetTotalAllocatedBytes(precise: true);
+            long start = Stopwatch.GetTimestamp();
+
+            collection.ReplaceAll(items);
+
+            elapsed[r] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            totalAlloc += GC.GetTotalAllocatedBytes(precise: true) - allocBefore;
+            totalEvents += eventCount;
+            totalItems += itemsNotified;
+        }
+
+        collection.CollectionChanged -= handler;
+
+        return new CollectionReplaceRow(
+            Name: "BatchObservableCollection (ReplaceAll)",
+            ItemCount: items.Length,
+            Runs: runs,
+            MedianElapsedMs: Median(elapsed),
+            MeanElapsedMs: elapsed.Average(),
+            CollectionChangedCount: totalEvents / runs,
+            TotalItemsNotified: totalItems / runs,
+            AllocatedBytesPerRun: totalAlloc / runs);
     }
 
     private static CollectionReplaceRow MeasureObservableCollectionClearAdd(

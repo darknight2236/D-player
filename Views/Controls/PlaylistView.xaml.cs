@@ -57,12 +57,15 @@ public partial class PlaylistView : UserControl
 
     private ToolbarLayoutMode _toolbarLayoutMode;
     private bool _queueGeneratorHooked;
+    private bool _indicatorRefreshQueued;
+    private Brush? _accentPrimaryBrush;
+    private Brush? _foregroundPrimaryBrush;
 
     public PlaylistView()
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
-        // ListBox 虚拟化下, 滚动会重建 container; 当生成器完成一批新容器时重画 ▶
+        IsVisibleChanged += (_, _) => { if (IsVisible) ScheduleRefreshCurrentIndicator(); };
         Loaded += (_, _) =>
         {
             if (!_queueGeneratorHooked)
@@ -71,10 +74,9 @@ public partial class PlaylistView : UserControl
                 QueueList.ItemContainerGenerator.StatusChanged += (_, _) =>
                 {
                     if (QueueList.ItemContainerGenerator.Status == System.Windows.Controls.Primitives.GeneratorStatus.ContainersGenerated)
-                        RefreshCurrentIndicator();
+                        ScheduleRefreshCurrentIndicator();
                 };
             }
-
             if (ToolbarActionsPanel.ActualWidth > 0)
                 ApplyToolbarResponsiveLayout(ToolbarActionsPanel.ActualWidth);
         };
@@ -95,8 +97,8 @@ public partial class PlaylistView : UserControl
         {
             _vm.PropertyChanged += OnVmPropertyChanged;
             _vm.Queue.CollectionChanged += OnQueueChanged;
-            // 初次绑定时刷新一次
-            RefreshCurrentIndicator();
+            // 初次绑定时合并刷新一次
+            ScheduleRefreshCurrentIndicator();
             ScheduleToolbarResponsiveRefresh();
         }
     }
@@ -106,7 +108,7 @@ public partial class PlaylistView : UserControl
         if (e.PropertyName == nameof(PlaylistViewModel.CurrentIndex) ||
             e.PropertyName == nameof(PlaylistViewModel.IsActivePlaylist) ||
             e.PropertyName == nameof(PlaylistViewModel.IsCurrentTrackHighlighted))
-            RefreshCurrentIndicator();
+            ScheduleRefreshCurrentIndicator();
         else if (e.PropertyName == nameof(PlaylistViewModel.HasSourceFolder))
             ScheduleToolbarResponsiveRefresh();
     }
@@ -194,45 +196,35 @@ public partial class PlaylistView : UserControl
         }
     }
 
-    /// <summary>
-    /// 队列变化（增删/替换）后刷新 ▶ 标记。
-    /// 必要原因：PlayTrackAtAsync 会做 Queue[index]=meta 触发 Replace, ListBox 重建该容器,
-    /// 默认 Foreground/marker 文字会回到 ForegroundPrimary/空, 必须重画。
-    /// </summary>
     private void OnQueueChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+        => ScheduleRefreshCurrentIndicator();
+
+    private void ScheduleRefreshCurrentIndicator()
     {
-        // 延迟到布局完成后刷新, 避免在 container 尚未生成时读取 ItemContainerGenerator
+        if (_vm == null || !IsVisible || _indicatorRefreshQueued) return;
+        _indicatorRefreshQueued = true;
         Dispatcher.BeginInvoke(new Action(RefreshCurrentIndicator), System.Windows.Threading.DispatcherPriority.Background);
     }
 
-    /// <summary>
-    /// 遍历 ListBox 所有可见项，根据 VM.CurrentIndex 设置 ▶ 标记与文字颜色。
-    /// 通过 ItemContainerGenerator + VisualTree 直接修改，避开 MultiBinding/Converter 复杂度。
-    /// </summary>
     private void RefreshCurrentIndicator()
     {
-        if (_vm == null) return;
+        _indicatorRefreshQueued = false;
+        if (_vm == null || !IsVisible) return;
 
-        QueueList.UpdateLayout(); // 确保 container 已生成
+        _accentPrimaryBrush ??= TryFindResource("AccentPrimary") as Brush ?? Application.Current?.TryFindResource("AccentPrimary") as Brush;
+        _foregroundPrimaryBrush ??= TryFindResource("ForegroundPrimary") as Brush ?? Application.Current?.TryFindResource("ForegroundPrimary") as Brush;
+
         for (int i = 0; i < QueueList.Items.Count; i++)
         {
-            var container = QueueList.ItemContainerGenerator.ContainerFromIndex(i) as ListBoxItem;
-            if (container == null) continue;
-
+            if (QueueList.ItemContainerGenerator.ContainerFromIndex(i) is not ListBoxItem container) continue;
             var marker = VisualTreeHelpers.FindChildByName<Path>(container, "PART_Marker");
-            var title  = VisualTreeHelpers.FindChildByName<TextBlock>(container, "PART_Title");
+            var title = VisualTreeHelpers.FindChildByName<TextBlock>(container, "PART_Title");
             if (marker == null || title == null) continue;
 
-            // Phase 6: 只在 _vm 是当前正在播放的歌单时才显示 ▶/高亮 ——
-            // 用户切到别的歌单查看时, 那个歌单的 CurrentIndex 仍然是它自己的本地光标,
-            // 但 ▶ 不应在非播放歌单上点亮(否则视觉与音频脱钩)。
-            // Phase 16: marker 已由 TextBlock("▶") 改为 Path(Icon.PlayMarker)，用 Visibility 切换。
-            // Phase 38: 插队播放期间 IsCurrentTrackHighlighted 为 false，原歌单行同步熄灭 ▶
             bool isCurrent = _vm.IsCurrentTrackHighlighted && (i == _vm.CurrentIndex);
             marker.Visibility = isCurrent ? Visibility.Visible : Visibility.Collapsed;
-            title.Foreground = isCurrent
-                ? (Brush)Application.Current.FindResource("AccentPrimary")
-                : (Brush)Application.Current.FindResource("ForegroundPrimary");
+            var brush = isCurrent ? _accentPrimaryBrush : _foregroundPrimaryBrush;
+            if (brush != null) title.Foreground = brush;
         }
     }
 

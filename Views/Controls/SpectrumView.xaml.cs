@@ -8,7 +8,7 @@ namespace DPlayer.Views.Controls;
 
 /// <summary>
 /// 音频频谱可视化控件 —— 显示 32 条垂直频谱柱，支持多种颜色主题。
-/// 使用 CompositionTarget.Rendering 驱动 60fps 渲染循环。
+/// 按需挂接 CompositionTarget.Rendering：柱体收敛或控件不可见/卸载时自动解绑（空闲 0% 开销）。
 /// </summary>
 public partial class SpectrumView : UserControl
 {
@@ -17,11 +17,15 @@ public partial class SpectrumView : UserControl
     private const double MinBarHeight = 2.0;
     private const double MaxBarHeight = 118.0;
     private const double AnimationSmoothFactor = 0.3;
+    private const double ConvergenceEpsilon = 0.25;
 
     private readonly Rectangle[] _bars = new Rectangle[BarCount];
     private readonly LinearGradientBrush[] _gradients = new LinearGradientBrush[3]; // 紫/蓝/绿
     private readonly SolidColorBrush[] _rainbowBrushes = new SolidColorBrush[BarCount]; // 彩虹：每柱一色
     private readonly double[] _targetHeights = new double[BarCount];
+    private bool _isRenderingHooked;
+
+    internal bool IsRenderingAttached => _isRenderingHooked;
 
     public SpectrumView()
     {
@@ -29,8 +33,24 @@ public partial class SpectrumView : UserControl
         InitializeBars();
         InitializeGradients();
 
-        CompositionTarget.Rendering += OnRendering;
-        Unloaded += (_, _) => CompositionTarget.Rendering -= OnRendering;
+        Loaded += (_, _) =>
+        {
+            if (NeedsAnimation())
+                AttachRendering();
+        };
+        Unloaded += (_, _) => DetachRendering();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible)
+            {
+                if (NeedsAnimation())
+                    AttachRendering();
+            }
+            else
+            {
+                DetachRendering();
+            }
+        };
     }
 
     private void InitializeBars()
@@ -43,26 +63,79 @@ public partial class SpectrumView : UserControl
     {
         if (ActualWidth <= 0) return;
 
-        SpectrumCanvas.Children.Clear();
-        double barWidth = (ActualWidth - (BarCount - 1) * BarSpacing) / BarCount;
+        double barWidth = Math.Max(0, (ActualWidth - (BarCount - 1) * BarSpacing) / BarCount);
+
+        if (_bars[0] == null)
+        {
+            SpectrumCanvas.Children.Clear();
+            for (int i = 0; i < BarCount; i++)
+            {
+                var bar = new Rectangle
+                {
+                    Width = barWidth,
+                    Height = MinBarHeight,
+                    RadiusX = 2,
+                    RadiusY = 2,
+                    Fill = _gradients[0]
+                };
+
+                Canvas.SetLeft(bar, i * (barWidth + BarSpacing));
+                Canvas.SetBottom(bar, 0);
+
+                SpectrumCanvas.Children.Add(bar);
+                _bars[i] = bar;
+            }
+
+            ApplyColorTheme(ColorTheme);
+        }
+        else
+        {
+            // 原地更新宽度与位置，保留每根柱子的 Fill（ColorTheme）与当前 Height。
+            for (int i = 0; i < BarCount; i++)
+            {
+                var bar = _bars[i];
+                if (bar == null) continue;
+                bar.Width = barWidth;
+                Canvas.SetLeft(bar, i * (barWidth + BarSpacing));
+            }
+        }
+
+        if (NeedsAnimation())
+            AttachRendering();
+    }
+
+    private void AttachRendering()
+    {
+        if (_isRenderingHooked || !IsLoaded || !IsVisible)
+            return;
+
+        CompositionTarget.Rendering += OnRendering;
+        _isRenderingHooked = true;
+    }
+
+    private void DetachRendering()
+    {
+        if (!_isRenderingHooked)
+            return;
+
+        CompositionTarget.Rendering -= OnRendering;
+        _isRenderingHooked = false;
+    }
+
+    private bool NeedsAnimation()
+    {
+        if (!IsLoaded || !IsVisible || _bars[0] == null)
+            return false;
 
         for (int i = 0; i < BarCount; i++)
         {
-            var bar = new Rectangle
-            {
-                Width = barWidth,
-                Height = MinBarHeight,
-                RadiusX = 2,
-                RadiusY = 2,
-                Fill = _gradients[0]
-            };
-
-            Canvas.SetLeft(bar, i * (barWidth + BarSpacing));
-            Canvas.SetBottom(bar, 0);
-
-            SpectrumCanvas.Children.Add(bar);
-            _bars[i] = bar;
+            var bar = _bars[i];
+            if (bar == null) continue;
+            double targetHeight = Math.Clamp(_targetHeights[i], MinBarHeight, MaxBarHeight);
+            if (Math.Abs(targetHeight - bar.Height) >= ConvergenceEpsilon)
+                return true;
         }
+        return false;
     }
 
     private void InitializeGradients()
@@ -162,44 +235,76 @@ public partial class SpectrumView : UserControl
             {
                 view._targetHeights[i] = MinBarHeight + data[i] * (MaxBarHeight - MinBarHeight);
             }
+
+            if (view.NeedsAnimation())
+                view.AttachRendering();
         }
     }
 
     private static void OnColorThemeChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         if (d is SpectrumView view && e.NewValue is int theme)
+            view.ApplyColorTheme(theme);
+    }
+
+    private void ApplyColorTheme(int theme)
+    {
+        if (theme == 3) // 彩虹主题：每个柱子不同颜色
         {
-            if (theme == 3) // 彩虹主题：每个柱子不同颜色
+            for (int i = 0; i < BarCount; i++)
             {
-                for (int i = 0; i < BarCount; i++)
-                {
-                    if (view._bars[i] != null)
-                        view._bars[i].Fill = view._rainbowBrushes[i];
-                }
+                if (_bars[i] != null)
+                    _bars[i].Fill = _rainbowBrushes[i];
             }
-            else
+        }
+        else
+        {
+            var brush = _gradients[Math.Clamp(theme, 0, 2)];
+            foreach (var bar in _bars)
             {
-                var brush = view._gradients[Math.Clamp(theme, 0, 2)];
-                foreach (var bar in view._bars)
-                {
-                    if (bar != null)
-                        bar.Fill = brush;
-                }
+                if (bar != null)
+                    bar.Fill = brush;
             }
         }
     }
 
     private void OnRendering(object? sender, EventArgs e)
     {
+        if (!IsLoaded || !IsVisible || _bars[0] == null)
+        {
+            DetachRendering();
+            return;
+        }
+
+        bool anyMoving = false;
         for (int i = 0; i < BarCount; i++)
         {
-            if (_bars[i] == null) continue;
+            var bar = _bars[i];
+            if (bar == null) continue;
 
             double targetHeight = Math.Clamp(_targetHeights[i], MinBarHeight, MaxBarHeight);
-            double currentHeight = _bars[i].Height;
-            double newHeight = currentHeight + (targetHeight - currentHeight) * AnimationSmoothFactor;
+            double currentHeight = bar.Height;
+            double delta = targetHeight - currentHeight;
 
-            _bars[i].Height = newHeight;
+            if (Math.Abs(delta) < ConvergenceEpsilon)
+            {
+                bar.Height = targetHeight;
+                continue;
+            }
+
+            double newHeight = currentHeight + delta * AnimationSmoothFactor;
+            if (Math.Abs(targetHeight - newHeight) < ConvergenceEpsilon)
+            {
+                bar.Height = targetHeight;
+            }
+            else
+            {
+                bar.Height = newHeight;
+                anyMoving = true;
+            }
         }
+
+        if (!anyMoving)
+            DetachRendering();
     }
 }

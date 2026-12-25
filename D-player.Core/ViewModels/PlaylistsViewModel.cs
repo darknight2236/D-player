@@ -19,12 +19,14 @@ public sealed partial class PlaylistsViewModel : ObservableObject, IUpNextPlayba
     private readonly UpNextPlaybackCoordinator _upNext;
 
     private bool _isHydrating;
+    private int _stateChangedSuppressDepth;
     private PlaylistViewModel? _libraryPlayback;
 
     /// <summary>库播放队列的保留 Id；不在可见歌单集合中。</summary>
     public const string LibraryPlaybackId = "__library-playback__";
 
-    public ObservableCollection<PlaylistViewModel> Playlists { get; } = new();
+    private readonly BatchObservableCollection<PlaylistViewModel> _playlists = new();
+    public ObservableCollection<PlaylistViewModel> Playlists => _playlists;
     [ObservableProperty] private PlaylistViewModel? _viewedPlaylist;
     [ObservableProperty] private string _currentPlaylistId = string.Empty;
     [ObservableProperty] private bool _shuffleEnabled;
@@ -66,7 +68,7 @@ public sealed partial class PlaylistsViewModel : ObservableObject, IUpNextPlayba
 
     // —— 宿主接口显式实现 ——
     bool IUpNextPlaybackHost.IsHydrating => _isHydrating;
-    void IUpNextPlaybackHost.RaiseStateChanged() => StateChanged?.Invoke(this, EventArgs.Empty);
+    void IUpNextPlaybackHost.RaiseStateChanged() => RaiseStateChanged();
     void IUpNextPlaybackHost.RefreshCommandStates() => RefreshUpNextCommandStates();
     void IUpNextPlaybackHost.OnActiveUpNextTrackChanged()
     {
@@ -127,39 +129,48 @@ public sealed partial class PlaylistsViewModel : ObservableObject, IUpNextPlayba
 
         if (_libraryPlayback is not null) { UnhookPlaylistVm(_libraryPlayback); _libraryPlayback = null; }
         foreach (var vm in Playlists) UnhookPlaylistVm(vm);
-        Playlists.Clear();
 
-        _upNext.HydrateUpNext(snapshot);
-        foreach (var p in snapshot.Playlists)
+        _stateChangedSuppressDepth++;
+        try
         {
-            var vm = _factory(p);
-            if (p.SourceFolder is { } sourceFolder) _folderSync.ApplyCachedMetadataSync(vm, sourceFolder);
-            else _folderSync.LoadMetadataForNormalPlaylistSync(vm);
-            HookPlaylistVm(vm);
-            Playlists.Add(vm);
-        }
+            var hydrated = new List<PlaylistViewModel>(snapshot.Playlists.Count);
+            _upNext.HydrateUpNext(snapshot);
+            foreach (var p in snapshot.Playlists)
+            {
+                var vm = _factory(p);
+                if (p.SourceFolder is { } sourceFolder) _folderSync.ApplyCachedMetadataSync(vm, sourceFolder);
+                else _folderSync.LoadMetadataForNormalPlaylistSync(vm);
+                HookPlaylistVm(vm);
+                hydrated.Add(vm);
+            }
+            _playlists.ReplaceAll(hydrated);
 
-        if (snapshot.LibraryPlayback is { } libraryPlayback)
+            if (snapshot.LibraryPlayback is { } libraryPlayback)
+            {
+                _libraryPlayback = _factory(libraryPlayback);
+                HookPlaylistVm(_libraryPlayback);
+            }
+
+            var matchId = _libraryPlayback?.Id == snapshot.CurrentPlaylistId
+                || Playlists.Any(p => p.Id == snapshot.CurrentPlaylistId)
+                || _upNext.ShouldPreserveIsolatedCurrentPlaylistId(snapshot)
+                    ? snapshot.CurrentPlaylistId
+                    : (Playlists.Count > 0 ? Playlists[0].Id : string.Empty);
+            CurrentPlaylistId = matchId;
+            ViewedPlaylist = Playlists.FirstOrDefault(p => p.Id == matchId) ?? Playlists.FirstOrDefault();
+
+            _isHydrating = true;
+            try { ShuffleEnabled = snapshot.ShuffleEnabled; RepeatMode = snapshot.RepeatMode; }
+            finally { _isHydrating = false; }
+
+            RecomputeIsActiveFlags();
+            NotifyCurrentPlaylistDerivedProperties();
+            RefreshUpNextCommandStates();
+        }
+        finally
         {
-            _libraryPlayback = _factory(libraryPlayback);
-            HookPlaylistVm(_libraryPlayback);
+            _stateChangedSuppressDepth--;
         }
-
-        var matchId = _libraryPlayback?.Id == snapshot.CurrentPlaylistId
-            || Playlists.Any(p => p.Id == snapshot.CurrentPlaylistId)
-            || _upNext.ShouldPreserveIsolatedCurrentPlaylistId(snapshot)
-                ? snapshot.CurrentPlaylistId
-                : (Playlists.Count > 0 ? Playlists[0].Id : string.Empty);
-        CurrentPlaylistId = matchId;
-        ViewedPlaylist = Playlists.FirstOrDefault(p => p.Id == matchId) ?? Playlists.FirstOrDefault();
-
-        _isHydrating = true;
-        try { ShuffleEnabled = snapshot.ShuffleEnabled; RepeatMode = snapshot.RepeatMode; }
-        finally { _isHydrating = false; }
-
-        RecomputeIsActiveFlags();
-        NotifyCurrentPlaylistDerivedProperties();
-        RefreshUpNextCommandStates();
     }
 
     /// <summary>查找顺序：当前播放上下文 → 可见歌单 → 库播放队列。</summary>
@@ -200,7 +211,7 @@ public sealed partial class PlaylistsViewModel : ObservableObject, IUpNextPlayba
         ClearActiveUpNextTrack();
 
         _libraryPlayback.BeginQueueBatch();
-        try { _libraryPlayback.CurrentIndex = -1; _libraryPlayback.Queue.Clear(); foreach (var track in tracks) _libraryPlayback.Queue.Add(track); }
+        try { _libraryPlayback.CurrentIndex = -1; _libraryPlayback.ReplaceQueue(tracks); }
         finally { _libraryPlayback.EndQueueBatch(); }
 
         var index = Math.Clamp(startIndex, 0, tracks.Count - 1);
@@ -242,7 +253,7 @@ public sealed partial class PlaylistsViewModel : ObservableObject, IUpNextPlayba
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(tracks);
         if (tracks.Count == 0 || target.HasSourceFolder || !Playlists.Contains(target)) return false;
-        foreach (var track in tracks) target.Queue.Add(track);
+        target.AddTracksRange(tracks);
         return true;
     }
 
@@ -250,8 +261,18 @@ public sealed partial class PlaylistsViewModel : ObservableObject, IUpNextPlayba
     {
         ArgumentNullException.ThrowIfNull(tracks);
         if (tracks.Count == 0) return null;
-        var vm = CreatePlaylistCore(name);
-        foreach (var track in tracks) vm.Queue.Add(track);
+        PlaylistViewModel vm;
+        _stateChangedSuppressDepth++;
+        try
+        {
+            vm = CreatePlaylistCore(name);
+            vm.AddTracksRange(tracks);
+        }
+        finally
+        {
+            _stateChangedSuppressDepth--;
+        }
+        RaiseStateChanged();
         return vm;
     }
 
@@ -355,7 +376,7 @@ public sealed partial class PlaylistsViewModel : ObservableObject, IUpNextPlayba
         OnPropertyChanged(nameof(IsLibraryPlaybackActive));
         NotifyCurrentPlaylistDerivedProperties();
         RefreshUpNextCommandStates();
-        StateChanged?.Invoke(this, EventArgs.Empty);
+        RaiseStateChanged();
     }
 
     internal void RefreshUpNextCommandStates()
@@ -421,13 +442,13 @@ public sealed partial class PlaylistsViewModel : ObservableObject, IUpNextPlayba
             else if (e.PropertyName is nameof(PlaylistViewModel.CurrentIndex) or nameof(PlaylistViewModel.HasCurrentTrack))
                 RefreshUpNextCommandStates();
         }
-        StateChanged?.Invoke(this, EventArgs.Empty);
+        RaiseStateChanged();
     }
 
     private void OnPlaylistTracksChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         if (ReferenceEquals(sender, CurrentPlaylist?.Queue)) RefreshUpNextCommandStates();
-        StateChanged?.Invoke(this, EventArgs.Empty);
+        RaiseStateChanged();
     }
 
     private void OnPlaylistsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -435,6 +456,12 @@ public sealed partial class PlaylistsViewModel : ObservableObject, IUpNextPlayba
         OnPropertyChanged(nameof(CurrentPlaylist));
         NotifyCurrentPlaylistDerivedProperties();
         RefreshUpNextCommandStates();
-        StateChanged?.Invoke(this, EventArgs.Empty);
+        RaiseStateChanged();
+    }
+
+    private void RaiseStateChanged()
+    {
+        if (_stateChangedSuppressDepth == 0)
+            StateChanged?.Invoke(this, EventArgs.Empty);
     }
 }

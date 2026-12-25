@@ -23,8 +23,11 @@ public sealed partial class LibraryViewModel : ObservableObject
     private bool _statusReady;
     private volatile bool _cleaned;
 
-    public ObservableCollection<LibraryArtist> Artists { get; } = new();
-    public ObservableCollection<LibraryAlbum> Albums { get; } = new();
+    private readonly BatchObservableCollection<LibraryArtist> _artists = new();
+    private readonly BatchObservableCollection<LibraryAlbum> _albums = new();
+
+    public ObservableCollection<LibraryArtist> Artists => _artists;
+    public ObservableCollection<LibraryAlbum> Albums => _albums;
 
     public LibraryPage Page { get => _navigation.Page; set => _navigation.Page = value; }
     public LibraryArtist? SelectedArtist { get => _navigation.SelectedArtist; set => _navigation.SelectedArtist = value; }
@@ -75,7 +78,10 @@ public sealed partial class LibraryViewModel : ObservableObject
         _playlists = playlists ?? throw new ArgumentNullException(nameof(playlists));
         var syncContext = SynchronizationContext.Current ?? new SynchronizationContext();
         _navigation = new LibraryNavigationState(OnNavigationPropertyChanged);
-        _covers = new LibraryCoverLoader(metadataReader, syncContext);
+        _covers = new LibraryCoverLoader(
+            metadataReader,
+            syncContext,
+            isProtected: album => ReferenceEquals(album, SelectedAlbum));
         _index = new LibraryIndexCoordinator(
             settings, rootScanner, cache, watcher, clock, syncContext,
             isScanning => IsScanning = isScanning, ApplyIndexUpdate);
@@ -287,13 +293,13 @@ public sealed partial class LibraryViewModel : ObservableObject
             {
                 album.CoverArt = old.CoverArt;
                 album.CoverAttempted = old.CoverAttempted && old.CoverArt is not null;
+                if (old.CoverArt is not null)
+                    _covers.ReplaceTrackedAlbum(old, album);
             }
         }
 
-        Artists.Clear();
-        foreach (var artist in result.Artists) Artists.Add(artist);
-        Albums.Clear();
-        foreach (var album in result.Albums) Albums.Add(album);
+        _artists.ReplaceAll(result.Artists);
+        _albums.ReplaceAll(result.Albums);
 
         if (preserveSelection)
             _navigation.ReconcileAfterGrouping(Artists, Albums, selectedArtistName, selectedAlbumKey);

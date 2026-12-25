@@ -128,10 +128,8 @@ internal sealed class FolderPlaylistSyncCoordinator
             SourceFolder: null);
 
         var vm = factory(seed);
-        // 必须 Clear：PlaylistViewModel 构造器会预填占位 Track，用真实元数据覆盖。
-        vm.Queue.Clear();
-        foreach (var track in tracks)
-            vm.Queue.Add(track);
+        // 必须 ReplaceQueue：PlaylistViewModel 构造器会预填占位 Track，用真实元数据单次 Reset 覆盖。
+        vm.ReplaceQueue(tracks);
 
         attachAndView(vm);
 
@@ -162,7 +160,7 @@ internal sealed class FolderPlaylistSyncCoordinator
                 {
                     try
                     {
-                        var full = _metadataReader.ReadAsync(entry.FilePath).GetAwaiter().GetResult();
+                        var full = ReadMetadataOnlyOrFallback(entry.FilePath);
                         trackNumber = full.TrackNumber;
                         discNumber ??= full.DiscNumber;
                     }
@@ -183,7 +181,7 @@ internal sealed class FolderPlaylistSyncCoordinator
     }
 
     /// <summary>
-    /// 同步读取普通歌单元数据（保持独立方法，供 Wave 2 Task 9 切换至 IMetadataOnlyTrackReader）。
+    /// 同步读取普通歌单元数据：优先走免封面 IMetadataOnlyTrackReader，未实现时回退 ReadAsync。
     /// 失败文件静默跳过，保持占位 Track。
     /// </summary>
     internal void LoadMetadataForNormalPlaylistSync(PlaylistViewModel vm)
@@ -192,7 +190,7 @@ internal sealed class FolderPlaylistSyncCoordinator
         {
             try
             {
-                var track = _metadataReader.ReadAsync(vm.Queue[i].FilePath).GetAwaiter().GetResult();
+                var track = ReadMetadataOnlyOrFallback(vm.Queue[i].FilePath);
                 if (track is not null)
                     vm.Queue[i] = track;
             }
@@ -202,6 +200,13 @@ internal sealed class FolderPlaylistSyncCoordinator
             }
         }
     }
+
+    private Track ReadMetadataOnlyOrFallback(string filePath)
+        => (_metadataReader is IMetadataOnlyTrackReader fast
+                ? fast.ReadMetadataOnlyAsync(filePath)
+                : _metadataReader.ReadAsync(filePath))
+            .GetAwaiter()
+            .GetResult();
 
     internal Task RescanFolderBoundPlaylistsAsync(IReadOnlyList<PlaylistViewModel> playlists)
         => TrackFolderTaskAsync(async ct =>
@@ -371,9 +376,7 @@ internal sealed class FolderPlaylistSyncCoordinator
             SourceFolder: normalized);
 
         var vm = factory(seed);
-        vm.Queue.Clear();
-        foreach (var track in tracks)
-            vm.Queue.Add(track);
+        vm.ReplaceQueue(tracks);
 
         attachAndView(vm);
     }

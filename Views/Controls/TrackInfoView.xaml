@@ -224,8 +224,18 @@
                                  HorizontalAlignment="Stretch">
                             <Border Width="180" Height="180"
                                     Background="{StaticResource BackgroundTertiary}">
-                                <Image Source="{Binding AlbumArtBytes, Converter={StaticResource BytesToBitmapImage}}"
-                                       Stretch="UniformToFill"/>
+                                <Image Stretch="UniformToFill">
+                                    <Image.Style>
+                                        <Style TargetType="Image">
+                                            <Setter Property="Source" Value="{x:Null}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsCoverCollapsed}" Value="False">
+                                                    <Setter Property="Source" Value="{Binding AlbumArtBytes, Converter={StaticResource BytesToBitmapImage}, ConverterParameter=250}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Image.Style>
+                                </Image>
                             </Border>
                         </Viewbox>
 
@@ -303,12 +313,21 @@
                             Width="40" Height="40"
                             CornerRadius="4"
                             Background="{StaticResource BackgroundTertiary}">
-                        <Border CornerRadius="4">
-                            <Border.Background>
-                                <ImageBrush ImageSource="{Binding AlbumArtBytes, Converter={StaticResource BytesToBitmapImage}}"
-                                            Stretch="UniformToFill"/>
-                            </Border.Background>
-                        </Border>
+                        <Border.Clip>
+                            <RectangleGeometry Rect="0,0,40,40" RadiusX="4" RadiusY="4"/>
+                        </Border.Clip>
+                        <Image Stretch="UniformToFill">
+                            <Image.Style>
+                                <Style TargetType="Image">
+                                    <Setter Property="Source" Value="{x:Null}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsCoverCollapsed}" Value="True">
+                                            <Setter Property="Source" Value="{Binding AlbumArtBytes, Converter={StaticResource BytesToBitmapImage}, ConverterParameter=48}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Image.Style>
+                        </Image>
                     </Border>
 
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,8,0">

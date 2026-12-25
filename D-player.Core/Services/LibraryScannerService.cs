@@ -75,26 +75,46 @@ public sealed class LibraryScannerService : ILibraryScannerService
         if (paths is null || paths.Count == 0)
             return Array.Empty<Track>();
 
-        var result = new List<Track>(paths.Count);
+        ct.ThrowIfCancellationRequested();
 
-        foreach (var path in paths)
+        var fastReader = _metadataReader as IMetadataOnlyTrackReader;
+        var results = new Track?[paths.Count];
+        var options = new ParallelOptions
         {
-            ct.ThrowIfCancellationRequested();
-            try
+            MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 2, 4),
+            CancellationToken = ct,
+        };
+
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, paths.Count),
+            options,
+            async (index, token) =>
             {
-                var track = await _metadataReader.ReadAsync(path);
-                ct.ThrowIfCancellationRequested();
-                if (track is not null)
-                    result.Add(track);
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch
-            {
-                // 失败静默跳过
-            }
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    var path = paths[index];
+                    var track = fastReader is not null
+                        ? await fastReader.ReadMetadataOnlyAsync(path).ConfigureAwait(false)
+                        : await _metadataReader.ReadAsync(path).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    results[index] = track;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch
+                {
+                    // 失败静默跳过
+                }
+            }).ConfigureAwait(false);
+
+        var result = new List<Track>(paths.Count);
+        for (int i = 0; i < results.Length; i++)
+        {
+            if (results[i] is { } track)
+                result.Add(track);
         }
 
         return result;

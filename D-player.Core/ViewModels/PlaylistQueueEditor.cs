@@ -27,9 +27,16 @@ internal static class PlaylistQueueEditor
             ? queue.OrderBy(t => GetSortKey(t, column)).ToList()
             : queue.OrderByDescending(t => GetSortKey(t, column)).ToList();
 
-        queue.Clear();
-        foreach (var item in sorted)
-            queue.Add(item);
+        if (queue is BatchObservableCollection<Track> batch)
+        {
+            batch.ReplaceAll(sorted);
+        }
+        else
+        {
+            queue.Clear();
+            foreach (var item in sorted)
+                queue.Add(item);
+        }
 
         return currentTrack is null
             ? -1

@@ -183,6 +183,8 @@
                      SelectionMode="Extended"
                      AllowDrop="True"
                      Background="Transparent" BorderThickness="0"
+                     VirtualizingPanel.IsVirtualizing="True"
+                     VirtualizingPanel.VirtualizationMode="Recycling"
                      Foreground="{StaticResource ForegroundPrimary}"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      MouseDoubleClick="QueueList_MouseDoubleClick"

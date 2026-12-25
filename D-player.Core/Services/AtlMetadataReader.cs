@@ -9,7 +9,7 @@ namespace DPlayer.Services;
 /// 责任搬迁：从 MainViewModel 的 ReadTrackMetadataAsync / CreateFallbackTrack 整体迁来。
 /// 行为不变；唯一差异是 ReadAsync 现在保证不抛（之前 catch 在调用方 PlayTrackAtAsync 兜底）。
 /// </summary>
-public sealed class AtlMetadataReader : ITrackMetadataReader
+public sealed class AtlMetadataReader : ITrackMetadataReader, IMetadataOnlyTrackReader
 {
     /// <summary>
     /// 通过 z440.atl.core 读取音频标签（ID3、Vorbis Comment、APE 等）。
@@ -17,6 +17,13 @@ public sealed class AtlMetadataReader : ITrackMetadataReader
     /// 在后台线程执行，避免大文件首次解析卡 UI。
     /// </summary>
     public Task<Track> ReadAsync(string filePath)
+        => ReadCoreAsync(filePath, includeAlbumArt: true);
+
+    /// <summary>读取音频标签但跳过 EmbeddedPictures（z440.atl.core 按需加载封面）。</summary>
+    public Task<Track> ReadMetadataOnlyAsync(string filePath)
+        => ReadCoreAsync(filePath, includeAlbumArt: false);
+
+    private Task<Track> ReadCoreAsync(string filePath, bool includeAlbumArt)
     {
         return Task.Run<Track>(() =>
         {
@@ -32,10 +39,10 @@ public sealed class AtlMetadataReader : ITrackMetadataReader
                     ? atlTrack.Title
                     : Path.GetFileNameWithoutExtension(filePath);
 
-                // 只取第一张内嵌封面（多数情况下只有一张）
-                var albumArt = atlTrack.EmbeddedPictures.Count > 0
-                    ? atlTrack.EmbeddedPictures[0].PictureData
-                    : null;
+                // 仅在需要封面时访问 EmbeddedPictures，避免扫库/水化产生无用封面字节分配
+                byte[]? albumArt = null;
+                if (includeAlbumArt && atlTrack.EmbeddedPictures.Count > 0)
+                    albumArt = atlTrack.EmbeddedPictures[0].PictureData;
 
                 return new Track(
                     FilePath: filePath,

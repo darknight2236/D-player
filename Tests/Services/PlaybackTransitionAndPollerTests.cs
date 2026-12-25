@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
@@ -110,6 +109,13 @@ public sealed class PlaybackTransitionAndPollerTests
         // 同一 transitionSeq 再次以 PostGaplessTransition 到达时完全丢弃
         events.Clear();
         publisher.PostGaplessTransition(chain2, trackB, transitionSeq: 10);
+        while (sync.TryRunNext()) { }
+        Assert.Empty(events);
+
+        // transitionSeq <= 0 的 PostGaplessTransition 不得发射任何切槽事件
+        events.Clear();
+        publisher.PostGaplessTransition(chain2, trackB, transitionSeq: 0);
+        publisher.PostGaplessTransition(chain2, trackB, transitionSeq: -1);
         while (sync.TryRunNext()) { }
         Assert.Empty(events);
 
@@ -272,22 +278,29 @@ public sealed class PlaybackTransitionAndPollerTests
 
         PlaybackChain? currentChain = chain;
         bool isPlaying = true;
-        var published = new ConcurrentQueue<TimeSpan>();
-        var tickSignal = new SemaphoreSlim(0);
+        int activeSessionIndex = 0;
+        int[] ticksPerSession = new int[3];
+        TaskCompletionSource<TimeSpan>[] sessionTicks =
+        [
+            new(TaskCreationOptions.RunContinuationsAsynchronously),
+            new(TaskCreationOptions.RunContinuationsAsynchronously),
+            new(TaskCreationOptions.RunContinuationsAsynchronously)
+        ];
 
         var poller = new PlaybackPositionPoller(
             () => Volatile.Read(ref currentChain),
             () => Volatile.Read(ref isPlaying),
             pos =>
             {
-                published.Enqueue(pos);
-                tickSignal.Release();
+                var idx = Volatile.Read(ref activeSessionIndex);
+                Interlocked.Increment(ref ticksPerSession[idx]);
+                sessionTicks[idx].TrySetResult(pos);
             },
             pollInterval: TimeSpan.FromMilliseconds(5));
 
         var session1 = poller.NextSession();
         var task1 = poller.PollAsync(session1);
-        Assert.True(await tickSignal.WaitAsync(TimeSpan.FromSeconds(5), ct));
+        await sessionTicks[0].Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
 
         // 新会话接管后，旧轮询必须自行退出
         var session2 = poller.NextSession();
@@ -295,20 +308,22 @@ public sealed class PlaybackTransitionAndPollerTests
         await task1.WaitAsync(TimeSpan.FromSeconds(5), ct);
 
         // 停止播放后，当前会话必须自行退出
+        Volatile.Write(ref activeSessionIndex, 1);
         var task2 = poller.PollAsync(session2);
-        Assert.True(await tickSignal.WaitAsync(TimeSpan.FromSeconds(5), ct));
+        await sessionTicks[1].Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
         Volatile.Write(ref isPlaying, false);
         await task2.WaitAsync(TimeSpan.FromSeconds(5), ct);
 
         // 链清空后，新会话也必须自行退出
         Volatile.Write(ref isPlaying, true);
+        Volatile.Write(ref activeSessionIndex, 2);
         var session3 = poller.NextSession();
         Assert.True(session3 > session2);
         var task3 = poller.PollAsync(session3);
-        Assert.True(await tickSignal.WaitAsync(TimeSpan.FromSeconds(5), ct));
+        await sessionTicks[2].Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
         Volatile.Write(ref currentChain, null);
         await task3.WaitAsync(TimeSpan.FromSeconds(5), ct);
 
-        Assert.True(published.Count >= 3);
+        Assert.All(ticksPerSession, count => Assert.True(count >= 1));
     }
 }

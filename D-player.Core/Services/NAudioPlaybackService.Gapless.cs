@@ -16,10 +16,7 @@ public sealed partial class NAudioPlaybackService
     /// <summary>最近一次已被音频线程消费切入的预装载代际，避免切槽后热切输出重复重装已播曲目。</summary>
     private long _consumedNextTrackVersion;
 
-    /// <summary>最近一次后台预装载任务，供确定性单测无延时等待完成。</summary>
-    private Task _pendingNextTrackTask = Task.CompletedTask;
-
-    internal Task PendingNextTrackTask => Volatile.Read(ref _pendingNextTrackTask);
+    internal Task PendingNextTrackTask => _nextTrackPreparer.PendingTask;
 
     public event Action<Track>? GaplessTransitioned;
 
@@ -55,77 +52,47 @@ public sealed partial class NAudioPlaybackService
         if (chain is null || chain.StopRequested)
             return Task.CompletedTask;
 
-        var task = PrepareNextOnChainAsync(chain, track, nextPreferAlbum, version);
-        Volatile.Write(ref _pendingNextTrackTask, task);
-        return task;
+        return _nextTrackPreparer.PrepareAsync(chain, track, nextPreferAlbum, version);
     }
 
-    private Task PrepareNextOnChainAsync(
+    private bool TryArmCandidateLocked(
         PlaybackChain targetChain,
         Track track,
+        IAudioSource candidate,
         bool preferAlbumGain,
-        long version) =>
-        Task.Run(() =>
+        long version,
+        ReplayGainTrackData rgData,
+        out ReplayGainConfigSnapshot? armedSnapshot)
+    {
+        lock (_chainGate)
         {
-            IAudioSource? candidate = null;
-            ReplayGainTrackData rgData;
-            try
+            if (_disposed
+                || version != _nextTrackVersion
+                || !ReferenceEquals(_current, targetChain)
+                || targetChain.StopRequested)
             {
-                candidate = _sourceFactory.Create(track.FilePath);
-                if (!GaplessSampleProvider.IsFormatCompatible(
-                        targetChain.Gapless.WaveFormat,
-                        candidate.ToSampleProvider().WaveFormat))
-                {
-                    candidate.Dispose();
-                    ClearNextIfVersionCurrent(targetChain, version);
-                    return;
-                }
-
-                rgData = ResolveReplayGainData(track.FilePath);
-            }
-            catch
-            {
-                try { candidate?.Dispose(); } catch { }
-                ClearNextIfVersionCurrent(targetChain, version);
-                return;
+                armedSnapshot = null;
+                return false;
             }
 
-            bool armed = false;
-            ReplayGainConfigSnapshot? armedSnapshot = null;
-            lock (_chainGate)
-            {
-                if (!_disposed
-                    && version == _nextTrackVersion
-                    && ReferenceEquals(_current, targetChain)
-                    && !targetChain.StopRequested)
-                {
-                    armedSnapshot = EnsureLatestReplayGainConfigSnapshot();
-                    var effectivePreferAlbum = GaplessSampleProvider.PathsEqual(_desiredNextTrack?.FilePath, track.FilePath)
-                        ? _desiredNextPreferAlbumGain
-                        : preferAlbumGain;
+            armedSnapshot = EnsureLatestReplayGainConfigSnapshot();
+            var effectivePreferAlbum = GaplessSampleProvider.PathsEqual(_desiredNextTrack?.FilePath, track.FilePath)
+                ? _desiredNextPreferAlbumGain
+                : preferAlbumGain;
 
-                    armed = targetChain.Gapless.TryArmNext(
-                        track,
-                        candidate,
-                        version,
-                        armedSnapshot.Config,
-                        rgData,
-                        effectivePreferAlbum,
-                        armedSnapshot.Version);
-                }
-            }
-
-            if (armed)
-            {
-                var latestSnapshot = EnsureLatestReplayGainConfigSnapshot();
-                if (latestSnapshot.Version > armedSnapshot!.Version)
-                    targetChain.Gapless.UpdateReplayGainConfig(latestSnapshot.Config, latestSnapshot.Version);
-            }
-            else
-            {
-                try { candidate.Dispose(); } catch { }
-            }
-        });
+            var armed = targetChain.Gapless.TryArmNext(
+                track,
+                candidate,
+                version,
+                armedSnapshot.Config,
+                rgData,
+                effectivePreferAlbum,
+                armedSnapshot.Version);
+            if (!armed)
+                armedSnapshot = null;
+            return armed;
+        }
+    }
 
     private void ClearNextIfVersionCurrent(PlaybackChain targetChain, long version)
     {
@@ -169,8 +136,7 @@ public sealed partial class NAudioPlaybackService
         if (pendingReArm is not { } item)
             return;
 
-        var task = PrepareNextOnChainAsync(newChain, item.Track, item.PreferAlbumGain, item.Version);
-        Volatile.Write(ref _pendingNextTrackTask, task);
+        _ = _nextTrackPreparer.PrepareAsync(newChain, item.Track, item.PreferAlbumGain, item.Version);
     }
 
     private void OnChainGaplessTransitioned(

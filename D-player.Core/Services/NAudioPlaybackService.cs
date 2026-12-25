@@ -14,11 +14,11 @@ namespace DPlayer.Services;
 public sealed partial class NAudioPlaybackService : IPlaybackService
 {
     private readonly SynchronizationContext _syncContext;
-    private readonly IAudioSourceFactory _sourceFactory;
     private readonly PlaybackChainFactory _chainFactory;
     private readonly PlaybackReplayGainBridge _replayGainBridge;
     private readonly GaplessTransitionPublisher _transitionPublisher;
     private readonly PlaybackPositionPoller _positionPoller;
+    private readonly GaplessNextTrackPreparer _nextTrackPreparer;
 
     /// <summary>
     /// 链发布闸门：只保护 _current 引用与随链配置快照交接；解码/Init/拆链不得持锁。
@@ -166,9 +166,10 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
         SynchronizationContext syncContext,
         IReplayGainService? replayGainService = null)
     {
-        _sourceFactory = sourceFactory ?? throw new ArgumentNullException(nameof(sourceFactory));
+        ArgumentNullException.ThrowIfNull(sourceFactory);
         ArgumentNullException.ThrowIfNull(outputFactory);
-        _syncContext = syncContext ?? throw new ArgumentNullException(nameof(syncContext));
+        ArgumentNullException.ThrowIfNull(syncContext);
+        _syncContext = syncContext;
         _replayGainBridge = new PlaybackReplayGainBridge(
             replayGainService, _syncContext, () => Volatile.Read(ref _current),
             () => _disposed, UpdateDesiredNextReplayGainContext);
@@ -179,8 +180,11 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
             track => TrackChanged?.Invoke(track), track => GaplessTransitioned?.Invoke(track), msg => PlaybackError?.Invoke(msg));
         _positionPoller = new PlaybackPositionPoller(
             () => Volatile.Read(ref _current), () => _state == PlayState.Playing, pos => RaiseOnUIThread(PositionChanged, pos));
+        _nextTrackPreparer = new GaplessNextTrackPreparer(
+            sourceFactory, ResolveReplayGainData, EnsureLatestReplayGainConfigSnapshot,
+            ClearNextIfVersionCurrent, TryArmCandidateLocked);
         _chainFactory = new PlaybackChainFactory(
-            _sourceFactory, outputFactory, OnChainGaplessTransitioned,
+            sourceFactory, outputFactory, OnChainGaplessTransitioned,
             (chain, data) => { if (ReferenceEquals(Volatile.Read(ref _current), chain)) RaiseOnUIThread(SpectrumDataAvailable, data); },
             OnPlaybackStopped);
     }

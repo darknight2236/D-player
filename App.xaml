@@ -1,9 +1,11 @@
 <!--
-    应用级资源 —— 主题字典在此合并到全局, 全应用任何 View 都可通过 StaticResource 引用。
-    顺序敏感: Colors 先加载, Fonts/Controls 中可引用其中的画刷资源。
-
-    Phase 6: 注册 BytesToBitmapImage(债务 #1 部分偿还) —— 准备好后续把
-    Track.Cover 从 BitmapImage 切换到 byte[] 的转换器, 当前数据流未切换。
+    应用级资源 —— 主题字典固定槽位顺序（Phase 41）：
+      0. Themes/Tokens.xaml                 （几何/尺寸令牌）
+      1. Themes/Palettes/DarkTwilight.xaml  （色板热替换槽位，ThemeManager 按 Themes/Palettes/ 定位）
+      2. Themes/Fonts.xaml                  （优先字体栈与文本层级）
+      3. Themes/Controls.xaml               （共享隐式与兼容控件模板）
+      4. Themes/ListStyles.xaml             （列表/卡片/导航/徽章显式样式）
+      5. Themes/Icons.xaml                  （矢量图标）
 -->
 <Application x:Class="DPlayer.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -12,9 +14,11 @@
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="Themes/Colors.xaml"/>
+                <ResourceDictionary Source="Themes/Tokens.xaml"/>
+                <ResourceDictionary Source="Themes/Palettes/DarkTwilight.xaml"/>
                 <ResourceDictionary Source="Themes/Fonts.xaml"/>
                 <ResourceDictionary Source="Themes/Controls.xaml"/>
+                <ResourceDictionary Source="Themes/ListStyles.xaml"/>
                 <ResourceDictionary Source="Themes/Icons.xaml"/>
             </ResourceDictionary.MergedDictionaries>
 

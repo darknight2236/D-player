@@ -1,0 +1,174 @@
+<!--
+    Themes/Palettes/LightFrost.xaml —— 浅色 · 霜紫晴璃色板（Phase 41）。
+    规则：
+      1. 与 DarkTwilight.xaml 的 x:Key 集合必须 100% 严格镜像一致（由 ThemePaletteParityTests 校验）。
+      2. 所有渐变画刷必须完整定义在本色板内（WPF Freezable 限制：禁止 GradientStop 使用 DynamicResource）。
+      3. 消费方字典（Fonts/Controls/ListStyles）必须通过 DynamicResource 引用本文件键以支持运行时热切。
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- 既有兼容别名 -->
+    <SolidColorBrush x:Key="BackgroundPrimary"   Color="#F4F5FB"/>
+    <SolidColorBrush x:Key="BackgroundSecondary" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="BackgroundTertiary"  Color="#E3E1F2"/>
+
+    <SolidColorBrush x:Key="ForegroundPrimary"   Color="#1D1E2C"/>
+    <SolidColorBrush x:Key="ForegroundSecondary" Color="#555974"/>
+    <SolidColorBrush x:Key="ForegroundDisabled"  Color="#9397B0"/>
+
+    <SolidColorBrush x:Key="AccentPrimary"       Color="#6F42E8"/>
+    <SolidColorBrush x:Key="AccentHover"         Color="#855CF7"/>
+    <SolidColorBrush x:Key="AccentPressed"       Color="#582CC8"/>
+    <SolidColorBrush x:Key="AccentForeground"    Color="#FFFFFF"/>
+
+    <SolidColorBrush x:Key="SliderTrack"         Color="#2262589E"/>
+    <SolidColorBrush x:Key="SliderThumb"         Color="#6F42E8"/>
+    <SolidColorBrush x:Key="DangerHover"         Color="#DC2626"/>
+
+    <!-- 玻璃与表面层 -->
+    <SolidColorBrush x:Key="ShellGlassOverlayBrush" Color="#C6F4F5FC"/>
+
+    <LinearGradientBrush x:Key="ShellFallbackBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#F4F5FB" Offset="0"/>
+        <GradientStop Color="#ECEEF8" Offset="1"/>
+    </LinearGradientBrush>
+
+    <!-- 124° 柔白折射微光带 -->
+    <LinearGradientBrush x:Key="AeroSheenBrush" StartPoint="0,0.16" EndPoint="1,0.84">
+        <GradientStop Color="#00FFFFFF" Offset="0.00"/>
+        <GradientStop Color="#00FFFFFF" Offset="0.24"/>
+        <GradientStop Color="#3DFFFFFF" Offset="0.38"/>
+        <GradientStop Color="#26FFFFFF" Offset="0.50"/>
+        <GradientStop Color="#00FFFFFF" Offset="0.66"/>
+        <GradientStop Color="#00FFFFFF" Offset="1.00"/>
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="TitleBarBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#AEFFFFFF" Offset="0"/>
+        <GradientStop Color="#57F6F5FE" Offset="1"/>
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="SidebarBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#A3F8F8FF" Offset="0"/>
+        <GradientStop Color="#B2EEEDF9" Offset="1"/>
+    </LinearGradientBrush>
+
+    <SolidColorBrush x:Key="ContentRegionBackground" Color="#75F7F8FD"/>
+
+    <LinearGradientBrush x:Key="RightPaneBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#B8FAFAFF" Offset="0"/>
+        <GradientStop Color="#C7F2F3FC" Offset="1"/>
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="PlayerBarBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#D6FFFFFF" Offset="0.0"/>
+        <GradientStop Color="#D1F4F4FD" Offset="0.45"/>
+        <GradientStop Color="#E6EBECF9" Offset="1.0"/>
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="SurfaceCardBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#DBFFFFFF" Offset="0"/>
+        <GradientStop Color="#D1FCFCFF" Offset="1"/>
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="SurfaceElevatedBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#F5FAFAFF" Offset="0"/>
+        <GradientStop Color="#FAF2F3FC" Offset="1"/>
+    </LinearGradientBrush>
+
+    <SolidColorBrush x:Key="SurfaceInputBackground" Color="#CCFFFFFF"/>
+    <SolidColorBrush x:Key="SurfacePopupBackground" Color="#F7FAFAFF"/>
+
+    <LinearGradientBrush x:Key="TransportDockBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#CCFFFFFF" Offset="0"/>
+        <GradientStop Color="#B8F0EFFB" Offset="1"/>
+    </LinearGradientBrush>
+
+    <SolidColorBrush x:Key="DrawerScrimBrush" Color="#381D1E32"/>
+
+    <RadialGradientBrush x:Key="DefaultAmbientGlowBrush"
+                         Center="0.5,0.12"
+                         GradientOrigin="0.5,0.12"
+                         RadiusX="0.95"
+                         RadiusY="0.55">
+        <GradientStop Color="#208B5CF6" Offset="0"/>
+        <GradientStop Color="#008B5CF6" Offset="1"/>
+    </RadialGradientBrush>
+
+    <!-- 描边与分隔 -->
+    <LinearGradientBrush x:Key="BorderElevationBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#F5FFFFFF" Offset="0"/>
+        <GradientStop Color="#2062589E" Offset="0.45"/>
+        <GradientStop Color="#2062589E" Offset="1"/>
+    </LinearGradientBrush>
+
+    <SolidColorBrush x:Key="BorderSubtleBrush"      Color="#1C62589E"/>
+    <SolidColorBrush x:Key="BorderInteractiveBrush" Color="#3062589E"/>
+    <SolidColorBrush x:Key="BorderAccentBrush"      Color="#596F42E8"/>
+    <Color x:Key="WindowBorderColor">#C5C0DE</Color>
+
+    <!-- 交互态 -->
+    <SolidColorBrush x:Key="HoverFillBrush"   Color="#107C5CFF"/>
+    <SolidColorBrush x:Key="PressedFillBrush" Color="#1D7C5CFF"/>
+
+    <LinearGradientBrush x:Key="SelectionFillBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#EBFFFFFF" Offset="0"/>
+        <GradientStop Color="#C7EBE4FF" Offset="1"/>
+    </LinearGradientBrush>
+
+    <SolidColorBrush x:Key="SelectionBorderBrush" Color="#4D8B5CF6"/>
+
+    <LinearGradientBrush x:Key="PlayingRowFillBrush" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#218B5CF6" Offset="0"/>
+        <GradientStop Color="#0FA78BFA" Offset="1"/>
+    </LinearGradientBrush>
+
+    <SolidColorBrush x:Key="PlayingRowBorderBrush" Color="#3B6F42E8"/>
+
+    <LinearGradientBrush x:Key="NavIndicatorBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#855CF7" Offset="0"/>
+        <GradientStop Color="#5E34D6" Offset="1"/>
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="PlayOrbFillBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#8B62F8" Offset="0.0"/>
+        <GradientStop Color="#6F42E8" Offset="0.52"/>
+        <GradientStop Color="#552BC4" Offset="1.0"/>
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="PlayOrbHoverFillBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#9C78FF" Offset="0.0"/>
+        <GradientStop Color="#7E54F2" Offset="0.52"/>
+        <GradientStop Color="#6337D9" Offset="1.0"/>
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="PlayOrbBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#99FFFFFF" Offset="0"/>
+        <GradientStop Color="#30552BC4" Offset="1"/>
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="SeekFillBrush" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#6F42E8" Offset="0"/>
+        <GradientStop Color="#9E7CFF" Offset="1"/>
+    </LinearGradientBrush>
+
+    <SolidColorBrush x:Key="SliderThumbBrush"      Color="#6F42E8"/>
+    <SolidColorBrush x:Key="CloseButtonHoverBrush" Color="#E6E81123"/>
+
+    <!-- 徽章与歌词 -->
+    <SolidColorBrush x:Key="PillAccentFillBrush"   Color="#186F42E8"/>
+    <SolidColorBrush x:Key="PillAccentBorderBrush" Color="#386F42E8"/>
+    <SolidColorBrush x:Key="PillAccentForeground"  Color="#562CC7"/>
+
+    <SolidColorBrush x:Key="PillNeutralFillBrush"   Color="#1062589E"/>
+    <SolidColorBrush x:Key="PillNeutralBorderBrush" Color="#2262589E"/>
+    <SolidColorBrush x:Key="PillNeutralForeground"  Color="#4D516D"/>
+
+    <SolidColorBrush x:Key="LyricActivePrimaryBrush"      Color="#6538D8"/>
+    <SolidColorBrush x:Key="LyricActiveSecondaryBrush"    Color="#3E425C"/>
+    <SolidColorBrush x:Key="LyricInactivePrimaryBrush"    Color="#898EA8"/>
+    <SolidColorBrush x:Key="LyricInactiveSecondaryBrush"  Color="#A5A9BF"/>
+    <SolidColorBrush x:Key="LyricUnsyncedPrimaryBrush"    Color="#3B3E56"/>
+    <SolidColorBrush x:Key="LyricUnsyncedSecondaryBrush"  Color="#676B86"/>
+</ResourceDictionary>

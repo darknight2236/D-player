@@ -5,7 +5,7 @@ using MediaTrack = DPlayer.Models.Track;
 namespace DPlayer.Views.Controls;
 
 /// <summary>
-/// LibraryView 全场景右键临时插队菜单处理（Phase 38）：覆盖专辑、单曲、搜索结果与艺术家。
+/// LibraryView 右键临时插队菜单处理（Phase 38）：覆盖艺术家列表与专辑网格。
 /// </summary>
 public partial class LibraryView
 {
@@ -25,17 +25,11 @@ public partial class LibraryView
             _vm.EnqueueLast(tracks);
     }
 
-    private IReadOnlyList<MediaTrack> ResolveTracksForQueueMenu(object sender)
-    {
-        var dataContext = (sender as FrameworkElement)?.DataContext;
-        return dataContext switch
+    private static IReadOnlyList<MediaTrack> ResolveTracksForQueueMenu(object sender)
+        => (sender as FrameworkElement)?.DataContext switch
         {
-            MediaTrack track => new[] { track },
-            LibraryAlbumTrackRow => CollectSelectedAlbumTracks(sender),
             LibraryAlbum album => album.Tracks,
             LibraryArtist artist => artist.Tracks,
-            _ when _vm?.SelectedAlbum is { Tracks.Count: > 0 } selectedAlbum => selectedAlbum.Tracks,
-            _ => Array.Empty<MediaTrack>(),
+            _ => [],
         };
-    }
 }

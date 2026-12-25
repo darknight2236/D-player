@@ -249,6 +249,8 @@ public sealed partial class LibraryViewModel : ObservableObject
     public Task EnsureCoverAsync(LibraryAlbum album)
         => _covers.EnsureCoverAsync(album, () => _index.LibraryVersion, item => Albums.Contains(item));
 
+    public void TouchCover(LibraryAlbum album) => _covers.Touch(album);
+
     private async Task CompleteCleanupAsync()
     {
         await _index.DrainAsync().ConfigureAwait(false);

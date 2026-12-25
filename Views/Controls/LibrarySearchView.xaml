@@ -213,11 +213,12 @@
                           Margin="11,0,8,0"
                           VerticalAlignment="Center"
                           IsHitTestVisible="False"/>
-                    <Grid Grid.Column="1" VerticalAlignment="Center">
+                    <Grid Grid.Column="1">
                         <TextBox x:Name="SearchBox"
                                  Background="Transparent"
                                  BorderThickness="0"
                                  MinHeight="34"
+                                 VerticalAlignment="Stretch"
                                  Padding="0"
                                  FontFamily="{StaticResource PrimaryFont}"
                                  FontSize="13"
@@ -233,9 +234,12 @@
                                  PreviewKeyDown="SearchBox_PreviewKeyDown">
                             <TextBox.Template>
                                 <ControlTemplate TargetType="TextBox">
-                                    <ScrollViewer x:Name="PART_ContentHost"
-                                                  VerticalAlignment="Center"
-                                                  Focusable="False"/>
+                                    <Border Background="{TemplateBinding Background}"
+                                            VerticalAlignment="Stretch">
+                                        <ScrollViewer x:Name="PART_ContentHost"
+                                                      VerticalAlignment="Center"
+                                                      Focusable="False"/>
+                                    </Border>
                                 </ControlTemplate>
                             </TextBox.Template>
                         </TextBox>

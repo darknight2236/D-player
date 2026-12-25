@@ -43,6 +43,7 @@
                        VerticalAlignment="Center"
                        SizeChanged="ToolbarActionsPanel_SizeChanged">
                 <Button x:Name="AddTrackButton"
+                        Style="{StaticResource PrimaryActionButtonStyle}"
                         Height="28"
                         Padding="12,0"
                         Margin="0,0,8,0"
@@ -53,13 +54,14 @@
                         <Path x:Name="AddTrackIcon"
                               Style="{StaticResource IconPath}" Width="12" Height="12"
                               Data="{StaticResource Icon.Plus}"
-                              Stroke="{StaticResource ForegroundPrimary}"/>
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                         <TextBlock x:Name="AddTrackText"
                                    Text="添加" FontSize="12" Margin="4,0,0,0"
                                    VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
                 <Button x:Name="ImportFolderButton"
+                        Style="{StaticResource GlassSecondaryButtonStyle}"
                         Height="28"
                         Padding="12,0"
                         Margin="0,0,8,0"
@@ -70,13 +72,14 @@
                         <Path x:Name="ImportFolderIcon"
                               Style="{StaticResource IconPath}" Width="12" Height="12"
                               Data="{StaticResource Icon.Folder}"
-                              Stroke="{StaticResource ForegroundPrimary}"/>
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                         <TextBlock x:Name="ImportFolderText"
                                    Text="导入文件夹" FontSize="12" Margin="4,0,0,0"
                                    VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
                 <Button x:Name="ImportListButton"
+                        Style="{StaticResource GlassSecondaryButtonStyle}"
                         Height="28"
                         Padding="12,0"
                         Margin="0,0,8,0"
@@ -87,13 +90,14 @@
                         <Path x:Name="ImportListIcon"
                               Style="{StaticResource IconPath}" Width="12" Height="12"
                               Data="{StaticResource Icon.Import}"
-                              Stroke="{StaticResource ForegroundPrimary}"/>
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                         <TextBlock x:Name="ImportListText"
                                    Text="导入列表" FontSize="12" Margin="4,0,0,0"
                                    VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
                 <Button x:Name="ExportListButton"
+                        Style="{StaticResource GlassSecondaryButtonStyle}"
                         Height="28"
                         Padding="12,0"
                         Margin="0,0,8,0"
@@ -104,7 +108,7 @@
                         <Path x:Name="ExportListIcon"
                               Style="{StaticResource IconPath}" Width="12" Height="12"
                               Data="{StaticResource Icon.Export}"
-                              Stroke="{StaticResource ForegroundPrimary}"/>
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                         <TextBlock x:Name="ExportListText"
                                    Text="导出列表" FontSize="12" Margin="4,0,0,0"
                                    VerticalAlignment="Center"/>
@@ -119,9 +123,10 @@
                         AutomationProperties.Name="清空当前歌单">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                            <Setter Property="Foreground" Value="{DynamicResource ForegroundSecondary}"/>
                             <Style.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter Property="Foreground" Value="{StaticResource DangerHover}"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource DangerHover}"/>
                                 </Trigger>
                             </Style.Triggers>
                         </Style>
@@ -140,12 +145,12 @@
 
             <!-- 右侧：刷新按钮（仅文件夹绑定歌单可见，独立列避免与左侧操作覆盖） -->
             <Button x:Name="RefreshFolderButton"
+                    Style="{StaticResource GlassSecondaryButtonStyle}"
                     Grid.Column="1"
                     Width="28" Height="28"
                     Padding="0"
                     Margin="6,0,0,0"
                     VerticalAlignment="Top"
-                    Background="Transparent" BorderThickness="0"
                     ToolTip="刷新文件夹"
                     AutomationProperties.Name="刷新文件夹"
                     Visibility="{Binding HasSourceFolder, Converter={StaticResource BoolToVisibility}}"
@@ -154,25 +159,24 @@
                     CommandParameter="{Binding}">
                 <Path Style="{StaticResource IconPath}" Width="14" Height="14"
                       Data="{StaticResource Icon.Refresh}"
-                      Stroke="{StaticResource ForegroundPrimary}"
+                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Button>
         </Grid>
 
 
         <!-- Row 1: 队列列表 -->
-        <Border x:Name="QueueListBorder"
-                Grid.Row="1" Background="{StaticResource BackgroundSecondary}"
-                CornerRadius="4" BorderThickness="2">
-            <!-- BorderBrush 必须由 Style.Setter 提供默认值；写成 local 属性会以 local-value
-                 优先级压过 Style.Triggers 里的 Setter，导致 IsDragOver=True 高亮失效。
-                 高亮范围：仅圆角矩形列表框，不含上方工具栏（外层 Border 仅承载 AllowDrop）。 -->
+        <Border x:Name="QueueListBorder" Grid.Row="1">
+            <!-- 继承 ElevatedGlassCardBorderStyle，不写 local BorderBrush 以免压过 IsDragOver 触发器；
+                 默认 Padding=1 + BorderThickness=1，拖入时切换 Padding=0 + BorderThickness=2，零布局抖动。 -->
             <Border.Style>
-                <Style TargetType="Border">
-                    <Setter Property="BorderBrush" Value="Transparent"/>
+                <Style TargetType="Border" BasedOn="{StaticResource ElevatedGlassCardBorderStyle}">
+                    <Setter Property="Padding" Value="1"/>
                     <Style.Triggers>
                         <Trigger Property="local:DragDropExtensions.IsDragOver" Value="True">
-                            <Setter Property="BorderBrush" Value="{StaticResource AccentPrimary}"/>
+                            <Setter Property="BorderBrush" Value="{DynamicResource AccentPrimary}"/>
+                            <Setter Property="BorderThickness" Value="2"/>
+                            <Setter Property="Padding" Value="0"/>
                         </Trigger>
                     </Style.Triggers>
                 </Style>
@@ -185,7 +189,7 @@
                      Background="Transparent" BorderThickness="0"
                      VirtualizingPanel.IsVirtualizing="True"
                      VirtualizingPanel.VirtualizationMode="Recycling"
-                     Foreground="{StaticResource ForegroundPrimary}"
+                     Foreground="{DynamicResource ForegroundPrimary}"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      MouseDoubleClick="QueueList_MouseDoubleClick"
                      KeyDown="QueueList_KeyDown"
@@ -203,36 +207,44 @@
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
-                            <!-- 表头行：列定义与 DataTemplate 一致 -->
-                            <Grid Grid.Row="0" Margin="8,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="20"/>
-                                    <ColumnDefinition Width="30"/>
-                                    <ColumnDefinition Width="2.5*"/>
-                                    <ColumnDefinition Width="1.5*"/>
-                                    <ColumnDefinition Width="1.5*"/>
-                                    <ColumnDefinition Width="50"/>
-                                    <ColumnDefinition Width="20"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Style="{StaticResource CaptionText}"/>
-                                <TextBlock Grid.Column="1" Text="#" Style="{StaticResource CaptionText}"
-                                           HorizontalAlignment="Right" Cursor="Hand"
-                                           Tag="TrackNumber" MouseLeftButtonDown="Header_Click"/>
-                                <TextBlock Grid.Column="2" Text="标题" Style="{StaticResource CaptionText}"
-                                           HorizontalAlignment="Center" Cursor="Hand"
-                                           Tag="Title" MouseLeftButtonDown="Header_Click"/>
-                                <TextBlock Grid.Column="3" Text="艺术家" Style="{StaticResource CaptionText}"
-                                           HorizontalAlignment="Center" Cursor="Hand"
-                                           Tag="Artist" MouseLeftButtonDown="Header_Click"/>
-                                <TextBlock Grid.Column="4" Text="专辑" Style="{StaticResource CaptionText}"
-                                           HorizontalAlignment="Center" Cursor="Hand"
-                                           Tag="Album" MouseLeftButtonDown="Header_Click"/>
-                                <TextBlock Grid.Column="5" Text="时长" Style="{StaticResource CaptionText}"
-                                           HorizontalAlignment="Right" Cursor="Hand"
-                                           Tag="Duration" MouseLeftButtonDown="Header_Click"/>
-                                <TextBlock Grid.Column="6" Style="{StaticResource CaptionText}"/>
-                            </Grid>
+                            <!-- 表头行：列定义与 DataTemplate 一致，底部极细分隔线 -->
+                            <Border Grid.Row="0"
+                                    Margin="4,0"
+                                    Padding="8,8,8,6"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                    BorderThickness="0,0,0,1">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="18"/>
+                                        <ColumnDefinition Width="38"/>
+                                        <ColumnDefinition Width="2.5*"/>
+                                        <ColumnDefinition Width="1.5*"/>
+                                        <ColumnDefinition Width="1.5*"/>
+                                        <ColumnDefinition Width="52"/>
+                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="22"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Style="{StaticResource CaptionText}"/>
+                                    <TextBlock Grid.Column="1" Text="#" Style="{StaticResource TabularCaptionText}"
+                                               HorizontalAlignment="Right" Margin="0,0,10,0" Cursor="Hand"
+                                               Tag="TrackNumber" MouseLeftButtonDown="Header_Click"/>
+                                    <TextBlock Grid.Column="2" Text="标题" Style="{StaticResource CaptionText}"
+                                               HorizontalAlignment="Left" Margin="0,0,10,0" Cursor="Hand"
+                                               Tag="Title" MouseLeftButtonDown="Header_Click"/>
+                                    <TextBlock Grid.Column="3" Text="艺术家" Style="{StaticResource CaptionText}"
+                                               HorizontalAlignment="Left" Margin="0,0,10,0" Cursor="Hand"
+                                               Tag="Artist" MouseLeftButtonDown="Header_Click"/>
+                                    <TextBlock Grid.Column="4" Text="专辑" Style="{StaticResource CaptionText}"
+                                               HorizontalAlignment="Left" Margin="0,0,10,0" Cursor="Hand"
+                                               Tag="Album" MouseLeftButtonDown="Header_Click"/>
+                                    <TextBlock Grid.Column="5" Text="时长" Style="{StaticResource TabularCaptionText}"
+                                               HorizontalAlignment="Right" Cursor="Hand"
+                                               Tag="Duration" MouseLeftButtonDown="Header_Click"/>
+                                    <TextBlock Grid.Column="7" Style="{StaticResource CaptionText}"/>
+                                </Grid>
+                            </Border>
                             <ScrollViewer Grid.Row="1"
+                                          Padding="0,2,0,4"
                                           HorizontalScrollBarVisibility="Disabled"
                                           VerticalScrollBarVisibility="Auto"
                                           CanContentScroll="True">
@@ -244,30 +256,51 @@
                 <ListBox.ItemContainerStyle>
                     <Style TargetType="ListBoxItem">
                         <Setter Property="Padding" Value="0"/>
+                        <Setter Property="Margin" Value="4,1"/>
                         <Setter Property="Background" Value="Transparent"/>
+                        <Setter Property="BorderBrush" Value="Transparent"/>
+                        <Setter Property="BorderThickness" Value="1"/>
+                        <Setter Property="Foreground" Value="{DynamicResource ForegroundPrimary}"/>
                         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
                         <EventSetter Event="PreviewMouseRightButtonDown" Handler="QueueListItem_PreviewMouseRightButtonDown"/>
                         <Setter Property="Template">
                             <Setter.Value>
                                 <ControlTemplate TargetType="ListBoxItem">
-                                    <Grid>
-                                        <Border x:Name="bd" Background="{TemplateBinding Background}"
-                                                Padding="0">
-                                            <ContentPresenter HorizontalAlignment="Stretch"/>
-                                        </Border>
-                                        <!-- 底部分隔线 -->
-                                        <Border Height="1" Background="{StaticResource BackgroundTertiary}"
-                                                VerticalAlignment="Bottom" Margin="8,0"/>
-                                    </Grid>
+                                    <Border x:Name="bd"
+                                            Background="{TemplateBinding Background}"
+                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                            BorderThickness="{TemplateBinding BorderThickness}"
+                                            CornerRadius="6"
+                                            SnapsToDevicePixels="True">
+                                        <ContentPresenter HorizontalAlignment="Stretch"/>
+                                    </Border>
                                     <ControlTemplate.Triggers>
+                                        <Trigger Property="Tag" Value="Playing">
+                                            <Setter TargetName="bd" Property="Background"
+                                                    Value="{DynamicResource PlayingRowFillBrush}"/>
+                                            <Setter TargetName="bd" Property="BorderBrush"
+                                                    Value="{DynamicResource PlayingRowBorderBrush}"/>
+                                        </Trigger>
                                         <Trigger Property="IsMouseOver" Value="True">
                                             <Setter TargetName="bd" Property="Background"
-                                                    Value="{StaticResource BackgroundTertiary}"/>
+                                                    Value="{DynamicResource HoverFillBrush}"/>
                                         </Trigger>
+                                        <MultiTrigger>
+                                            <MultiTrigger.Conditions>
+                                                <Condition Property="Tag" Value="Playing"/>
+                                                <Condition Property="IsMouseOver" Value="True"/>
+                                            </MultiTrigger.Conditions>
+                                            <Setter TargetName="bd" Property="Background"
+                                                    Value="{DynamicResource PlayingRowFillBrush}"/>
+                                            <Setter TargetName="bd" Property="BorderBrush"
+                                                    Value="{DynamicResource BorderAccentBrush}"/>
+                                        </MultiTrigger>
                                         <Trigger Property="IsSelected" Value="True">
                                             <Setter TargetName="bd" Property="Background"
-                                                    Value="{StaticResource AccentPressed}"/>
+                                                    Value="{DynamicResource SelectionFillBrush}"/>
+                                            <Setter TargetName="bd" Property="BorderBrush"
+                                                    Value="{DynamicResource SelectionBorderBrush}"/>
                                         </Trigger>
                                     </ControlTemplate.Triggers>
                                 </ControlTemplate>
@@ -277,7 +310,7 @@
                 </ListBox.ItemContainerStyle>
                 <ListBox.ItemTemplate>
                     <DataTemplate>
-                        <Border Background="Transparent" Padding="8,4">
+                        <Border Background="Transparent" Padding="8,5">
                             <Border.ContextMenu>
                                 <ContextMenu Style="{StaticResource DarkContextMenuStyle}">
                                     <MenuItem Header="下一首播放" Click="EnqueueNextMenuItem_Click"/>
@@ -288,63 +321,79 @@
                             </Border.ContextMenu>
                             <Grid>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="20"/>
-                                    <ColumnDefinition Width="30"/>
+                                    <ColumnDefinition Width="18"/>
+                                    <ColumnDefinition Width="38"/>
                                     <ColumnDefinition Width="2.5*"/>
                                     <ColumnDefinition Width="1.5*"/>
                                     <ColumnDefinition Width="1.5*"/>
-                                    <ColumnDefinition Width="50"/>
-                                    <ColumnDefinition Width="20"/>
+                                    <ColumnDefinition Width="52"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="22"/>
                                 </Grid.ColumnDefinitions>
                                 <!-- ▶ 标记: 由 code-behind 在 CurrentIndex 变化时切换 Visibility (Phase 16 矢量化) -->
                                 <Path x:Name="PART_Marker" Grid.Column="0"
                                       Data="{StaticResource Icon.PlayMarker}"
-                                      Fill="{StaticResource AccentPrimary}"
+                                      Fill="{DynamicResource AccentPrimary}"
                                       Width="9" Height="9" Stretch="Uniform"
                                       Visibility="Collapsed"
+                                      HorizontalAlignment="Left"
                                       VerticalAlignment="Center"/>
                                 <!-- # 曲目编号 -->
                                 <TextBlock Grid.Column="1"
                                            Text="{Binding TrackNumber, FallbackValue=''}"
-                                           FontSize="11"
-                                           Foreground="{StaticResource ForegroundSecondary}"
+                                           Style="{StaticResource TabularCaptionText}"
+                                           Margin="0,0,10,0"
                                            HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                 <TextBlock x:Name="PART_Title" Grid.Column="2" Text="{Binding Title}"
-                                           FontSize="12" TextTrimming="CharacterEllipsis"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                           FontFamily="{StaticResource PrimaryFont}"
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource ForegroundPrimary}"
+                                           TextTrimming="CharacterEllipsis"
+                                           Margin="0,0,10,0"
+                                           HorizontalAlignment="Left" VerticalAlignment="Center"/>
                                 <TextBlock Grid.Column="3" Text="{Binding Artist}"
-                                           FontSize="12" TextTrimming="CharacterEllipsis"
-                                           HorizontalAlignment="Center"
-                                           Foreground="{StaticResource ForegroundSecondary}"
-                                           VerticalAlignment="Center"/>
+                                           FontFamily="{StaticResource PrimaryFont}"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource ForegroundSecondary}"
+                                           TextTrimming="CharacterEllipsis"
+                                           Margin="0,0,10,0"
+                                           HorizontalAlignment="Left" VerticalAlignment="Center"/>
                                 <TextBlock Grid.Column="4" Text="{Binding Album}"
-                                           FontSize="12" TextTrimming="CharacterEllipsis"
-                                           HorizontalAlignment="Center"
-                                           Foreground="{StaticResource ForegroundSecondary}"
-                                           VerticalAlignment="Center"/>
+                                           FontFamily="{StaticResource PrimaryFont}"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource ForegroundSecondary}"
+                                           TextTrimming="CharacterEllipsis"
+                                           Margin="0,0,10,0"
+                                           HorizontalAlignment="Left" VerticalAlignment="Center"/>
                                 <!-- 时长列 -->
                                 <TextBlock Grid.Column="5"
                                            Text="{Binding Duration, Converter={StaticResource TimeSpanToString}}"
-                                           FontSize="11" HorizontalAlignment="Right"
-                                           Foreground="{StaticResource ForegroundSecondary}"
+                                           Style="{StaticResource TabularCaptionText}"
+                                           HorizontalAlignment="Right"
                                            VerticalAlignment="Center"/>
-                                <!-- 删除按钮：悬停变红 -->
-                                <Button Grid.Column="6"
-                                        Width="20" Height="20" Padding="0"
+                                <!-- 删除按钮：默认透明占位防列宽跳动，悬停行显现，悬停按钮变红 -->
+                                <Button Grid.Column="7"
+                                        Width="22" Height="22" Padding="0"
                                         Tag="{Binding}"
                                         Click="RemoveButton_Click"
-                                        ToolTip="移除">
+                                        ToolTip="移除"
+                                        AutomationProperties.Name="移除曲目">
                                     <Button.Content>
-                                        <Path Style="{StaticResource IconPath}" Width="12" Height="12"
+                                        <Path Style="{StaticResource IconPath}" Width="11" Height="11"
                                               Data="{StaticResource Icon.Close}"
                                               Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                                     </Button.Content>
                                     <Button.Style>
                                         <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                                            <Setter Property="Foreground" Value="{StaticResource ForegroundSecondary}"/>
+                                            <Setter Property="Opacity" Value="0"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource ForegroundSecondary}"/>
                                             <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                                    <Setter Property="Opacity" Value="0.85"/>
+                                                </DataTrigger>
                                                 <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter Property="Foreground" Value="{StaticResource DangerHover}"/>
+                                                    <Setter Property="Opacity" Value="1.0"/>
+                                                    <Setter Property="Foreground" Value="{DynamicResource DangerHover}"/>
                                                 </Trigger>
                                             </Style.Triggers>
                                         </Style>

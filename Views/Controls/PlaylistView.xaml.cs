@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
 using System.Windows.Shapes;
 using DPlayer.Models;
 using DPlayer.ViewModels;
@@ -44,8 +43,6 @@ public partial class PlaylistView : UserControl
     private ToolbarLayoutMode _toolbarLayoutMode;
     private bool _queueGeneratorHooked;
     private bool _indicatorRefreshQueued;
-    private Brush? _accentPrimaryBrush;
-    private Brush? _foregroundPrimaryBrush;
 
     public PlaylistView()
     {
@@ -197,9 +194,6 @@ public partial class PlaylistView : UserControl
         _indicatorRefreshQueued = false;
         if (_vm == null || !IsVisible) return;
 
-        _accentPrimaryBrush ??= TryFindResource("AccentPrimary") as Brush ?? Application.Current?.TryFindResource("AccentPrimary") as Brush;
-        _foregroundPrimaryBrush ??= TryFindResource("ForegroundPrimary") as Brush ?? Application.Current?.TryFindResource("ForegroundPrimary") as Brush;
-
         for (int i = 0; i < QueueList.Items.Count; i++)
         {
             if (QueueList.ItemContainerGenerator.ContainerFromIndex(i) is not ListBoxItem container) continue;
@@ -209,8 +203,8 @@ public partial class PlaylistView : UserControl
 
             bool isCurrent = _vm.IsCurrentTrackHighlighted && (i == _vm.CurrentIndex);
             marker.Visibility = isCurrent ? Visibility.Visible : Visibility.Collapsed;
-            var brush = isCurrent ? _accentPrimaryBrush : _foregroundPrimaryBrush;
-            if (brush != null) title.Foreground = brush;
+            title.SetResourceReference(TextBlock.ForegroundProperty, isCurrent ? "AccentPrimary" : "ForegroundPrimary");
+            container.Tag = isCurrent ? "Playing" : null;
         }
     }
 

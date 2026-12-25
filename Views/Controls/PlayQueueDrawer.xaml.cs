@@ -4,7 +4,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using DPlayer.Models;
@@ -246,8 +245,6 @@ public partial class PlayQueueDrawer : UserControl
         var current = _vm?.Playlists.CurrentPlaylist;
         if (current is null || _vm is null) return;
 
-        var accent = (Brush)Application.Current.FindResource("AccentPrimary");
-        var normal = (Brush)Application.Current.FindResource("ForegroundPrimary");
         bool highlightAllowed = !_vm.Playlists.IsPlayingUpNext;
 
         for (int i = 0; i < CurrentPlaylistList.Items.Count; i++)
@@ -264,7 +261,8 @@ public partial class PlayQueueDrawer : UserControl
             indexText.Text = (i + 1).ToString();
             indexText.Visibility = isCurrent ? Visibility.Collapsed : Visibility.Visible;
             marker.Visibility = isCurrent ? Visibility.Visible : Visibility.Collapsed;
-            title.Foreground = isCurrent ? accent : normal;
+            title.SetResourceReference(TextBlock.ForegroundProperty, isCurrent ? "AccentPrimary" : "ForegroundPrimary");
+            container.Tag = isCurrent ? "Playing" : null;
         }
     }
 

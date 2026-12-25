@@ -41,13 +41,13 @@
 ```bash
 dotnet restore D-player.slnf
 dotnet build   D-player.slnf -c Debug --nologo -v q      # 门禁 1：0 警告 0 错误
-dotnet test    D-player.slnf -c Debug -v q --filter "Category!=AudioDevice"   # 门禁 2：733 通过 0 失败
+dotnet test    D-player.slnf -c Debug -v q --filter "Category!=AudioDevice"   # 门禁 2：779 通过 0 失败
 dotnet test    D-player.slnf -c Debug -v q --filter "Category=AudioDevice"    # 9 条真实音频（需设备）
 dotnet run     --project D-player.csproj                 # 运行 WPF 壳
 ```
 
 - `D-player.slnf` 只含 Core + WPF + Tests；WinUI 刻意不进日常门禁。
-- 当前 **733 默认测试 + 9 真实音频 = 742**（Phase 39 含专辑详情页多选扫描补强净增 54 条默认测试；Phase 38 为 679 + 9，Phase 37 为 650 + 9，Phase 36 收官含后续补强为 605 + 9，Phase 35 收官为 517 + 9，Phase 34 为 472 + 8，Phase 33 为 447 + 6，Phase 32 为 436 + 6，Phase 31.1/31.2 为 409 + 5，Phase 31 为 401 + 5，Phase 30 为 363 + 5）；默认门禁不含音频，`-Audio` 才执行 9 条音频测试。
+- 当前 **779 默认测试 + 9 真实音频 = 788**（Phase 40 架构解耦与全链路性能优化净增 46 条默认测试；Phase 39 含专辑详情页多选扫描补强为 733 + 9，Phase 38 为 679 + 9，Phase 37 为 650 + 9，Phase 36 收官含后续补强为 605 + 9，Phase 35 收官为 517 + 9，Phase 34 为 472 + 8，Phase 33 为 447 + 6，Phase 32 为 436 + 6，Phase 31.1/31.2 为 409 + 5，Phase 31 为 401 + 5，Phase 30 为 363 + 5）；默认门禁不含音频，`-Audio` 才执行 9 条音频测试。
 - 两条测试命令**不要加 `--nologo`**：MTP 不识别该参数，会零测试运行却打印“成功: 0”（退出码 8）。`--nologo` 只用于 `dotnet build`。
 - `dotnet test` 依赖仓库根 `global.json` 的 `{"test":{"runner":"Microsoft.Testing.Platform"}}`，不要删除。
 
@@ -122,6 +122,7 @@ D-player/                    # 仓库根 = WPF 壳工程
 | 37 | **本地歌词显示与右栏折叠封面布局（Core + WPF）**：纯本地零网络歌词架构（`LyricsDocument` / `LyricsParser` / `ILyricsService` / `LyricsService` 复用 `PlaylistFileEncoding.Decode`，外部 `.lrc` 优先、2 MB 限额、内嵌 `ATL.Track.Lyrics` 回落并按实测规则施加一次 `[offset:±ms]`），`LyricLineItem` 与 `PlayerViewModel.Lyrics.cs`（可选构造参数兼容既有测试与冻结 WinUI 壳），`AppSettings.TrackInfoCoverCollapsed` 持久化；WPF `TrackInfoView` 改为外层两行（保 `120px` `SpectrumView`）+ 内层两行可折叠头部与双语同步歌词、`220ms` cubic ease-out 平滑居中、4s 手动翻看让位、单击跳转恢复跟随及防隐形焦点陷阱；验收完成 2026-12-20 |
 | 38 | **正在播放队列抽屉与临时插队（Core + WPF）**：`QueueState` 向后兼容加法持久化字段（`UpNextItems` / `ActiveUpNextPath`）、`PlaylistsViewModel.UpNext.cs` + `.Gapless.cs` 双令牌并发仲裁与无缝衔接、全场景深色右键插队菜单、`PlayerBar` 第 6 枚带角标队列按钮与窄窗三档零碰撞、`PlayQueueDrawer` 覆盖抽屉与 `Ctrl+L`/`Esc` 快捷键；验收完成 2026-12-23 |
 | 39 | **ReplayGain 响度均衡与本地 EBU R128 扫描（Core + WPF）**：纯 C# `ITU-R BS.1770-5` / ReplayGain 2.0（`-18.0 LUFS`、全采样率 K-weighting、4× True Peak）与独立本地侧车缓存 `replaygain-cache.json`（绝不修改原音频文件），`ATL.Track` 已有标签优先 + `IReplayGainService` 低优先级手动后台扫描与清缓存复位，`GaplessSampleProvider` 槽位级采样边界精确增益与 10 ms 平滑斜坡（`IPlaybackService` 25 成员零膨胀、`D-player.WinUI` 0 diff），设置弹窗统一配置与全场景右键扫描入口，`TrackInfoView` 仅在有响度数据时展示中文状态与悬停详情；验收完成 2026-12-24 |
+| 40 | **架构解耦与全链路性能优化（Core + WPF）**：Core 五大类拆分与 WPF 视图/设置区块复用（`M5` Core+WPF `>600 LOC` 由 `3 → 0`）；`EbuR128Analyzer` L1 静音早退/SIMD FIR/双声道快路径（48k/96k/mono 4.84×–7.08×，零误差），`ReplayGainScanWorkerPool` 冷扫描 **4.12×** / 写盘 `24→1` / LOH 清零，缓存重扫分配 **15.0× 下降**；`JsonLibraryCache` 10,000 条冷加载 **6.53×** / 热加载 **368.9×** / 增量写 **4.90×**；`IMetadataOnlyTrackReader`、`BatchObservableCollection`（`1,001→1` 通知）、`VirtualizingTilePanel` + 封面 LRU 120 淘汰、`SpectrumView` 空闲解绑渲染与 `BytesToBitmapImageConverter` 按尺寸弱引用缓存；验收完成 2026-12-25 |
 
 WinUI 壳保留但不再新增功能；后续开发在 Core + WPF。Avalonia 全量重构仅为未来可能（未排期、未选型）。
 
@@ -135,7 +136,7 @@ WinUI 壳保留但不再新增功能；后续开发在 Core + WPF。Avalonia 全
 - 库搜索为内存字面匹配（`OrdinalIgnoreCase` 子串，不做拼音/模糊/正则/分词），查询与结果不持久化。
 - 实时监听为根级 best-effort：只监听文件名/目录名变化，不保证网络根、复制中文件、缓冲区溢出场景的固定延迟；删除/改名不主动停止当前播放。
 - 库播放队列没有独立管理界面，也不出现在侧栏。
-- 专辑封面只读该专辑第一首曲目的内嵌图；专辑网格未做 UI 虚拟化，大库首次进入可能较慢。
+- 专辑封面只读该专辑第一首曲目的内嵌图；专辑网格已于 Phase 40 切换为 `VirtualizingTilePanel`（配合 LRU 120 封面淘汰与 `DecodePixelWidth` 弱引用缓存），大库首屏仅实例化可见行与上下 1 行缓冲。
 - 进入库视图会清空当前查看的歌单（`ViewedPlaylist`）；库视图期间侧栏 `−` 与 PlayerBar 的无曲回落不可用，需点选一个可见歌单回到队列视图。
 - 库内曲目 / 专辑只能加入普通歌单（文件夹歌单由目录管理）；不支持拖拽入歌单。
 - WinUI 壳冻结且没有自动行为回归：它只有门禁 3 编译保护，XAML 运行时行为仍需真机手测；拖拽、表头排序、文件夹绑定管理在 WinUI 侧仍未实现。
@@ -145,5 +146,5 @@ WinUI 壳保留但不再新增功能；后续开发在 Core + WPF。Avalonia 全
 - [项目架构与模块详解](docs/PROJECT.md)
 - [耦合分析与隐式契约](docs/COUPLING.md)
 - [文档地图](docs/README.md) · [历史归档](docs/archive/README.md)
-- 最近验收：[Phase 39](docs/PHASE39-ACCEPTANCE.md) · [Phase 38](docs/PHASE38-ACCEPTANCE.md) · [Phase 37](docs/PHASE37-ACCEPTANCE.md) · [Phase 36](docs/PHASE36-ACCEPTANCE.md) · [Phase 35](docs/PHASE35-ACCEPTANCE.md) · [Phase 34](docs/PHASE34-ACCEPTANCE.md) · [Phase 33](docs/PHASE33-ACCEPTANCE.md) · [Phase 32](docs/PHASE32-ACCEPTANCE.md) · [Phase 31](docs/PHASE31-ACCEPTANCE.md) · [Phase 30](docs/PHASE30-ACCEPTANCE.md) · [Phase 29](docs/PHASE29-ACCEPTANCE.md) · [Phase 28](docs/PHASE28-ACCEPTANCE.md) · [Phase 27](docs/PHASE27-ACCEPTANCE.md) · [Phase 26](docs/PHASE26-ACCEPTANCE.md) · [Phase 25](docs/PHASE25-ACCEPTANCE.md) · [Phase 24](docs/PHASE24-ACCEPTANCE.md)
+- 最近验收：[Phase 40](docs/PHASE40-ACCEPTANCE.md) · [Phase 39](docs/PHASE39-ACCEPTANCE.md) · [Phase 38](docs/PHASE38-ACCEPTANCE.md) · [Phase 37](docs/PHASE37-ACCEPTANCE.md) · [Phase 36](docs/PHASE36-ACCEPTANCE.md) · [Phase 35](docs/PHASE35-ACCEPTANCE.md) · [Phase 34](docs/PHASE34-ACCEPTANCE.md) · [Phase 33](docs/PHASE33-ACCEPTANCE.md) · [Phase 32](docs/PHASE32-ACCEPTANCE.md) · [Phase 31](docs/PHASE31-ACCEPTANCE.md) · [Phase 30](docs/PHASE30-ACCEPTANCE.md) · [Phase 29](docs/PHASE29-ACCEPTANCE.md) · [Phase 28](docs/PHASE28-ACCEPTANCE.md) · [Phase 27](docs/PHASE27-ACCEPTANCE.md) · [Phase 26](docs/PHASE26-ACCEPTANCE.md) · [Phase 25](docs/PHASE25-ACCEPTANCE.md) · [Phase 24](docs/PHASE24-ACCEPTANCE.md)
 - 历史验收与 WinUI 决策：[Phase 22](docs/PHASE22-ACCEPTANCE.md) · [Phase 21](docs/PHASE21-ACCEPTANCE.md) · [Phase 20 对比](docs/PHASE20-COMPARISON.md)

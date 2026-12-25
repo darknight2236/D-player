@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.IO;
+using System.Runtime.InteropServices;
 using DPlayer.Models;
 using NAudio.Wave;
 
@@ -14,18 +15,61 @@ internal interface IReplayGainAudioDecoder
 }
 
 /// <summary>
-/// 优先请求浮点输出避免有损格式超 0 dBFS 真峰值提前削波，拒绝浮点时自动回退默认解码。
+/// 内部直读流能力：用于 .wav 绕过 MediaFoundation 以及 32 位浮点流跳过 ToSampleProvider 包装。
 /// </summary>
-internal sealed class MediaFoundationReplayGainDecoder : IReplayGainAudioDecoder
+internal interface IReplayGainDirectDecoder
+{
+    WaveStream OpenStream(string filePath);
+}
+
+/// <summary>
+/// .wav 优先走 WaveFileReader 直读（异常或不支持格式回退 MediaFoundationReader）；
+/// 非 WAV 优先请求浮点输出避免有损格式超 0 dBFS 真峰值提前削波。
+/// </summary>
+internal sealed class MediaFoundationReplayGainDecoder : IReplayGainAudioDecoder, IReplayGainDirectDecoder
 {
     public ISampleProvider Open(string filePath, out IDisposable owner)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
-
-        MediaFoundationReader reader;
+        var stream = OpenStream(filePath);
+        owner = stream;
         try
         {
-            reader = new MediaFoundationReader(
+            return stream.ToSampleProvider();
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+    }
+
+    public WaveStream OpenStream(string filePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+
+        if (filePath.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var wav = new WaveFileReader(filePath);
+                if (wav.WaveFormat.SampleRate > 0
+                    && wav.WaveFormat.Channels > 0
+                    && (ReplayGainOfflineDecoder.IsDirectIeeeFloat32(wav.WaveFormat) || CanConvertToSampleProvider(wav)))
+                {
+                    return wav;
+                }
+
+                wav.Dispose();
+            }
+            catch
+            {
+                // Fall back to MediaFoundationReader for non-standard or unsupported WAV files.
+            }
+        }
+
+        try
+        {
+            return new MediaFoundationReader(
                 filePath,
                 new MediaFoundationReader.MediaFoundationReaderSettings
                 {
@@ -34,28 +78,32 @@ internal sealed class MediaFoundationReplayGainDecoder : IReplayGainAudioDecoder
         }
         catch
         {
-            reader = new MediaFoundationReader(filePath);
+            return new MediaFoundationReader(filePath);
         }
+    }
 
-        owner = reader;
+    private static bool CanConvertToSampleProvider(WaveStream stream)
+    {
         try
         {
-            return reader.ToSampleProvider();
+            _ = stream.ToSampleProvider();
+            return true;
         }
         catch
         {
-            reader.Dispose();
-            throw;
+            return false;
         }
     }
 }
 
 /// <summary>
-/// 低优先级离线解码与 EBU R 128 扫描纯辅助函数。
+/// 低优先级无 LOH 分配的离线解码与 EBU R 128 扫描辅助函数。
 /// </summary>
 internal static class ReplayGainOfflineDecoder
 {
-    private const int DecodeBufferLength = 65_536;
+    // Keep both float (16,384 * 4 = 64 KB) and byte (64 KB) pool buffers strictly below the 85 KB LOH threshold.
+    private const int DecodeBufferLength = 16_384;
+    private const int DecodeByteBufferLength = 65_536;
 
     public static EbuR128TrackAnalysis? DecodeAndAnalyze(
         IReplayGainAudioDecoder decoder,
@@ -66,36 +114,22 @@ internal static class ReplayGainOfflineDecoder
         var priorityChanged = false;
         try
         {
-            try { Thread.CurrentThread.Priority = ThreadPriority.BelowNormal; priorityChanged = true; }
-            catch { /* Ignore hosts that disallow lowering worker priority. */ }
+            if (previousPriority != ThreadPriority.BelowNormal)
+            {
+                try { Thread.CurrentThread.Priority = ThreadPriority.BelowNormal; priorityChanged = true; }
+                catch { /* Ignore hosts that disallow lowering worker priority. */ }
+            }
+
+            if (decoder is IReplayGainDirectDecoder directDecoder)
+            {
+                using var stream = directDecoder.OpenStream(filePath);
+                return AnalyzeWaveStream(stream, ct);
+            }
 
             var provider = decoder.Open(filePath, out var owner);
             using (owner)
             {
-                var sampleRate = provider.WaveFormat.SampleRate;
-                var channels = provider.WaveFormat.Channels;
-                if (sampleRate <= 0 || channels <= 0)
-                    throw new InvalidDataException($"Invalid wave format ({sampleRate} Hz, {channels} ch).");
-
-                var analyzer = new EbuR128Analyzer(sampleRate, channels);
-                int alignedLength = Math.Max(channels, (DecodeBufferLength / channels) * channels);
-                var buffer = ArrayPool<float>.Shared.Rent(alignedLength);
-                try
-                {
-                    var span = buffer.AsSpan(0, alignedLength);
-                    while (!ct.IsCancellationRequested)
-                    {
-                        var read = provider.Read(span);
-                        if (read <= 0) break;
-                        analyzer.Process(span[..read]);
-                    }
-
-                    return ct.IsCancellationRequested ? null : analyzer.Complete();
-                }
-                finally
-                {
-                    ArrayPool<float>.Shared.Return(buffer);
-                }
+                return AnalyzeSampleProvider(provider, ct);
             }
         }
         finally
@@ -105,6 +139,81 @@ internal static class ReplayGainOfflineDecoder
                 try { Thread.CurrentThread.Priority = previousPriority; }
                 catch { /* Best-effort priority restore. */ }
             }
+        }
+    }
+
+    public static bool IsDirectIeeeFloat32(WaveFormat format) =>
+        format.Encoding == WaveFormatEncoding.IeeeFloat
+        && format.BitsPerSample == 32
+        && format.Channels > 0
+        && format.BlockAlign == format.Channels * sizeof(float)
+        && format.BlockAlign <= DecodeByteBufferLength;
+
+    private static EbuR128TrackAnalysis? AnalyzeWaveStream(WaveStream stream, CancellationToken ct)
+    {
+        var format = stream.WaveFormat;
+        if (format.SampleRate <= 0 || format.Channels <= 0)
+            throw new InvalidDataException($"Invalid wave format ({format.SampleRate} Hz, {format.Channels} ch).");
+
+        if (!IsDirectIeeeFloat32(format))
+            return AnalyzeSampleProvider(stream.ToSampleProvider(), ct);
+
+        var channels = format.Channels;
+        var bytesPerFrame = channels * sizeof(float);
+        var alignedBytes = Math.Max(bytesPerFrame, (DecodeByteBufferLength / bytesPerFrame) * bytesPerFrame);
+        var analyzer = new EbuR128Analyzer(format.SampleRate, channels);
+        var buffer = ArrayPool<byte>.Shared.Rent(alignedBytes);
+        try
+        {
+            var carry = 0;
+            while (!ct.IsCancellationRequested)
+            {
+                var read = stream.Read(buffer, carry, alignedBytes - carry);
+                if (read <= 0) break;
+
+                var totalBytes = carry + read;
+                var validBytes = (totalBytes / bytesPerFrame) * bytesPerFrame;
+                if (validBytes > 0)
+                    analyzer.Process(MemoryMarshal.Cast<byte, float>(buffer.AsSpan(0, validBytes)));
+
+                carry = totalBytes - validBytes;
+                if (carry > 0)
+                    Buffer.BlockCopy(buffer, validBytes, buffer, 0, carry);
+            }
+
+            return ct.IsCancellationRequested ? null : analyzer.Complete();
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static EbuR128TrackAnalysis? AnalyzeSampleProvider(ISampleProvider provider, CancellationToken ct)
+    {
+        var sampleRate = provider.WaveFormat.SampleRate;
+        var channels = provider.WaveFormat.Channels;
+        if (sampleRate <= 0 || channels <= 0)
+            throw new InvalidDataException($"Invalid wave format ({sampleRate} Hz, {channels} ch).");
+
+        var analyzer = new EbuR128Analyzer(sampleRate, channels);
+        var alignedLength = Math.Max(channels, (DecodeBufferLength / channels) * channels);
+        var buffer = ArrayPool<float>.Shared.Rent(alignedLength);
+        try
+        {
+            var span = buffer.AsSpan(0, alignedLength);
+            while (!ct.IsCancellationRequested)
+            {
+                var read = provider.Read(span);
+                if (read <= 0) break;
+                analyzer.Process(span[..read]);
+            }
+
+            return ct.IsCancellationRequested ? null : analyzer.Complete();
+        }
+        finally
+        {
+            ArrayPool<float>.Shared.Return(buffer);
         }
     }
 

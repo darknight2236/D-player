@@ -7,7 +7,7 @@ using DPlayer.Models;
 namespace DPlayer.Services.ReplayGain;
 
 /// <summary>
-/// replaygain-cache.json 的 JSON 持久化实现。
+/// replaygain-cache.json 的 JSON 持久化实现（紧凑 JSON 序列化，已规范化快照免拷贝写盘）。
 /// </summary>
 public sealed class JsonReplayGainCache : IReplayGainCache
 {
@@ -16,7 +16,7 @@ public sealed class JsonReplayGainCache : IReplayGainCache
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        WriteIndented = true,
+        WriteIndented = false,
         Converters = { new JsonStringEnumConverter() },
         TypeInfoResolver = DPlayerJsonContext.Default,
     };
@@ -88,13 +88,13 @@ public sealed class JsonReplayGainCache : IReplayGainCache
     {
         ArgumentNullException.ThrowIfNull(document);
 
-        var normalized = NormalizeDocumentForSave(document);
+        var toSave = IsAlreadyNormalized(document) ? document : NormalizeDocumentForSave(document);
 
         await _lock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             ct.ThrowIfCancellationRequested();
-            await JsonFileStore.WriteAtomicAsync(_path, normalized, JsonOptions)
+            await JsonFileStore.WriteAtomicAsync(_path, toSave, JsonOptions)
                 .ConfigureAwait(false);
         }
         finally
@@ -135,6 +135,60 @@ public sealed class JsonReplayGainCache : IReplayGainCache
             SchemaVersion = document.SchemaVersion,
             Entries = entries,
         };
+    }
+
+    private static bool IsAlreadyNormalized(ReplayGainCacheDocument document)
+    {
+        if (document.Entries is null)
+            return false;
+
+        foreach (var (key, entry) in document.Entries)
+        {
+            if (entry is null || !IsNormalizedDriveKey(key))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsNormalizedDriveKey(string? key)
+    {
+        if (string.IsNullOrEmpty(key) || key.Length < 3)
+            return false;
+
+        if (!char.IsAsciiLetterUpper(key[0]) || key[1] != ':' || key[2] != '\\')
+            return false;
+
+        if (key.Length == 3)
+            return true;
+
+        var last = key[^1];
+        if (last is '\\' or '.' or ' ')
+            return false;
+
+        var segmentStart = 3;
+        for (var i = 3; i < key.Length; i++)
+        {
+            var c = key[i];
+            if (c < 32 || c is '/' or ':' or '~' || char.IsLower(c))
+                return false;
+
+            if (c == '\\')
+            {
+                if (i == segmentStart || IsDotSegment(key, segmentStart, i))
+                    return false;
+                segmentStart = i + 1;
+            }
+        }
+
+        return !IsDotSegment(key, segmentStart, key.Length);
+    }
+
+    private static bool IsDotSegment(string key, int start, int end)
+    {
+        var len = end - start;
+        return (len == 1 && key[start] == '.')
+            || (len == 2 && key[start] == '.' && key[start + 1] == '.');
     }
 
     private static bool TryNormalizeKey(string? filePath, out string normalized)

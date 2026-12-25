@@ -48,7 +48,7 @@ public sealed class ReplayGainService : IReplayGainService
         _cache = cache;
         _fileTagReader = fileTagReader ?? ReplayGainTagReader.ReadFromFile;
 
-        var concurrency = maxScanConcurrency ?? Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
+        var concurrency = maxScanConcurrency ?? Math.Clamp(Environment.ProcessorCount - 1, 1, 6);
         _scanCoordinator = new ReplayGainScanCoordinator(
             decoder,
             _fileTagReader,

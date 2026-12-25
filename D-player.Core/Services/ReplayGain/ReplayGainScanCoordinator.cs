@@ -1,14 +1,17 @@
+using System.Diagnostics;
 using System.IO;
 using DPlayer.Models;
 
 namespace DPlayer.Services.ReplayGain;
 
 /// <summary>
-/// 后台低优先级有界并发 ReplayGain 扫描调度器：支持运行中追加队列、取消后安全续排、清理屏障与增量原子落盘。
+/// 后台低优先级 ReplayGain 扫描调度器：跨专辑工作池、双阈值非阻塞防抖落盘、状态事件节流与清理屏障。
 /// </summary>
 internal sealed class ReplayGainScanCoordinator
 {
-    private const int SingleTrackFlushInterval = 10;
+    private const int DirtyFlushThreshold = 50;
+    private static readonly TimeSpan DirtyFlushInterval = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan RunningEmitInterval = TimeSpan.FromMilliseconds(90);
 
     private readonly IReplayGainAudioDecoder _decoder;
     private readonly Func<string, ReplayGainTrackData> _fileTagReader;
@@ -24,20 +27,28 @@ internal sealed class ReplayGainScanCoordinator
 
     private readonly Lock _stateLock = new();
     private readonly Lock _dirtyLock = new();
+    private readonly SemaphoreSlim _flushGate = new(1, 1);
     private readonly Queue<ReplayGainScanGroup> _pendingGroups = new();
     private readonly Queue<ReplayGainScanGroup> _nextRunGroups = new();
     private readonly HashSet<string> _dirtyPaths = new(StringComparer.OrdinalIgnoreCase);
 
-    private int _singleCompletionsSinceFlush;
+    private long _firstDirtyTimestamp;
+    private long _flushEpoch;
+    private bool _flushRequested;
+    private Task? _activeFlushTask;
+    private Timer? _dirtyFlushTimer;
+
     private int _clearDepth;
     private bool _isRunning;
     private bool _cancelRequested;
     private bool _stoppedForCleanup;
     private Task? _runTask;
     private CancellationTokenSource? _runCts;
+    private ReplayGainScanWorkerPool? _activePool;
     private ReplayGainScanPhase _phase = ReplayGainScanPhase.Idle;
     private int _completedCount, _totalCount, _scannedCount, _skippedCount, _failedCount, _cachedTrackCount;
     private string? _currentTrackName;
+    private long _lastRunningEmitTimestamp;
 
     public ReplayGainScanCoordinator(
         IReplayGainAudioDecoder decoder,
@@ -102,7 +113,11 @@ internal sealed class ReplayGainScanCoordinator
 
             if (_isRunning && !_cancelRequested && _clearDepth == 0)
             {
-                foreach (var group in normalizedGroups) _pendingGroups.Enqueue(group);
+                if (_activePool is not { } pool || !pool.TryEnqueueGroups(normalizedGroups))
+                {
+                    foreach (var group in normalizedGroups) _pendingGroups.Enqueue(group);
+                }
+
                 _totalCount += addedCount;
                 snapshotToRaise = BuildSnapshotLocked();
             }
@@ -172,7 +187,7 @@ internal sealed class ReplayGainScanCoordinator
         var (runTask, cts) = CaptureStopForCleanup();
         TryCancel(cts);
         if (runTask is not null) await runTask.ConfigureAwait(false);
-        await FlushDirtyAsync(_getCacheEpoch()).ConfigureAwait(false);
+        await FlushAllDirtyAsync(_getCacheEpoch()).ConfigureAwait(false);
     }
 
     private ReplayGainScanSnapshot StartRunLocked(IEnumerable<ReplayGainScanGroup> groups, int totalCount)
@@ -184,6 +199,7 @@ internal sealed class ReplayGainScanCoordinator
         _currentTrackName = null;
         _cachedTrackCount = _getCachedTrackCount();
         _cancelRequested = false;
+        _lastRunningEmitTimestamp = Stopwatch.GetTimestamp();
         _runCts?.Dispose();
         _runCts = new CancellationTokenSource();
         var token = _runCts.Token;
@@ -240,6 +256,9 @@ internal sealed class ReplayGainScanCoordinator
         ReplayGainScanSnapshot? finalSnapshot = null;
         ReplayGainScanSnapshot? promotedSnapshot = null;
 
+        using var flushTimer = new Timer(OnFlushTimerElapsed, state: null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        lock (_dirtyLock) _dirtyFlushTimer = flushTimer;
+
         try
         {
             await _ensureCacheLoadedAsync(ct).ConfigureAwait(false);
@@ -247,23 +266,55 @@ internal sealed class ReplayGainScanCoordinator
 
             while (true)
             {
-                while (!ct.IsCancellationRequested)
-                {
-                    ReplayGainScanGroup? group;
-                    lock (_stateLock)
-                    {
-                        if (_cancelRequested || _pendingGroups.Count == 0) break;
-                        group = _pendingGroups.Dequeue();
-                    }
+                List<ReplayGainScanGroup> wave;
+                ReplayGainScanWorkerPool? pool = null;
 
-                    if (group.ComputeAlbumGain)
-                        await ProcessAlbumGroupAsync(group, runEpoch, ct).ConfigureAwait(false);
+                lock (_stateLock)
+                {
+                    if (_cancelRequested || ct.IsCancellationRequested || _pendingGroups.Count == 0)
+                    {
+                        wave = [];
+                    }
                     else
-                        await ProcessSingleTrackGroupAsync(group, runEpoch, ct).ConfigureAwait(false);
+                    {
+                        wave = [.. _pendingGroups];
+                        _pendingGroups.Clear();
+                        pool = new ReplayGainScanWorkerPool(
+                            _decoder,
+                            _fileTagReader,
+                            _getValidCacheEntry,
+                            _trySetCacheEntry,
+                            MarkDirty,
+                            SetCurrentTrack,
+                            RecordOutcome,
+                            _maxConcurrency,
+                            runEpoch,
+                            ct);
+                        _activePool = pool;
+                    }
+                }
+
+                if (pool is not null)
+                {
+                    try { await pool.RunAsync(wave).ConfigureAwait(false); }
+                    finally
+                    {
+                        lock (_stateLock)
+                        {
+                            if (ReferenceEquals(_activePool, pool))
+                                _activePool = null;
+                        }
+                    }
                 }
 
                 canceled |= ct.IsCancellationRequested;
-                await FlushDirtyAsync(runEpoch).ConfigureAwait(false);
+                lock (_stateLock)
+                {
+                    canceled |= ct.IsCancellationRequested || _cancelRequested;
+                    if (!canceled && _clearDepth == 0 && _pendingGroups.Count > 0) continue;
+                }
+
+                await FlushAllDirtyAsync(runEpoch).ConfigureAwait(false);
 
                 lock (_stateLock)
                 {
@@ -278,12 +329,19 @@ internal sealed class ReplayGainScanCoordinator
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { canceled = true; }
         finally
         {
+            lock (_dirtyLock)
+            {
+                _dirtyFlushTimer = null;
+                DisarmFlushTimerLocked(flushTimer);
+            }
+
             if (finalSnapshot is null)
             {
                 if (runEpoch == 0) runEpoch = _getCacheEpoch();
-                await FlushDirtyAsync(runEpoch).ConfigureAwait(false);
+                await FlushAllDirtyAsync(runEpoch).ConfigureAwait(false);
                 lock (_stateLock)
                 {
+                    _activePool = null;
                     finalSnapshot = FinalizeRunLocked(canceled || ct.IsCancellationRequested || _cancelRequested);
                     promotedSnapshot = StartPromotedRunIfReadyLocked();
                 }
@@ -305,227 +363,141 @@ internal sealed class ReplayGainScanCoordinator
         return BuildSnapshotLocked();
     }
 
-    private async Task ProcessSingleTrackGroupAsync(ReplayGainScanGroup group, long runEpoch, CancellationToken ct)
-    {
-        var options = new ParallelOptions { MaxDegreeOfParallelism = _maxConcurrency, CancellationToken = ct };
-        try
-        {
-            await Parallel.ForEachAsync(group.FilePaths, options, async (path, itemCt) =>
-            {
-                if (itemCt.IsCancellationRequested) return;
-                SetCurrentTrack(path);
-
-                if (!ReplayGainOfflineDecoder.TryGetFileStamp(path, out var fileSize, out var lastWriteTicks))
-                {
-                    RecordOutcome(skippedDelta: 1);
-                    return;
-                }
-
-                var validEntry = _getValidCacheEntry(path, fileSize, lastWriteTicks);
-                var fileTags = !group.ForceRetryFailed && validEntry is { IsScanFailed: true }
-                    ? null
-                    : ReplayGainOfflineDecoder.SafeReadTags(_fileTagReader, path);
-                if (fileTags is null
-                    || fileTags.HasTrackGain
-                    || ReplayGainOfflineDecoder.HasValidGain(validEntry?.TrackGainDb, validEntry?.IsScanFailed ?? true))
-                {
-                    RecordOutcome(skippedDelta: 1);
-                    return;
-                }
-
-                if (itemCt.IsCancellationRequested) return;
-                var shouldFlush = false;
-                try
-                {
-                    var analysis = ReplayGainOfflineDecoder.DecodeAndAnalyze(_decoder, path, itemCt);
-                    if (analysis is null) return;
-
-                    var (albumGain, albumPeak) = ReplayGainOfflineDecoder.ExtractPreservedAlbumLevel(validEntry);
-                    var entry = new ReplayGainCacheEntry(
-                        fileSize, lastWriteTicks,
-                        ReplayGainOfflineDecoder.SanitizeGain(analysis.ReplayGain2Db),
-                        ReplayGainOfflineDecoder.SanitizePeak(analysis.TruePeak),
-                        albumGain, albumPeak, IsScanFailed: false);
-
-                    if (_trySetCacheEntry(path, entry, runEpoch))
-                    {
-                        shouldFlush = MarkDirty(path, isSingleTrackCompletion: true);
-                        RecordOutcome(scannedDelta: 1);
-                    }
-                }
-                catch when (!itemCt.IsCancellationRequested)
-                {
-                    var sentinel = ReplayGainOfflineDecoder.CreateFailedSentinel(fileSize, lastWriteTicks);
-                    if (_trySetCacheEntry(path, sentinel, runEpoch))
-                    {
-                        shouldFlush = MarkDirty(path, isSingleTrackCompletion: true);
-                        RecordOutcome(failedDelta: 1);
-                    }
-                }
-
-                if (shouldFlush) await FlushDirtyAsync(runEpoch).ConfigureAwait(false);
-            }).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-    }
-
-    private async Task ProcessAlbumGroupAsync(ReplayGainScanGroup group, long runEpoch, CancellationToken ct)
-    {
-        var activeFiles = new List<AlbumFileItem>(group.FilePaths.Count);
-        var preSkipped = 0;
-
-        foreach (var path in group.FilePaths)
-        {
-            if (ct.IsCancellationRequested) break;
-            if (!ReplayGainOfflineDecoder.TryGetFileStamp(path, out var fileSize, out var lastWriteTicks)) { preSkipped++; continue; }
-
-            var validEntry = _getValidCacheEntry(path, fileSize, lastWriteTicks);
-            if (!group.ForceRetryFailed && validEntry is { IsScanFailed: true }) { preSkipped++; continue; }
-            activeFiles.Add(new AlbumFileItem(path, fileSize, lastWriteTicks, validEntry));
-        }
-
-        if (preSkipped > 0) RecordOutcome(skippedDelta: preSkipped);
-        if (ct.IsCancellationRequested || activeFiles.Count == 0) return;
-
-        if (AreAllAlbumFilesComplete(activeFiles))
-        {
-            RecordOutcome(skippedDelta: activeFiles.Count);
-            return;
-        }
-
-        var succeeded = new List<AlbumTrackResult>(activeFiles.Count);
-        var resultsLock = new Lock();
-        var options = new ParallelOptions { MaxDegreeOfParallelism = _maxConcurrency, CancellationToken = ct };
-
-        try
-        {
-            await Parallel.ForEachAsync(activeFiles, options, (item, itemCt) =>
-            {
-                if (itemCt.IsCancellationRequested) return ValueTask.CompletedTask;
-                SetCurrentTrack(item.Path);
-                try
-                {
-                    var analysis = ReplayGainOfflineDecoder.DecodeAndAnalyze(_decoder, item.Path, itemCt);
-                    if (analysis is null) return ValueTask.CompletedTask;
-                    lock (resultsLock) succeeded.Add(new AlbumTrackResult(item, analysis));
-                }
-                catch when (!itemCt.IsCancellationRequested)
-                {
-                    var sentinel = ReplayGainOfflineDecoder.CreateFailedSentinel(item.FileSizeBytes, item.LastWriteTimeUtcTicks);
-                    if (_trySetCacheEntry(item.Path, sentinel, runEpoch))
-                    {
-                        MarkDirty(item.Path, isSingleTrackCompletion: false);
-                        RecordOutcome(failedDelta: 1);
-                    }
-                }
-
-                return ValueTask.CompletedTask;
-            }).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-
-        if (succeeded.Count > 0)
-        {
-            double? albumGain = null;
-            double? albumPeak = null;
-            if (!ct.IsCancellationRequested)
-            {
-                albumGain = succeeded.Count == 1
-                    ? ReplayGainOfflineDecoder.SanitizeGain(succeeded[0].Analysis.ReplayGain2Db)
-                    : ReplayGainOfflineDecoder.SanitizeGain(EbuR128Analyzer.ComputeAlbumReplayGain2Db(succeeded.Select(r => r.Analysis)));
-                albumPeak = succeeded.Max(r => ReplayGainOfflineDecoder.SanitizePeak(r.Analysis.TruePeak));
-            }
-
-            var committed = CommitAlbumEntries(succeeded, albumGain, albumPeak, preserveExistingAlbum: ct.IsCancellationRequested, runEpoch);
-            if (committed > 0) RecordOutcome(scannedDelta: committed);
-        }
-
-        await FlushDirtyAsync(runEpoch).ConfigureAwait(false);
-    }
-
-    private int CommitAlbumEntries(
-        List<AlbumTrackResult> succeeded,
-        double? albumGain,
-        double? albumPeak,
-        bool preserveExistingAlbum,
-        long runEpoch)
-    {
-        var committed = 0;
-        foreach (var result in succeeded)
-        {
-            var (entryAlbumGain, entryAlbumPeak) = preserveExistingAlbum
-                ? ReplayGainOfflineDecoder.ExtractPreservedAlbumLevel(result.Item.ValidEntry)
-                : (albumGain, albumPeak);
-
-            var entry = new ReplayGainCacheEntry(
-                result.Item.FileSizeBytes,
-                result.Item.LastWriteTimeUtcTicks,
-                ReplayGainOfflineDecoder.SanitizeGain(result.Analysis.ReplayGain2Db),
-                ReplayGainOfflineDecoder.SanitizePeak(result.Analysis.TruePeak),
-                entryAlbumGain,
-                entryAlbumPeak,
-                IsScanFailed: false);
-
-            if (_trySetCacheEntry(result.Item.Path, entry, runEpoch))
-            {
-                MarkDirty(result.Item.Path, isSingleTrackCompletion: false);
-                committed++;
-            }
-        }
-
-        return committed;
-    }
-
-    private bool AreAllAlbumFilesComplete(List<AlbumFileItem> activeFiles)
-    {
-        foreach (var item in activeFiles)
-        {
-            var fileTags = ReplayGainOfflineDecoder.SafeReadTags(_fileTagReader, item.Path);
-            var hasTagPair = fileTags.HasTrackGain && fileTags.HasAlbumGain;
-            var hasCachePair = item.ValidEntry is { IsScanFailed: false } entry
-                && ReplayGainOfflineDecoder.HasValidGain(entry.TrackGainDb, isFailed: false)
-                && ReplayGainOfflineDecoder.HasValidGain(entry.AlbumGainDb, isFailed: false);
-            if (!hasTagPair && !hasCachePair) return false;
-        }
-
-        return true;
-    }
-
-    private bool MarkDirty(string filePath, bool isSingleTrackCompletion)
+    private void MarkDirty(string filePath, long runEpoch)
     {
         var key = _normalizeKeyOrFallback(filePath);
         lock (_dirtyLock)
         {
+            if (_dirtyPaths.Count == 0)
+            {
+                _firstDirtyTimestamp = Stopwatch.GetTimestamp();
+                _flushEpoch = runEpoch;
+                ArmFlushTimerLocked();
+            }
+
             _dirtyPaths.Add(key);
-            if (!isSingleTrackCompletion) return false;
-            return ++_singleCompletionsSinceFlush >= SingleTrackFlushInterval;
+            if (_dirtyPaths.Count >= DirtyFlushThreshold
+                || Stopwatch.GetElapsedTime(_firstDirtyTimestamp) >= DirtyFlushInterval)
+            {
+                ScheduleBackgroundFlushLocked(runEpoch);
+            }
         }
     }
 
-    private async Task FlushDirtyAsync(long runEpoch)
+    private void OnFlushTimerElapsed(object? _)
     {
-        HashSet<string> pathsSnapshot;
         lock (_dirtyLock)
         {
             if (_dirtyPaths.Count == 0) return;
-            pathsSnapshot = new HashSet<string>(_dirtyPaths, StringComparer.OrdinalIgnoreCase);
-            _dirtyPaths.Clear();
-            _singleCompletionsSinceFlush = 0;
+            ScheduleBackgroundFlushLocked(_flushEpoch);
         }
+    }
 
-        await _flushEntriesAsync(runEpoch, pathsSnapshot).ConfigureAwait(false);
+    private void ScheduleBackgroundFlushLocked(long runEpoch)
+    {
+        _flushEpoch = runEpoch;
+        _flushRequested = true;
+        if (_activeFlushTask is not null) return;
+        _activeFlushTask = Task.Run(DrainScheduledFlushesAsync);
+    }
+
+    private async Task DrainScheduledFlushesAsync()
+    {
+        while (true)
+        {
+            HashSet<string> snapshot;
+            long epoch;
+
+            lock (_dirtyLock)
+            {
+                if (!_flushRequested || _dirtyPaths.Count == 0)
+                {
+                    _flushRequested = false;
+                    _activeFlushTask = null;
+                    return;
+                }
+
+                snapshot = new HashSet<string>(_dirtyPaths, StringComparer.OrdinalIgnoreCase);
+                _dirtyPaths.Clear();
+                _flushRequested = false;
+                epoch = _flushEpoch;
+                DisarmFlushTimerLocked(_dirtyFlushTimer);
+            }
+
+            await FlushSnapshotSerializedAsync(epoch, snapshot).ConfigureAwait(false);
+        }
+    }
+
+    private async Task FlushAllDirtyAsync(long runEpoch)
+    {
+        while (true)
+        {
+            Task? inFlight;
+            HashSet<string>? snapshot = null;
+
+            lock (_dirtyLock)
+            {
+                inFlight = _activeFlushTask;
+                if (inFlight is null)
+                {
+                    if (_dirtyPaths.Count == 0)
+                    {
+                        DisarmFlushTimerLocked(_dirtyFlushTimer);
+                        return;
+                    }
+
+                    snapshot = new HashSet<string>(_dirtyPaths, StringComparer.OrdinalIgnoreCase);
+                    _dirtyPaths.Clear();
+                    _flushRequested = false;
+                    DisarmFlushTimerLocked(_dirtyFlushTimer);
+                }
+            }
+
+            if (inFlight is not null)
+            {
+                await inFlight.ConfigureAwait(false);
+                continue;
+            }
+
+            await FlushSnapshotSerializedAsync(runEpoch, snapshot!).ConfigureAwait(false);
+        }
+    }
+
+    private async Task FlushSnapshotSerializedAsync(long epoch, HashSet<string> pathsSnapshot)
+    {
+        await _flushGate.WaitAsync().ConfigureAwait(false);
+        try { await _flushEntriesAsync(epoch, pathsSnapshot).ConfigureAwait(false); }
+        finally { _flushGate.Release(); }
+    }
+
+    private void ArmFlushTimerLocked()
+    {
+        try { _dirtyFlushTimer?.Change(DirtyFlushInterval, Timeout.InfiniteTimeSpan); }
+        catch (ObjectDisposedException) { }
+    }
+
+    private static void DisarmFlushTimerLocked(Timer? timer)
+    {
+        try { timer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan); }
+        catch (ObjectDisposedException) { }
     }
 
     private void SetCurrentTrack(string filePath)
     {
-        ReplayGainScanSnapshot snapshot;
-        lock (_stateLock) { _currentTrackName = Path.GetFileName(filePath); snapshot = BuildSnapshotLocked(); }
-        _raiseScanStateChanged(snapshot);
+        ReplayGainScanSnapshot? snapshot = null;
+        lock (_stateLock)
+        {
+            _currentTrackName = Path.GetFileName(filePath);
+            if (ShouldEmitRunningLocked())
+                snapshot = BuildSnapshotLocked();
+        }
+
+        if (snapshot is not null) _raiseScanStateChanged(snapshot);
     }
 
-    private void RecordOutcome(int scannedDelta = 0, int skippedDelta = 0, int failedDelta = 0)
+    private void RecordOutcome(int scannedDelta, int skippedDelta, int failedDelta)
     {
-        ReplayGainScanSnapshot snapshot;
+        ReplayGainScanSnapshot? snapshot = null;
         lock (_stateLock)
         {
             _scannedCount += scannedDelta;
@@ -533,10 +505,20 @@ internal sealed class ReplayGainScanCoordinator
             _failedCount += failedDelta;
             _completedCount += scannedDelta + skippedDelta + failedDelta;
             _cachedTrackCount = _getCachedTrackCount();
-            snapshot = BuildSnapshotLocked();
+            if (ShouldEmitRunningLocked())
+                snapshot = BuildSnapshotLocked();
         }
 
-        _raiseScanStateChanged(snapshot);
+        if (snapshot is not null) _raiseScanStateChanged(snapshot);
+    }
+
+    private bool ShouldEmitRunningLocked()
+    {
+        if (_phase != ReplayGainScanPhase.Running) return true;
+        var now = Stopwatch.GetTimestamp();
+        if (Stopwatch.GetElapsedTime(_lastRunningEmitTimestamp, now) < RunningEmitInterval) return false;
+        _lastRunningEmitTimestamp = now;
+        return true;
     }
 
     private ReplayGainScanSnapshot BuildSnapshotLocked() =>
@@ -548,7 +530,4 @@ internal sealed class ReplayGainScanCoordinator
         try { cts.Cancel(); }
         catch (ObjectDisposedException) { }
     }
-
-    private sealed record AlbumFileItem(string Path, long FileSizeBytes, long LastWriteTimeUtcTicks, ReplayGainCacheEntry? ValidEntry);
-    private sealed record AlbumTrackResult(AlbumFileItem Item, EbuR128TrackAnalysis Analysis);
 }

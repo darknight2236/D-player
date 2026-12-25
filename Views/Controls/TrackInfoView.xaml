@@ -1,5 +1,5 @@
 <!--
-    TrackInfoView —— 当前播放曲目信息面板（封面 + 元数据 + 本地歌词 + 频谱图）。
+    TrackInfoView —— 当前播放曲目信息面板（氛围微光 + 圆角封面 + 元数据微胶囊 + 霞鹜文楷渐隐歌词 + 自适应频谱图）。
     DataContext = PlayerViewModel（由 MainWindow.xaml 注入）。
     外层两行（* / Auto）确保任何窗口高度下底部 120px SpectrumView 永不被裁切；
     内层两行（Auto / *）承载展开/收起头部与可滚动双语歌词视口。
@@ -14,12 +14,6 @@
         <converters:BytesToBitmapImageConverter x:Key="BytesToBitmapImage"/>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
 
-        <!-- 预混不透明歌词画刷（基于 BackgroundSecondary #2A2A3C），避免元素级 Opacity 降级 ClearType -->
-        <SolidColorBrush x:Key="LyricActiveSecondaryBrush" Color="#CECED0"/>
-        <SolidColorBrush x:Key="LyricInactivePrimaryBrush" Color="#7F7F90"/>
-        <SolidColorBrush x:Key="LyricUnsyncedPrimaryBrush" Color="#CACACC"/>
-        <SolidColorBrush x:Key="LyricUnsyncedSecondaryBrush" Color="#828293"/>
-
         <!-- 歌词区悬浮叠层滚动条：内容区占满 100% 宽度保证与封面/标题严格居中，悬停或拖拽时显露滚动条 -->
         <Style x:Key="OverlayLyricsScrollViewerStyle" TargetType="ScrollViewer">
             <Setter Property="Template">
@@ -33,8 +27,7 @@
                                                     ContentTemplate="{TemplateBinding ContentTemplate}"
                                                     Content="{TemplateBinding Content}"
                                                     Margin="{TemplateBinding Padding}"
-                                                    TextOptions.TextHintingMode="Fixed"
-                                                    RenderOptions.ClearTypeHint="Enabled"/>
+                                                    TextOptions.TextHintingMode="Fixed"/>
                             <ScrollBar x:Name="PART_VerticalScrollBar"
                                        AutomationProperties.AutomationId="VerticalScrollBar"
                                        HorizontalAlignment="Right"
@@ -62,7 +55,7 @@
             </Setter>
         </Style>
 
-        <!-- 轻量折叠/展开图标按钮（防隐形焦点陷阱） -->
+        <!-- 收起态展开按钮（保留轻量样式） -->
         <Style x:Key="CoverToggleButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Width" Value="24"/>
             <Setter Property="Height" Value="24"/>
@@ -77,10 +70,56 @@
             </Style.Triggers>
         </Style>
 
+        <!-- 封面右上角玻璃收起按钮（可键盘聚焦，默认半透） -->
+        <Style x:Key="CoverOverlayCollapseButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="26"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Padding" Value="5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="True"/>
+            <Setter Property="IsTabStop" Value="True"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceCardBackground}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderElevationBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Opacity" Value="0.45"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="surface"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{StaticResource CornerRadiusControl}"
+                                SnapsToDevicePixels="True">
+                            <Border x:Name="overlay"
+                                    Background="Transparent"
+                                    CornerRadius="5"
+                                    Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="overlay" Property="Background" Value="{DynamicResource HoverFillBrush}"/>
+                                <Setter TargetName="surface" Property="BorderBrush" Value="{DynamicResource BorderInteractiveBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="overlay" Property="Background" Value="{DynamicResource PressedFillBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="surface" Property="BorderBrush" Value="{DynamicResource BorderAccentBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- 歌词行外框：仅同步行悬停高亮并显示手型光标 -->
         <Style x:Key="LyricRowBorderStyle" TargetType="Border">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="CornerRadius" Value="{StaticResource CornerRadiusControl}"/>
             <Setter Property="Padding" Value="8,5"/>
             <Setter Property="Margin" Value="0,2"/>
             <Setter Property="Cursor" Value="Arrow"/>
@@ -93,77 +132,85 @@
                         <Condition Binding="{Binding IsSynced}" Value="True"/>
                         <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
                     </MultiDataTrigger.Conditions>
-                    <Setter Property="Background" Value="{StaticResource SliderTrack}"/>
+                    <Setter Property="Background" Value="{DynamicResource HoverFillBrush}"/>
                 </MultiDataTrigger>
             </Style.Triggers>
         </Style>
 
-        <!-- 主行歌词文本样式 -->
+        <!-- 主行歌词文本样式（霞鹜文楷优先字体栈，动态双色板 6 态画刷） -->
         <Style x:Key="LyricPrimaryTextStyle" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource LyricsFont}"/>
             <Setter Property="TextAlignment" Value="Center"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
-            <Setter Property="RenderOptions.ClearTypeHint" Value="Enabled"/>
-            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="Normal"/>
-            <Setter Property="Foreground" Value="{StaticResource LyricUnsyncedPrimaryBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource LyricUnsyncedPrimaryBrush}"/>
             <Style.Triggers>
                 <MultiDataTrigger>
                     <MultiDataTrigger.Conditions>
                         <Condition Binding="{Binding IsSynced}" Value="True"/>
                         <Condition Binding="{Binding IsActive}" Value="False"/>
                     </MultiDataTrigger.Conditions>
-                    <Setter Property="Foreground" Value="{StaticResource LyricInactivePrimaryBrush}"/>
-                    <Setter Property="FontSize" Value="12.5"/>
+                    <Setter Property="Foreground" Value="{DynamicResource LyricInactivePrimaryBrush}"/>
+                    <Setter Property="FontSize" Value="13"/>
                 </MultiDataTrigger>
                 <MultiDataTrigger>
                     <MultiDataTrigger.Conditions>
                         <Condition Binding="{Binding IsSynced}" Value="True"/>
                         <Condition Binding="{Binding IsActive}" Value="True"/>
                     </MultiDataTrigger.Conditions>
-                    <Setter Property="Foreground" Value="{StaticResource AccentPrimary}"/>
-                    <Setter Property="FontSize" Value="13.5"/>
+                    <Setter Property="Foreground" Value="{DynamicResource LyricActivePrimaryBrush}"/>
+                    <Setter Property="FontSize" Value="14.5"/>
                     <Setter Property="FontWeight" Value="SemiBold"/>
                 </MultiDataTrigger>
             </Style.Triggers>
         </Style>
 
-        <!-- 副行译文样式 -->
+        <!-- 副行译文样式（霞鹜文楷优先字体栈，动态双色板 6 态画刷） -->
         <Style x:Key="LyricSecondaryTextStyle" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource LyricsFont}"/>
             <Setter Property="TextAlignment" Value="Center"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
-            <Setter Property="RenderOptions.ClearTypeHint" Value="Enabled"/>
             <Setter Property="Margin" Value="0,2,0,0"/>
-            <Setter Property="FontSize" Value="11"/>
-            <Setter Property="Foreground" Value="{StaticResource LyricUnsyncedSecondaryBrush}"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Foreground" Value="{DynamicResource LyricUnsyncedSecondaryBrush}"/>
             <Style.Triggers>
                 <MultiDataTrigger>
                     <MultiDataTrigger.Conditions>
                         <Condition Binding="{Binding IsSynced}" Value="True"/>
                         <Condition Binding="{Binding IsActive}" Value="False"/>
                     </MultiDataTrigger.Conditions>
-                    <Setter Property="Foreground" Value="{StaticResource ForegroundDisabled}"/>
-                    <Setter Property="FontSize" Value="11"/>
+                    <Setter Property="Foreground" Value="{DynamicResource LyricInactiveSecondaryBrush}"/>
+                    <Setter Property="FontSize" Value="11.5"/>
                 </MultiDataTrigger>
                 <MultiDataTrigger>
                     <MultiDataTrigger.Conditions>
                         <Condition Binding="{Binding IsSynced}" Value="True"/>
                         <Condition Binding="{Binding IsActive}" Value="True"/>
                     </MultiDataTrigger.Conditions>
-                    <Setter Property="Foreground" Value="{StaticResource LyricActiveSecondaryBrush}"/>
-                    <Setter Property="FontSize" Value="11.5"/>
+                    <Setter Property="Foreground" Value="{DynamicResource LyricActiveSecondaryBrush}"/>
+                    <Setter Property="FontSize" Value="12"/>
                 </MultiDataTrigger>
             </Style.Triggers>
         </Style>
     </UserControl.Resources>
 
-    <Border Background="{StaticResource BackgroundSecondary}" CornerRadius="4">
+    <Border Background="{DynamicResource RightPaneBackground}"
+            BorderBrush="{DynamicResource BorderSubtleBrush}"
+            BorderThickness="1,0,0,0">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="*"/>     <!-- 上部：曲目信息 + 歌词 -->
                 <RowDefinition Height="Auto"/>  <!-- 下部：频谱图（永不裁切） -->
             </Grid.RowDefinitions>
+
+            <!-- 封面主色氛围微光层（不拦截输入，由 code-behind 按封面字节与主题刷新） -->
+            <Border x:Name="AmbientGlowOverlay"
+                    Grid.RowSpan="2"
+                    IsHitTestVisible="False"
+                    Background="{DynamicResource DefaultAmbientGlowBrush}"/>
 
             <!-- 无曲目时占位提示 -->
             <TextBlock Grid.Row="0"
@@ -172,7 +219,7 @@
                        VerticalAlignment="Center"
                        TextAlignment="Center"
                        Margin="16"
-                       Foreground="{StaticResource ForegroundDisabled}">
+                       Foreground="{DynamicResource ForegroundDisabled}">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
                         <Setter Property="Visibility" Value="Collapsed"/>
@@ -202,7 +249,7 @@
                     <RowDefinition Height="*"/>     <!-- 歌词视口 -->
                 </Grid.RowDefinitions>
 
-                <!-- 展开态头部：封面与元数据居中展示，收起按钮与采样率行平齐右对齐（与收起态展开按钮水平对齐） -->
+                <!-- 展开态头部：圆角封面（右上角悬停收起按钮）+ 元数据 + 居中微胶囊徽标 -->
                 <ScrollViewer x:Name="ExpandedHeaderScroll"
                               Grid.Row="0"
                               VerticalScrollBarVisibility="Auto"
@@ -218,80 +265,172 @@
                             </Style.Triggers>
                         </Style>
                     </ScrollViewer.Style>
-                    <StackPanel VerticalAlignment="Top" HorizontalAlignment="Stretch" Margin="0,16,0,4">
-                        <!-- 封面框：Viewbox 自动缩放 -->
-                        <Viewbox MaxWidth="250" MaxHeight="250" Margin="16,0,16,16"
-                                 HorizontalAlignment="Stretch">
-                            <Border Width="180" Height="180"
-                                    Background="{StaticResource BackgroundTertiary}">
-                                <Image Stretch="UniformToFill">
-                                    <Image.Style>
-                                        <Style TargetType="Image">
-                                            <Setter Property="Source" Value="{x:Null}"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsCoverCollapsed}" Value="False">
-                                                    <Setter Property="Source" Value="{Binding AlbumArtBytes, Converter={StaticResource BytesToBitmapImage}, ConverterParameter=250}"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Image.Style>
-                                </Image>
-                            </Border>
-                        </Viewbox>
+                    <StackPanel VerticalAlignment="Top" HorizontalAlignment="Stretch" Margin="0,16,0,6">
+                        <!-- 封面容器：Viewbox 自适应缩放，收起按钮固定尺寸悬浮右上角 -->
+                        <Grid x:Name="ExpandedCoverContainer"
+                              MaxWidth="250"
+                              MaxHeight="250"
+                              Margin="16,0,16,14"
+                              HorizontalAlignment="Stretch"
+                              Background="Transparent">
+                            <Viewbox Stretch="Uniform">
+                                <Grid Width="180" Height="180">
+                                    <!-- 底层圆角占位与音符图标 -->
+                                    <Border CornerRadius="{StaticResource CornerRadiusLargeCover}"
+                                            Background="{DynamicResource HoverFillBrush}">
+                                        <Path Style="{StaticResource IconPath}"
+                                              Width="44" Height="44"
+                                              StrokeThickness="1.35"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              Opacity="0.6"
+                                              Data="{StaticResource Icon.MusicNote}"
+                                              Stroke="{DynamicResource ForegroundDisabled}"/>
+                                    </Border>
+
+                                    <!-- 顶层圆角裁切封面（仅展开态实例化 ImageBrush 解码，避免收起态占用内存） -->
+                                    <ContentControl Content="{Binding}"
+                                                    Focusable="False"
+                                                    IsTabStop="False"
+                                                    IsHitTestVisible="False">
+                                        <ContentControl.Style>
+                                            <Style TargetType="ContentControl">
+                                                <Setter Property="ContentTemplate" Value="{x:Null}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsCoverCollapsed}" Value="False">
+                                                        <Setter Property="ContentTemplate">
+                                                            <Setter.Value>
+                                                                <DataTemplate>
+                                                                    <Border Width="180" Height="180"
+                                                                            CornerRadius="{StaticResource CornerRadiusLargeCover}">
+                                                                        <Border.Background>
+                                                                            <ImageBrush ImageSource="{Binding AlbumArtBytes, Converter={StaticResource BytesToBitmapImage}, ConverterParameter=260}"
+                                                                                        Stretch="UniformToFill"/>
+                                                                        </Border.Background>
+                                                                    </Border>
+                                                                </DataTemplate>
+                                                            </Setter.Value>
+                                                        </Setter>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </ContentControl.Style>
+                                    </ContentControl>
+
+                                    <!-- 顶部玻璃高光描边层 -->
+                                    <Border CornerRadius="{StaticResource CornerRadiusLargeCover}"
+                                            BorderBrush="{DynamicResource BorderElevationBrush}"
+                                            BorderThickness="1"
+                                            IsHitTestVisible="False"/>
+                                </Grid>
+                            </Viewbox>
+
+                            <Button x:Name="CollapseCoverButton"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Top"
+                                    Margin="0,8,8,0"
+                                    Command="{Binding ToggleCoverCollapsedCommand}"
+                                    AutomationProperties.Name="收起封面"
+                                    ToolTip="收起封面以展示更多歌词">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource CoverOverlayCollapseButtonStyle}">
+                                        <Style.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Grid}}" Value="False"/>
+                                                    <Condition Binding="{Binding IsKeyboardFocused, RelativeSource={RelativeSource Self}}" Value="False"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <MultiDataTrigger.EnterActions>
+                                                    <BeginStoryboard>
+                                                        <Storyboard>
+                                                            <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                                                                             To="0.45"
+                                                                             Duration="0:0:0.15"/>
+                                                        </Storyboard>
+                                                    </BeginStoryboard>
+                                                </MultiDataTrigger.EnterActions>
+                                                <MultiDataTrigger.ExitActions>
+                                                    <BeginStoryboard>
+                                                        <Storyboard>
+                                                            <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                                                                             To="1.0"
+                                                                             Duration="0:0:0.15"/>
+                                                        </Storyboard>
+                                                    </BeginStoryboard>
+                                                </MultiDataTrigger.ExitActions>
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <Path Style="{StaticResource IconPath}"
+                                      Width="12" Height="12"
+                                      Data="{StaticResource Icon.ChevronUp}"
+                                      Stroke="{DynamicResource ForegroundPrimary}"/>
+                            </Button>
+                        </Grid>
 
                         <!-- 文本元数据 -->
                         <StackPanel HorizontalAlignment="Center" Margin="16,0,16,0">
                             <TextBlock Text="{Binding CurrentTrack.Title, FallbackValue=''}"
-                                       Style="{StaticResource HeaderText}"
-                                       TextAlignment="Center" TextWrapping="Wrap"/>
+                                       Style="{StaticResource SubtitleText}"
+                                       TextAlignment="Center"
+                                       TextWrapping="Wrap"/>
                             <TextBlock Text="{Binding CurrentTrack.Artist, FallbackValue=''}"
                                        Style="{StaticResource CaptionText}"
-                                       TextAlignment="Center" Margin="0,4,0,0"
+                                       TextAlignment="Center"
+                                       Margin="0,4,0,0"
                                        TextWrapping="Wrap"/>
                             <TextBlock Text="{Binding CurrentTrack.Album, FallbackValue=''}"
                                        Style="{StaticResource CaptionText}"
-                                       TextAlignment="Center" Margin="0,2,0,0"
+                                       TextAlignment="Center"
+                                       Margin="0,2,0,0"
                                        TextWrapping="Wrap"/>
                         </StackPanel>
 
-                        <!-- 采样率/输出模式与右侧收起按钮同行平齐 -->
-                        <Grid Margin="0,2,0,0" MinHeight="24">
-                            <TextBlock Text="{Binding SampleRateText}"
-                                       Style="{StaticResource CaptionText}"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"
-                                       Margin="40,0,40,0"
-                                       TextAlignment="Center"
-                                       TextTrimming="CharacterEllipsis"/>
-                            <Button x:Name="CollapseCoverButton"
-                                    HorizontalAlignment="Right"
-                                    VerticalAlignment="Center"
-                                    Margin="0,0,12,0"
-                                    Style="{StaticResource CoverToggleButtonStyle}"
-                                    Command="{Binding ToggleCoverCollapsedCommand}"
-                                    AutomationProperties.Name="收起封面"
-                                    ToolTip="收起封面以展示更多歌词">
-                                <Path Style="{StaticResource IconPath}"
-                                      Width="14" Height="14"
-                                      Data="{StaticResource Icon.ChevronUp}"
-                                      Stroke="{StaticResource ForegroundPrimary}"/>
-                            </Button>
-                        </Grid>
+                        <!-- 微胶囊元数据徽标（居中自然换行；无数据时各自完全隐藏 0 占位） -->
+                        <WrapPanel HorizontalAlignment="Center"
+                                   Margin="12,8,12,0">
+                            <Border Margin="3,2" VerticalAlignment="Center">
+                                <Border.Style>
+                                    <Style TargetType="Border" BasedOn="{StaticResource GlassPillBadgeStyle}">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SampleRateText}" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding SampleRateText}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock Text="{Binding SampleRateText}"
+                                           FontFamily="{StaticResource SmallFont}"
+                                           FontSize="10.5"
+                                           FontWeight="Medium"
+                                           Foreground="{DynamicResource PillAccentForeground}"
+                                           Typography.NumeralAlignment="Tabular"
+                                           TextTrimming="CharacterEllipsis"/>
+                            </Border>
 
-                        <TextBlock x:Name="ReplayGainStatusTextBlock"
-                                   Text="{Binding ReplayGainStatusText}"
-                                   ToolTip="{Binding ReplayGainDetailToolTip}"
-                                   Foreground="{StaticResource ForegroundSecondary}"
-                                   HorizontalAlignment="Center"
-                                   TextAlignment="Center"
-                                   TextTrimming="CharacterEllipsis"
-                                   Margin="16,0,16,2"
-                                   FontSize="11"
-                                   Visibility="{Binding ShowReplayGainStatus, Converter={StaticResource BoolToVisibility}}"/>
+                            <Border Margin="3,2"
+                                    VerticalAlignment="Center"
+                                    Style="{StaticResource NeutralPillBadgeStyle}"
+                                    Visibility="{Binding ShowReplayGainStatus, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock x:Name="ReplayGainStatusTextBlock"
+                                           Text="{Binding ReplayGainStatusText}"
+                                           ToolTip="{Binding ReplayGainDetailToolTip}"
+                                           FontFamily="{StaticResource SmallFont}"
+                                           FontSize="10.5"
+                                           Foreground="{DynamicResource PillNeutralForeground}"
+                                           Typography.NumeralAlignment="Tabular"
+                                           TextTrimming="CharacterEllipsis"/>
+                            </Border>
+                        </WrapPanel>
                     </StackPanel>
                 </ScrollViewer>
 
-                <!-- 收起态头部：40×40 圆角封面 + 单行标题/副信息 + 展开按钮 -->
+                <!-- 收起态头部：40×40 圆角封面 + 曲名/副信息 + 右对齐展开按钮 -->
                 <Grid x:Name="CollapsedHeaderGrid" Grid.Row="0" Margin="12,12,12,8">
                     <Grid.Style>
                         <Style TargetType="Grid">
@@ -309,32 +448,57 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
-                    <Border Grid.Column="0"
-                            Width="40" Height="40"
-                            CornerRadius="4"
-                            Background="{StaticResource BackgroundTertiary}">
-                        <Border.Clip>
-                            <RectangleGeometry Rect="0,0,40,40" RadiusX="4" RadiusY="4"/>
-                        </Border.Clip>
-                        <Image Stretch="UniformToFill">
-                            <Image.Style>
-                                <Style TargetType="Image">
-                                    <Setter Property="Source" Value="{x:Null}"/>
+                    <Grid Grid.Column="0" Width="40" Height="40">
+                        <Border CornerRadius="{StaticResource CornerRadiusControl}"
+                                Background="{DynamicResource HoverFillBrush}">
+                            <Path Style="{StaticResource IconPath}"
+                                  Width="16" Height="16"
+                                  StrokeThickness="1.5"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"
+                                  Opacity="0.65"
+                                  Data="{StaticResource Icon.MusicNote}"
+                                  Stroke="{DynamicResource ForegroundDisabled}"/>
+                        </Border>
+
+                        <ContentControl Content="{Binding}"
+                                        Focusable="False"
+                                        IsTabStop="False"
+                                        IsHitTestVisible="False">
+                            <ContentControl.Style>
+                                <Style TargetType="ContentControl">
+                                    <Setter Property="ContentTemplate" Value="{x:Null}"/>
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsCoverCollapsed}" Value="True">
-                                            <Setter Property="Source" Value="{Binding AlbumArtBytes, Converter={StaticResource BytesToBitmapImage}, ConverterParameter=48}"/>
+                                            <Setter Property="ContentTemplate">
+                                                <Setter.Value>
+                                                    <DataTemplate>
+                                                        <Border Width="40" Height="40"
+                                                                CornerRadius="{StaticResource CornerRadiusControl}">
+                                                            <Border.Background>
+                                                                <ImageBrush ImageSource="{Binding AlbumArtBytes, Converter={StaticResource BytesToBitmapImage}, ConverterParameter=48}"
+                                                                            Stretch="UniformToFill"/>
+                                                            </Border.Background>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </Setter.Value>
+                                            </Setter>
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
-                            </Image.Style>
-                        </Image>
-                    </Border>
+                            </ContentControl.Style>
+                        </ContentControl>
+
+                        <Border CornerRadius="{StaticResource CornerRadiusControl}"
+                                BorderBrush="{DynamicResource BorderElevationBrush}"
+                                BorderThickness="1"
+                                IsHitTestVisible="False"/>
+                    </Grid>
 
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,8,0">
                         <TextBlock Text="{Binding CurrentTrack.Title, FallbackValue=''}"
+                                   Style="{StaticResource SubtitleText}"
                                    FontSize="13"
-                                   FontWeight="SemiBold"
-                                   Foreground="{StaticResource ForegroundPrimary}"
                                    TextTrimming="CharacterEllipsis"/>
                         <TextBlock Text="{Binding CollapsedSubtitleText}"
                                    ToolTip="{Binding ReplayGainDetailToolTip}"
@@ -353,11 +517,11 @@
                         <Path Style="{StaticResource IconPath}"
                               Width="14" Height="14"
                               Data="{StaticResource Icon.ChevronDown}"
-                              Stroke="{StaticResource ForegroundPrimary}"/>
+                              Stroke="{DynamicResource ForegroundPrimary}"/>
                     </Button>
                 </Grid>
 
-                <!-- 歌词视口（无歌词时隐藏，保持干净留白） -->
+                <!-- 歌词视口（无歌词时隐藏；真透明 4 段渐变 OpacityMask 与亚克力微光无缝融合） -->
                 <Grid Grid.Row="1"
                       Visibility="{Binding HasLyrics, Converter={StaticResource BoolToVisibility}}">
                     <Grid.RowDefinitions>
@@ -367,30 +531,33 @@
 
                     <Border Grid.Row="0"
                             Height="1"
-                            Background="{StaticResource BackgroundTertiary}"
-                            Opacity="0.6"
-                            Margin="16,6,16,0"/>
+                            Background="{DynamicResource BorderSubtleBrush}"
+                            Margin="16,4,16,0"/>
 
                     <ScrollViewer x:Name="LyricsScrollViewer"
                                   Grid.Row="1"
                                   Style="{StaticResource OverlayLyricsScrollViewerStyle}"
-                                  Background="{StaticResource BackgroundSecondary}"
+                                  Background="Transparent"
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled"
                                   Focusable="False"
                                   PanningMode="VerticalOnly"
                                   UseLayoutRounding="True"
                                   SnapsToDevicePixels="True"
-                                  TextOptions.TextFormattingMode="Display"
-                                  TextOptions.TextRenderingMode="ClearType"
-                                  TextOptions.TextHintingMode="Fixed"
-                                  RenderOptions.ClearTypeHint="Enabled">
+                                  TextOptions.TextHintingMode="Fixed">
+                        <ScrollViewer.OpacityMask>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Offset="0.00" Color="#00FFFFFF"/>
+                                <GradientStop Offset="0.14" Color="#FFFFFFFF"/>
+                                <GradientStop Offset="0.86" Color="#FFFFFFFF"/>
+                                <GradientStop Offset="1.00" Color="#00FFFFFF"/>
+                            </LinearGradientBrush>
+                        </ScrollViewer.OpacityMask>
                         <Border x:Name="LyricsContentHost"
                                 Padding="14,24,14,36"
                                 UseLayoutRounding="True"
                                 SnapsToDevicePixels="True"
-                                TextOptions.TextHintingMode="Fixed"
-                                RenderOptions.ClearTypeHint="Enabled">
+                                TextOptions.TextHintingMode="Fixed">
                             <ItemsControl x:Name="LyricsItemsControl"
                                           ItemsSource="{Binding LyricItems}"
                                           Focusable="False"

@@ -7,7 +7,9 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using DPlayer.Models;
 using DPlayer.ViewModels;
+using DPlayer.Views.Theming;
 
 namespace DPlayer.Views.Controls;
 
@@ -24,6 +26,7 @@ public partial class TrackInfoView : UserControl
     private static readonly TimeSpan ManualScrollPauseDuration = TimeSpan.FromSeconds(4);
 
     private PlayerViewModel? _vm;
+    private bool _isThemeSubscribed;
     private bool _isRenderingHooked;
     private bool _isLayoutPendingHooked;
     private bool _isAnimating;
@@ -55,7 +58,14 @@ public partial class TrackInfoView : UserControl
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        if (!_isThemeSubscribed)
+        {
+            ThemeManager.EffectiveThemeChanged += OnEffectiveThemeChanged;
+            _isThemeSubscribed = true;
+        }
+
         AttachViewModel(DataContext as PlayerViewModel);
+        UpdateAmbientGlow();
         UpdateExpandedHeaderMaxHeight();
         UpdateLyricsVerticalPadding();
 
@@ -65,6 +75,12 @@ public partial class TrackInfoView : UserControl
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        if (_isThemeSubscribed)
+        {
+            ThemeManager.EffectiveThemeChanged -= OnEffectiveThemeChanged;
+            _isThemeSubscribed = false;
+        }
+
         _snapNextCenter = false;
         StopScrollAnimation();
         DetachLayoutUpdatedHook();
@@ -76,8 +92,21 @@ public partial class TrackInfoView : UserControl
         StopScrollAnimation();
         DetachLayoutUpdatedHook();
         AttachViewModel(e.NewValue as PlayerViewModel);
+        UpdateAmbientGlow();
         UpdateExpandedHeaderMaxHeight();
         UpdateLyricsVerticalPadding();
+    }
+
+    private void OnEffectiveThemeChanged(AppThemeMode mode)
+    {
+        UpdateAmbientGlow();
+    }
+
+    private void UpdateAmbientGlow()
+    {
+        AmbientGlowOverlay.Background = AlbumAccentSampler.GetAmbientGlowBrush(
+            _vm?.AlbumArtBytes,
+            ThemeManager.IsDarkEffective);
     }
 
     private void AttachViewModel(PlayerViewModel? vm)
@@ -107,6 +136,10 @@ public partial class TrackInfoView : UserControl
 
         switch (e.PropertyName)
         {
+            case nameof(PlayerViewModel.AlbumArtBytes):
+                UpdateAmbientGlow();
+                break;
+
             case nameof(PlayerViewModel.LyricItems):
                 HandleLyricItemsChanged();
                 break;

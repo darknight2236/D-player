@@ -12,37 +12,47 @@
         </Style>
     </UserControl.Style>
 
-    <Grid>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="Auto"/>
-        </Grid.ColumnDefinitions>
-        <TextBlock Grid.Column="0"
-                   Text="{Binding DataContext.Player.ReplayGainScanBannerText, RelativeSource={RelativeSource AncestorType=Window}}"
-                   Foreground="{StaticResource ForegroundSecondary}"
-                   FontSize="11"
-                   TextTrimming="CharacterEllipsis"
-                   VerticalAlignment="Center"/>
-        <Button Grid.Column="1"
-                Content="取消"
-                Focusable="False"
-                IsTabStop="False"
-                Padding="6,1"
-                Margin="8,0,0,0"
-                FontSize="11"
-                VerticalAlignment="Center"
-                Visibility="{Binding DataContext.Player.IsReplayGainScanning, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"
-                Command="{Binding DataContext.Player.CancelReplayGainScanCommand, RelativeSource={RelativeSource AncestorType=Window}}">
-            <Button.Style>
-                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                    <Setter Property="Foreground" Value="{StaticResource ForegroundSecondary}"/>
-                    <Style.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter Property="Foreground" Value="{StaticResource ForegroundPrimary}"/>
-                        </Trigger>
-                    </Style.Triggers>
-                </Style>
-            </Button.Style>
-        </Button>
-    </Grid>
+    <Border Background="{DynamicResource SurfaceCardBackground}"
+            BorderBrush="{DynamicResource BorderSubtleBrush}"
+            BorderThickness="1"
+            CornerRadius="{StaticResource CornerRadiusPill}"
+            Padding="12,5"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0"
+                       Text="{Binding DataContext.Player.ReplayGainScanBannerText, RelativeSource={RelativeSource AncestorType=Window}}"
+                       FontFamily="{StaticResource SmallFont}"
+                       Foreground="{DynamicResource ForegroundSecondary}"
+                       Typography.NumeralAlignment="Tabular"
+                       FontSize="11"
+                       TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center"/>
+            <Button Grid.Column="1"
+                    Content="取消"
+                    Focusable="False"
+                    IsTabStop="False"
+                    Padding="8,2"
+                    Margin="8,0,0,0"
+                    FontFamily="{StaticResource SmallFont}"
+                    FontSize="11"
+                    VerticalAlignment="Center"
+                    Visibility="{Binding DataContext.Player.IsReplayGainScanning, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"
+                    Command="{Binding DataContext.Player.CancelReplayGainScanCommand, RelativeSource={RelativeSource AncestorType=Window}}">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                        <Setter Property="Foreground" Value="{DynamicResource ForegroundSecondary}"/>
+                        <Style.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundPrimary}"/>
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+            </Button>
+        </Grid>
+    </Border>
 </UserControl>

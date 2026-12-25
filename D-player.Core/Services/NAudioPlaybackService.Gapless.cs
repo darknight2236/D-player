@@ -16,9 +16,6 @@ public sealed partial class NAudioPlaybackService
     /// <summary>最近一次已被音频线程消费切入的预装载代际，避免切槽后热切输出重复重装已播曲目。</summary>
     private long _consumedNextTrackVersion;
 
-    /// <summary>最近一次已向 UI 线程发布完成的无缝切槽序号，保证跨热切输出精确发布 1 次。</summary>
-    private long _publishedTransitionSeq;
-
     /// <summary>最近一次后台预装载任务，供确定性单测无延时等待完成。</summary>
     private Task _pendingNextTrackTask = Task.CompletedTask;
 
@@ -28,7 +25,7 @@ public sealed partial class NAudioPlaybackService
 
     public Task SetNextTrackAsync(Track? track)
     {
-        bool nextPreferAlbum = track is not null && (_replayGainService?.ConsumeNextPlaybackContext(track.FilePath) ?? false);
+        bool nextPreferAlbum = track is not null && _replayGainBridge.ConsumeNextPlaybackContext(track.FilePath);
         if (track is null)
         {
             IDisposable? detached;
@@ -181,63 +178,8 @@ public sealed partial class NAudioPlaybackService
     {
         Volatile.Write(ref _consumedNextTrackVersion, slotVersion);
 
-        // 在音频线程切槽瞬间直接 Post，确保按 FIFO 严格先于后续同线程 OnPlaybackStopped；
-        // UI 派发守卫刻意不过滤 StopRequested：若切槽后用户才调用 Stop()，活跃槽已切到新曲并归零，
-        // UI 与队列必须同步推进到新曲，避免再次 Play() 时画面与出声曲目错位。
-        _syncContext.Post(_ =>
-            PublishTransitionOnUiThread(
-                chain,
-                transitionSeq,
-                actualNextTrack,
-                TimeSpan.Zero,
-                postPositionEvenIfAlreadyPublished: false),
-            null);
-    }
-
-    private void PostChainResumedOnUiThread(
-        PlaybackChain chain, long activeTransitionSeq, TimeSpan resumePos)
-    {
-        if (activeTransitionSeq <= 0)
-        {
-            PostPositionOnCurrentChain(chain, resumePos);
-            return;
-        }
-
-        _syncContext.Post(_ =>
-            PublishTransitionOnUiThread(
-                chain,
-                activeTransitionSeq,
-                chain.Gapless.ActiveTrack,
-                resumePos,
-                postPositionEvenIfAlreadyPublished: true),
-            null);
-    }
-
-    private void PublishTransitionOnUiThread(
-        PlaybackChain expectedChain,
-        long transitionSeq,
-        Track actualTrack,
-        TimeSpan position,
-        bool postPositionEvenIfAlreadyPublished)
-    {
-        if (_disposed || !ReferenceEquals(Volatile.Read(ref _current), expectedChain))
-            return;
-
-        if (transitionSeq > 0 && transitionSeq > Volatile.Read(ref _publishedTransitionSeq))
-        {
-            Volatile.Write(ref _publishedTransitionSeq, transitionSeq);
-            ReportChainActiveReplayGainState(expectedChain);
-            PositionChanged?.Invoke(position);
-            DurationChanged?.Invoke(actualTrack.Duration);
-            TrackChanged?.Invoke(actualTrack);
-            GaplessTransitioned?.Invoke(actualTrack);
-            return;
-        }
-
-        if (postPositionEvenIfAlreadyPublished)
-        {
-            ReportChainActiveReplayGainState(expectedChain);
-            PositionChanged?.Invoke(position);
-        }
+        // 在音频线程切槽瞬间同步调用 Post，确保按 FIFO 严格先于后续同线程 OnPlaybackStopped；
+        // UI 派发守卫刻意不过滤 StopRequested，保证切槽后用户才调用 Stop() 时 UI 与队列仍同步推进到新曲。
+        _transitionPublisher.PostGaplessTransition(chain, actualNextTrack, transitionSeq);
     }
 }

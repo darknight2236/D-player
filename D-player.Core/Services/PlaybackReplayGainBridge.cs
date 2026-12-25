@@ -83,6 +83,12 @@ internal sealed class PlaybackReplayGainBridge : IDisposable
     public ReplayGainTrackData ResolveTrackData(string filePath) =>
         _replayGainService?.ResolveTrackData(filePath) ?? ReplayGainTrackData.Empty;
 
+    public bool ConsumeActivePlaybackContext(string filePath) =>
+        _replayGainService?.ConsumeActivePlaybackContext(filePath) ?? false;
+
+    public bool ConsumeNextPlaybackContext(string filePath) =>
+        _replayGainService?.ConsumeNextPlaybackContext(filePath) ?? false;
+
     public void ApplyLiveConfigLocked(PlaybackChain chain)
     {
         if (_replayGainService is not null)

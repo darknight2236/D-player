@@ -82,7 +82,7 @@ public sealed partial class NAudioPlaybackService
                 }
 
                 if (notifyFailure)
-                    PostTrackClearedWithError(cancelVersion, sourceError.Message);
+                    _transitionPublisher.PostTrackClearedWithError(cancelVersion, sourceError.Message);
                 return;
             }
 
@@ -133,9 +133,9 @@ public sealed partial class NAudioPlaybackService
             StartScheduledReArm(newChain!, pendingReArm);
 
             if (startPolling)
-                _ = PollPositionAsync(session);
+                _positionPoller.Start(session);
 
-            PostChainResumedOnUiThread(newChain!, activeTransitionSeq, resumePos);
+            _transitionPublisher.PostChainResumed(newChain!, activeTransitionSeq, resumePos);
 
             if (outputUnavailable != null)
                 RaiseOnUIThread(OutputDeviceError, outputUnavailable.Message);
@@ -212,7 +212,7 @@ public sealed partial class NAudioPlaybackService
 
                 toDispose?.Dispose();
                 if (toDispose != null)
-                    PostTrackClearedWithError(cancelVersion, buildResult.SourceError.Message);
+                    _transitionPublisher.PostTrackClearedWithError(cancelVersion, buildResult.SourceError.Message);
                 return;
             }
 
@@ -262,8 +262,8 @@ public sealed partial class NAudioPlaybackService
                 return;
             }
 
-            _ = PollPositionAsync(session);
-            PostChainResumedOnUiThread(newChain, activeTransitionSeq, finalResumePos);
+            _positionPoller.Start(session);
+            _transitionPublisher.PostChainResumed(newChain, activeTransitionSeq, finalResumePos);
         }
         finally
         {
@@ -289,9 +289,6 @@ public sealed partial class NAudioPlaybackService
     private ReplayGainConfigSnapshot EnsureLatestReplayGainConfigSnapshot() =>
         _replayGainBridge.EnsureLatestConfigSnapshot();
 
-    private void ReportChainActiveReplayGainState(PlaybackChain chain) =>
-        _replayGainBridge.ReportActiveState(chain);
-
     private PlaybackChain? UpdateDesiredNextReplayGainContext(string filePath, bool preferAlbumGain)
     {
         lock (_chainGate)
@@ -312,7 +309,7 @@ public sealed partial class NAudioPlaybackService
         try
         {
             chain.Output!.Play();
-            session = ++_playSession;
+            session = _positionPoller.NextSession();
             SetState(PlayState.Playing);
             failure = null;
             return true;
@@ -334,31 +331,6 @@ public sealed partial class NAudioPlaybackService
         {
             chain.OutputFaulted = true;
         }
-    }
-
-    private void PostPositionOnCurrentChain(PlaybackChain chain, TimeSpan position)
-    {
-        _syncContext.Post(_ =>
-        {
-            if (ReferenceEquals(Volatile.Read(ref _current), chain))
-            {
-                ReportChainActiveReplayGainState(chain);
-                PositionChanged?.Invoke(position);
-            }
-        }, null);
-    }
-
-    private void PostTrackClearedWithError(long cancelVersion, string errorMessage)
-    {
-        _syncContext.Post(_ =>
-        {
-            if (_disposed || cancelVersion != Volatile.Read(ref _loadCancelVersion)) return;
-            _replayGainBridge.ClearActiveStateIfNoCurrentChain();
-            TrackChanged?.Invoke(null);
-            DurationChanged?.Invoke(TimeSpan.Zero);
-            PositionChanged?.Invoke(TimeSpan.Zero);
-            PlaybackError?.Invoke(errorMessage);
-        }, null);
     }
 
     private static TimeSpan TryGetPosition(PlaybackChain chain) =>

@@ -371,7 +371,7 @@
                                            Style="{StaticResource TabularCaptionText}"
                                            HorizontalAlignment="Right"
                                            VerticalAlignment="Center"/>
-                                <!-- 删除按钮：默认透明占位防列宽跳动，悬停行显现，悬停按钮变红 -->
+                                <!-- 删除按钮：默认透明占位防列宽跳动，悬停行显现，悬停或键盘聚焦按钮变红 -->
                                 <Button Grid.Column="7"
                                         Width="22" Height="22" Padding="0"
                                         Tag="{Binding}"
@@ -392,6 +392,10 @@
                                                     <Setter Property="Opacity" Value="0.85"/>
                                                 </DataTrigger>
                                                 <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter Property="Opacity" Value="1.0"/>
+                                                    <Setter Property="Foreground" Value="{DynamicResource DangerHover}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsKeyboardFocused" Value="True">
                                                     <Setter Property="Opacity" Value="1.0"/>
                                                     <Setter Property="Foreground" Value="{DynamicResource DangerHover}"/>
                                                 </Trigger>

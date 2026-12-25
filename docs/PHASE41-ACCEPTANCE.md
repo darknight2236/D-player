@@ -45,7 +45,7 @@
 
 ---
 
-## 3. 隔离 WPF STA 五项回归校验
+## 3. 隔离 WPF STA 六项回归校验
 
 在独立 STA 进程中以纯 `System.Windows.Application` 加载 `Themes/{Tokens,Palettes/DarkTwilight,Fonts,Controls,ListStyles,Icons}.xaml`（链接工作树两份色板 XAML 供 `ThemeManager` 相对 URI 热换，**绝不实例化 `DPlayer.App`**）：
 

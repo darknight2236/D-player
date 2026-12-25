@@ -16,6 +16,7 @@
                          Height="86"
                          BorderThickness="0"
                          Background="Transparent"
+                         ItemContainerStyle="{StaticResource GlassListRowItemStyle}"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <ListBox.ItemTemplate>
                         <DataTemplate>

@@ -3,7 +3,7 @@
     每图标一条 24x24 viewbox 描边型 Geometry（x:Key="Icon.<Name>"）。
     几何数据来源：Feather / Lucide 图标集（MIT / ISC license）—— 特此署名。
     使用：<Path Style="{StaticResource IconPath}" Data="{StaticResource Icon.Play}" Stroke="{DynamicResource ForegroundPrimary}"/>
-    活跃态：Stroke 绑 BoolToAccentBrushConverter。PlayMarker / PlaySolid 为实心（Fill），其余描边（Stroke）。
+    活跃态：通过 DataTrigger + DynamicResource 切换 Stroke。PlayMarker / PlaySolid 为实心（Fill），其余描边（Stroke）。
 -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">

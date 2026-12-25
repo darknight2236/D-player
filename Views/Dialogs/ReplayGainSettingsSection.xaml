@@ -1,0 +1,120 @@
+<!-- Views/Dialogs/ReplayGainSettingsSection.xaml -->
+<UserControl x:Class="DPlayer.Views.Dialogs.ReplayGainSettingsSection"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel>
+        <TextBlock Text="响度均衡"
+                   Style="{StaticResource HeaderText}"
+                   Margin="0,0,0,8"/>
+
+        <Border Background="{StaticResource BackgroundSecondary}"
+                CornerRadius="8" Padding="16">
+            <StackPanel>
+                <DockPanel Margin="0,0,0,8" LastChildFill="True">
+                    <TextBlock Text="均衡模式"
+                               Style="{StaticResource BodyText}"
+                               Width="80" VerticalAlignment="Center"
+                               DockPanel.Dock="Left"/>
+                    <ComboBox x:Name="ReplayGainModeComboBox"
+                              AutomationProperties.Name="均衡模式"
+                              VerticalAlignment="Center"
+                              SelectionChanged="ReplayGainModeComboBox_SelectionChanged">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding DisplayName}"
+                                           TextTrimming="CharacterEllipsis"/>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </DockPanel>
+
+                <CheckBox x:Name="ReplayGainPreventClippingCheckBox"
+                          Content="防止削波失真（按真峰值自动限幅）"
+                          Foreground="{StaticResource ForegroundPrimary}"
+                          Margin="0,10,0,8"/>
+
+                <DockPanel Margin="0,0,0,8" LastChildFill="True">
+                    <TextBlock Text="有数据时前置"
+                               Style="{StaticResource BodyText}"
+                               Width="88" VerticalAlignment="Center"
+                               DockPanel.Dock="Left"/>
+                    <TextBlock x:Name="ReplayGainPreampWithValue"
+                               Text="+0.0 dB"
+                               Style="{StaticResource CaptionText}"
+                               Width="52" TextAlignment="Right"
+                               VerticalAlignment="Center"
+                               DockPanel.Dock="Right"/>
+                    <Slider x:Name="ReplayGainPreampWithSlider"
+                            AutomationProperties.Name="有数据时前置"
+                            Minimum="-12" Maximum="12"
+                            TickFrequency="0.5"
+                            IsSnapToTickEnabled="True"
+                            IsMoveToPointEnabled="True"
+                            Value="0"
+                            VerticalAlignment="Center"/>
+                </DockPanel>
+
+                <DockPanel LastChildFill="True">
+                    <TextBlock Text="无数据时前置"
+                               Style="{StaticResource BodyText}"
+                               Width="88" VerticalAlignment="Center"
+                               DockPanel.Dock="Left"/>
+                    <TextBlock x:Name="ReplayGainPreampWithoutValue"
+                               Text="+0.0 dB"
+                               Style="{StaticResource CaptionText}"
+                               Width="52" TextAlignment="Right"
+                               VerticalAlignment="Center"
+                               DockPanel.Dock="Right"/>
+                    <Slider x:Name="ReplayGainPreampWithoutSlider"
+                            AutomationProperties.Name="无数据时前置"
+                            Minimum="-12" Maximum="12"
+                            TickFrequency="0.5"
+                            IsSnapToTickEnabled="True"
+                            IsMoveToPointEnabled="True"
+                            Value="0"
+                            VerticalAlignment="Center"/>
+                </DockPanel>
+
+                <Border Height="1"
+                        Background="{StaticResource BackgroundTertiary}"
+                        Margin="0,12,0,10"/>
+
+                <TextBlock x:Name="ReplayGainCacheStatusText"
+                           Text="已缓存 0 首曲目"
+                           Style="{StaticResource CaptionText}"
+                           TextWrapping="Wrap"/>
+
+                <ProgressBar x:Name="ReplayGainScanProgressBar"
+                             AutomationProperties.Name="响度扫描进度"
+                             Height="4"
+                             Margin="0,6,0,0"
+                             Minimum="0" Maximum="100"
+                             Foreground="{StaticResource AccentPrimary}"
+                             Background="{StaticResource SliderTrack}"
+                             BorderThickness="0"
+                             Visibility="Collapsed"/>
+
+                <StackPanel Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            Margin="0,10,0,0">
+                    <Button x:Name="ScanLibraryReplayGainButton"
+                            Content="扫描音乐库"
+                            Padding="10,4"
+                            Click="ScanLibraryReplayGain_Click"/>
+                    <Button x:Name="ClearReplayGainCacheButton"
+                            Content="清空缓存"
+                            Padding="10,4"
+                            Margin="8,0,0,0"
+                            Click="ClearReplayGainCache_Click"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <TextBlock x:Name="ReplayGainModeHintText"
+                   Text="关闭响度均衡 · 按原始电平播放，音频热路径零处理开销"
+                   Style="{StaticResource CaptionText}"
+                   FontStyle="Italic"
+                   TextWrapping="Wrap"
+                   Margin="0,4,0,16"/>
+    </StackPanel>
+</UserControl>

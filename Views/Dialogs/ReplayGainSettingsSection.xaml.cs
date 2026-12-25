@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using DPlayer.Configuration;
@@ -8,7 +7,10 @@ using DPlayer.ViewModels;
 
 namespace DPlayer.Views.Dialogs;
 
-public partial class SettingsDialog
+/// <summary>
+/// 响度均衡设置区块：独立托管 IReplayGainService 事件生命周期、前置增益预览与扫描/取消/清空操作。
+/// </summary>
+public partial class ReplayGainSettingsSection : UserControl
 {
     private sealed record ReplayGainModeOption(ReplayGainMode Mode, string DisplayName, string Hint)
     {
@@ -37,35 +39,47 @@ public partial class SettingsDialog
 
     private IReplayGainService? _replayGainService;
     private LibraryViewModel? _libraryViewModel;
+    private Func<bool>? _hasUnsavedLibraryFolders;
     private bool _replayGainLoaded;
     private bool _replayGainScanSubscribed;
     private volatile bool _isClosed;
     private bool _isClearingReplayGainCache;
-    private ReplayGainConfig? _savedReplayGainConfig;
 
-    private void InitializeReplayGain(
-        IReplayGainService? replayGainService,
-        LibraryViewModel? libraryViewModel)
+    public ReplayGainSettingsSection()
     {
-        _replayGainService = replayGainService;
-        _libraryViewModel = libraryViewModel;
+        InitializeComponent();
 
         ReplayGainModeComboBox.ItemsSource = ReplayGainModeOptions;
         ReplayGainModeComboBox.SelectedItem = ReplayGainModeOptions[0];
         UpdateReplayGainModeHint(ReplayGainModeOptions[0]);
 
         ReplayGainPreampWithSlider.ValueChanged += (_, args) =>
-            ReplayGainPreampWithValue.Text = FormatReplayGainPreampDb(args.NewValue);
+            ReplayGainPreampWithValue.Text = ReplayGainStatusFormatter.FormatSignedDb(args.NewValue);
         ReplayGainPreampWithoutSlider.ValueChanged += (_, args) =>
-            ReplayGainPreampWithoutValue.Text = FormatReplayGainPreampDb(args.NewValue);
+            ReplayGainPreampWithoutValue.Text = ReplayGainStatusFormatter.FormatSignedDb(args.NewValue);
 
-        ReplayGainPreampWithValue.Text = FormatReplayGainPreampDb(ReplayGainPreampWithSlider.Value);
-        ReplayGainPreampWithoutValue.Text = FormatReplayGainPreampDb(ReplayGainPreampWithoutSlider.Value);
+        ReplayGainPreampWithValue.Text = ReplayGainStatusFormatter.FormatSignedDb(ReplayGainPreampWithSlider.Value);
+        ReplayGainPreampWithoutValue.Text = ReplayGainStatusFormatter.FormatSignedDb(ReplayGainPreampWithoutSlider.Value);
+
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
+    }
+
+    public void Initialize(
+        IReplayGainService? replayGainService,
+        LibraryViewModel? libraryViewModel,
+        Func<bool>? hasUnsavedLibraryFolders = null)
+    {
+        UnsubscribeScanEvents();
+
+        _isClosed = false;
+        _replayGainService = replayGainService;
+        _libraryViewModel = libraryViewModel;
+        _hasUnsavedLibraryFolders = hasUnsavedLibraryFolders;
 
         if (_replayGainService is not null)
         {
-            _replayGainService.ScanStateChanged += HandleReplayGainScanStateChanged;
-            _replayGainScanSubscribed = true;
+            EnsureScanSubscribed();
             UpdateReplayGainScanUi(_replayGainService.ScanSnapshot);
             _ = LoadReplayGainCacheStatusAsync();
         }
@@ -75,8 +89,10 @@ public partial class SettingsDialog
         }
     }
 
-    private void LoadReplayGain(AppSettings settings)
+    public void Load(AppSettings settings)
     {
+        ArgumentNullException.ThrowIfNull(settings);
+
         var config = ReplayGainConfig.Create(
             ReplayGainModes.ParseOrDefault(settings.ReplayGainMode),
             settings.ReplayGainPreampWithRgDb,
@@ -91,14 +107,14 @@ public partial class SettingsDialog
         ReplayGainPreventClippingCheckBox.IsChecked = config.PreventClipping;
         ReplayGainPreampWithSlider.Value = config.PreampWithRgDb;
         ReplayGainPreampWithoutSlider.Value = config.PreampWithoutRgDb;
-        ReplayGainPreampWithValue.Text = FormatReplayGainPreampDb(ReplayGainPreampWithSlider.Value);
-        ReplayGainPreampWithoutValue.Text = FormatReplayGainPreampDb(ReplayGainPreampWithoutSlider.Value);
+        ReplayGainPreampWithValue.Text = ReplayGainStatusFormatter.FormatSignedDb(ReplayGainPreampWithSlider.Value);
+        ReplayGainPreampWithoutValue.Text = ReplayGainStatusFormatter.FormatSignedDb(ReplayGainPreampWithoutSlider.Value);
 
         _replayGainLoaded = true;
         UpdateReplayGainScanUi(_replayGainService?.ScanSnapshot ?? ReplayGainScanSnapshot.Idle());
     }
 
-    private ReplayGainConfig? CaptureReplayGainDraft()
+    public ReplayGainConfig? CaptureDraft()
     {
         if (!_replayGainLoaded)
             return null;
@@ -112,12 +128,12 @@ public partial class SettingsDialog
             ReplayGainPreventClippingCheckBox.IsChecked ?? true);
     }
 
-    private AppSettings ApplyReplayGainToSettings(AppSettings s)
+    public static AppSettings ApplyToSettings(AppSettings settings, ReplayGainConfig? config)
     {
-        if (_savedReplayGainConfig is not { } draft)
-            return s;
+        if (config is not { } draft)
+            return settings;
 
-        return s with
+        return settings with
         {
             ReplayGainMode = draft.Mode.ToSettingValue(),
             ReplayGainPreampWithRgDb = draft.PreampWithRgDb,
@@ -126,27 +142,43 @@ public partial class SettingsDialog
         };
     }
 
-    private void SyncSavedReplayGain()
-    {
-        if (_savedReplayGainConfig is { } savedConfig)
-            _playerViewModel?.ApplyReplayGainSettings(savedConfig);
-    }
-
-    private void CleanupReplayGain()
+    public void Cleanup()
     {
         _isClosed = true;
-        if (_replayGainScanSubscribed && _replayGainService is not null)
-        {
-            _replayGainService.ScanStateChanged -= HandleReplayGainScanStateChanged;
-            _replayGainScanSubscribed = false;
-        }
+        UnsubscribeScanEvents();
     }
 
-    private bool HasLibraryFoldersChanged()
-        => _libraryFoldersLoaded &&
-           !_initialLibraryFolders.SequenceEqual(
-               LibraryPathNormalizer.NormalizeMany(_libraryFoldersDraft),
-               StringComparer.OrdinalIgnoreCase);
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        if (_isClosed || _replayGainService is null)
+            return;
+
+        EnsureScanSubscribed();
+        UpdateReplayGainScanUi(_replayGainService.ScanSnapshot);
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        UnsubscribeScanEvents();
+    }
+
+    private void EnsureScanSubscribed()
+    {
+        if (_isClosed || _replayGainScanSubscribed || _replayGainService is null)
+            return;
+
+        _replayGainService.ScanStateChanged += HandleReplayGainScanStateChanged;
+        _replayGainScanSubscribed = true;
+    }
+
+    private void UnsubscribeScanEvents()
+    {
+        if (!_replayGainScanSubscribed || _replayGainService is null)
+            return;
+
+        _replayGainService.ScanStateChanged -= HandleReplayGainScanStateChanged;
+        _replayGainScanSubscribed = false;
+    }
 
     private async Task LoadReplayGainCacheStatusAsync()
     {
@@ -176,7 +208,7 @@ public partial class SettingsDialog
 
         Dispatcher.BeginInvoke(() =>
         {
-            if (_isClosed || !IsLoaded || _replayGainService is null)
+            if (_isClosed || !_replayGainScanSubscribed || !IsLoaded || _replayGainService is null)
                 return;
 
             // 事件回调可能滞后于并发状态切换，始终以 UI 线程读取的最新快照为准
@@ -211,28 +243,29 @@ public partial class SettingsDialog
             return;
         }
 
-        if (HasLibraryFoldersChanged())
+        var owner = Window.GetWindow(this);
+        if (_hasUnsavedLibraryFolders?.Invoke() == true)
         {
-            ConfirmDialog.ShowInfo(this, "响度均衡", "音乐库文件夹有未保存的改动，请先点击「保存」后再扫描音乐库。");
+            ConfirmDialog.ShowInfo(owner, "响度均衡", "音乐库文件夹有未保存的改动，请先点击「保存」后再扫描音乐库。");
             return;
         }
 
         if (_libraryViewModel is null || !_libraryViewModel.HasLibraryRoots)
         {
-            ConfirmDialog.ShowInfo(this, "响度均衡", "请先在下方添加音乐库文件夹并保存。");
+            ConfirmDialog.ShowInfo(owner, "响度均衡", "请先在下方添加音乐库文件夹并保存。");
             return;
         }
 
         if (_libraryViewModel.IsScanning)
         {
-            ConfirmDialog.ShowInfo(this, "响度均衡", "音乐库正在刷新中，请稍候再试。");
+            ConfirmDialog.ShowInfo(owner, "响度均衡", "音乐库正在刷新中，请稍候再试。");
             return;
         }
 
         var request = ReplayGainContextHelper.BuildForAlbums(_libraryViewModel.Albums);
         if (request.Groups.Count == 0)
         {
-            ConfirmDialog.ShowInfo(this, "响度均衡", "当前音乐库中暂无可扫描的音频文件。");
+            ConfirmDialog.ShowInfo(owner, "响度均衡", "当前音乐库中暂无可扫描的音频文件。");
             return;
         }
 
@@ -244,7 +277,8 @@ public partial class SettingsDialog
         if (_replayGainService is null || _isClearingReplayGainCache || _replayGainService.ScanSnapshot.IsScanning)
             return;
 
-        if (!ConfirmDialog.Show(this, "清空响度缓存", "确定清空所有本地响度扫描缓存吗？音频文件本身不会被修改。"))
+        var owner = Window.GetWindow(this);
+        if (!ConfirmDialog.Show(owner, "清空响度缓存", "确定清空所有本地响度扫描缓存吗？音频文件本身不会被修改。"))
             return;
 
         if (_isClosed || !IsLoaded || _replayGainService.ScanSnapshot.IsScanning)
@@ -260,7 +294,7 @@ public partial class SettingsDialog
         catch (Exception ex)
         {
             if (!_isClosed && IsLoaded)
-                ConfirmDialog.ShowError(this, "响度均衡", $"清空缓存失败：{ex.Message}");
+                ConfirmDialog.ShowError(Window.GetWindow(this), "响度均衡", $"清空缓存失败：{ex.Message}");
         }
         finally
         {
@@ -326,17 +360,5 @@ public partial class SettingsDialog
         }
 
         ReplayGainCacheStatusText.Text = statusText;
-    }
-
-    private static string FormatReplayGainPreampDb(double value)
-    {
-        if (!double.IsFinite(value))
-            return "0.0 dB";
-
-        var rounded = Math.Round(value, 1, MidpointRounding.AwayFromZero);
-        if (rounded == 0.0)
-            rounded = 0.0;
-
-        return $"{rounded.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture)} dB";
     }
 }

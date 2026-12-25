@@ -1,0 +1,51 @@
+<!-- Views/Dialogs/FolderListEditor.xaml -->
+<UserControl x:Class="DPlayer.Views.Dialogs.FolderListEditor"
+             x:Name="Root"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel>
+        <TextBlock Text="{Binding Title, ElementName=Root}"
+                   Style="{StaticResource HeaderText}"
+                   Margin="0,0,0,8"/>
+
+        <Border Background="{StaticResource BackgroundSecondary}"
+                CornerRadius="8" Padding="16">
+            <StackPanel>
+                <ListBox x:Name="FoldersList"
+                         AutomationProperties.Name="{Binding Title, ElementName=Root}"
+                         Height="86"
+                         BorderThickness="0"
+                         Background="Transparent"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}"
+                                       ToolTip="{Binding}"
+                                       Foreground="{StaticResource ForegroundPrimary}"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <StackPanel Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            Margin="0,8,0,0">
+                    <Button x:Name="AddFolderButton"
+                            Content="添加文件夹"
+                            Padding="10,4"
+                            Click="AddFolder_Click"/>
+                    <Button x:Name="RemoveFolderButton"
+                            Content="移除"
+                            Padding="10,4"
+                            Margin="8,0,0,0"
+                            Click="RemoveFolder_Click"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <TextBlock Text="{Binding Description, ElementName=Root}"
+                   Style="{StaticResource CaptionText}"
+                   FontStyle="Italic"
+                   TextWrapping="Wrap"
+                   Margin="0,4,0,16"/>
+    </StackPanel>
+</UserControl>

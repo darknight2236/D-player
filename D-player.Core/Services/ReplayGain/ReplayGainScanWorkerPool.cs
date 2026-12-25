@@ -57,45 +57,34 @@ internal sealed class ReplayGainScanWorkerPool
         _ct = ct;
     }
 
+    internal int SpawnedWorkerCount { get { lock (_queueLock) return _spawnedWorkers; } }
+
     public Task RunAsync(IReadOnlyList<ReplayGainScanGroup> initialGroups)
     {
         List<Thread>? toStart = null;
         var finishImmediately = false;
-
         lock (_queueLock)
         {
-            if (_ct.IsCancellationRequested || initialGroups.Count == 0)
+            if (!_ct.IsCancellationRequested)
+            {
+                foreach (var group in initialGroups)
+                    if (group.FilePaths.Count > 0) _pendingGroups.Enqueue(group);
+            }
+
+            if (_ct.IsCancellationRequested || _pendingGroups.Count == 0)
             {
                 _closed = true;
-                finishImmediately = true;
+                finishImmediately = _spawnedWorkers == 0;
             }
             else
             {
-                var totalFiles = 0;
-                foreach (var group in initialGroups)
-                {
-                    if (group.FilePaths.Count == 0) continue;
-                    _pendingGroups.Enqueue(group);
-                    totalFiles += group.FilePaths.Count;
-                }
-
-                if (totalFiles == 0)
-                {
-                    _closed = true;
-                    finishImmediately = true;
-                }
-                else
-                {
-                    toStart = CreateWorkersLocked(totalFiles);
-                }
+                toStart = EnsureWorkersLocked(1);
             }
         }
 
         if (finishImmediately) { _doneTcs.TrySetResult(); return _doneTcs.Task; }
-
         _cancelRegistration = _ct.Register(static state => ((ReplayGainScanWorkerPool)state!).OnCanceled(), this);
         if (_ct.IsCancellationRequested) OnCanceled();
-
         StartThreads(toStart);
         return _doneTcs.Task;
     }
@@ -106,15 +95,20 @@ internal sealed class ReplayGainScanWorkerPool
         lock (_queueLock)
         {
             if (_closed || _ct.IsCancellationRequested) return false;
-
             var addedFiles = 0;
             foreach (var group in groups)
             {
+                if (group.FilePaths.Count == 0) continue;
                 _pendingGroups.Enqueue(group);
                 addedFiles += group.FilePaths.Count;
             }
 
-            toStart = CreateWorkersLocked(addedFiles);
+            if (addedFiles > 0)
+            {
+                if (_spawnedWorkers == 0) toStart = EnsureWorkersLocked(1);
+                else if (_activeWorkCount >= _spawnedWorkers && _expandingCount == 0) toStart = EnsureWorkersLocked(_spawnedWorkers + 1);
+            }
+
             Monitor.PulseAll(_queueLock);
         }
 
@@ -122,9 +116,9 @@ internal sealed class ReplayGainScanWorkerPool
         return true;
     }
 
-    private List<Thread>? CreateWorkersLocked(int additionalWorkCount)
+    private List<Thread>? EnsureWorkersLocked(int targetCount)
     {
-        var desired = Math.Min(_maxConcurrency, _spawnedWorkers + Math.Max(0, additionalWorkCount));
+        var desired = Math.Min(_maxConcurrency, Math.Max(0, targetCount));
         if (desired <= _spawnedWorkers) return null;
 
         var count = desired - _spawnedWorkers;
@@ -253,9 +247,23 @@ internal sealed class ReplayGainScanWorkerPool
 
             if (!group.ComputeAlbumGain)
             {
-                produced = new List<ScanWorkItem>(group.FilePaths.Count);
+                var singlePreSkipped = 0;
                 foreach (var path in group.FilePaths)
-                    produced.Add(ScanWorkItem.Single(path, group.ForceRetryFailed));
+                {
+                    if (_ct.IsCancellationRequested) return;
+                    if (!ReplayGainOfflineDecoder.TryGetFileStamp(path, out var fileSize, out var lastWriteTicks))
+                    { singlePreSkipped++; continue; }
+
+                    var validEntry = _getValidCacheEntry(path, fileSize, lastWriteTicks);
+                    if (ReplayGainOfflineDecoder.HasValidGain(validEntry?.TrackGainDb, validEntry?.IsScanFailed ?? true)
+                        || (!group.ForceRetryFailed && validEntry is { IsScanFailed: true }))
+                    { singlePreSkipped++; continue; }
+
+                    produced ??= new List<ScanWorkItem>(group.FilePaths.Count);
+                    produced.Add(ScanWorkItem.Single(path, fileSize, lastWriteTicks, validEntry));
+                }
+
+                if (singlePreSkipped > 0) _recordOutcome(0, singlePreSkipped, 0);
                 return;
             }
 
@@ -303,20 +311,20 @@ internal sealed class ReplayGainScanWorkerPool
 
     private void CompleteExpansion(List<ScanWorkItem>? produced, AlbumBatch? albumBatch)
     {
+        List<Thread>? toStart = null;
         lock (_queueLock)
         {
             _expandingCount--;
             if (!_ct.IsCancellationRequested && produced is { Count: > 0 })
             {
-                if (albumBatch is not null)
-                    _activeAlbums.Add(albumBatch);
-
-                foreach (var item in produced)
-                    _workItems.Enqueue(item);
+                if (albumBatch is not null) _activeAlbums.Add(albumBatch);
+                foreach (var item in produced) _workItems.Enqueue(item);
+                // Keep one spare worker when more groups remain so single-track albums scale in parallel.
+                toStart = EnsureWorkersLocked(_workItems.Count + _activeWorkCount + (_pendingGroups.Count > 0 ? 1 : 0));
             }
-
             Monitor.PulseAll(_queueLock);
         }
+        StartThreads(toStart);
     }
 
     private void CompleteWorkItem()
@@ -331,26 +339,17 @@ internal sealed class ReplayGainScanWorkerPool
     private void ProcessWorkItem(ScanWorkItem workItem)
     {
         if (workItem.AlbumBatch is null)
-            ProcessSingleTrack(workItem.FilePath!, workItem.ForceRetryFailed);
+            ProcessSingleTrack(workItem.FilePath!, workItem.FileSizeBytes, workItem.LastWriteTimeUtcTicks, workItem.ValidEntry);
         else
             ProcessAlbumTrack(workItem.AlbumBatch, workItem.AlbumTrackIndex);
     }
 
-    private void ProcessSingleTrack(string path, bool forceRetryFailed)
+    private void ProcessSingleTrack(string path, long fileSize, long lastWriteTicks, ReplayGainCacheEntry? validEntry)
     {
         if (_ct.IsCancellationRequested) return;
         _setCurrentTrack(path);
 
-        if (!ReplayGainOfflineDecoder.TryGetFileStamp(path, out var fileSize, out var lastWriteTicks))
-        {
-            _recordOutcome(0, 1, 0);
-            return;
-        }
-
-        var validEntry = _getValidCacheEntry(path, fileSize, lastWriteTicks);
-        if (ReplayGainOfflineDecoder.HasValidGain(validEntry?.TrackGainDb, validEntry?.IsScanFailed ?? true)
-            || (!forceRetryFailed && validEntry is { IsScanFailed: true })
-            || ReplayGainOfflineDecoder.SafeReadTags(_fileTagReader, path).HasTrackGain)
+        if (ReplayGainOfflineDecoder.SafeReadTags(_fileTagReader, path).HasTrackGain)
         {
             _recordOutcome(0, 1, 0);
             return;
@@ -512,10 +511,10 @@ internal sealed class ReplayGainScanWorkerPool
         public static WorkerStep ForItem(ScanWorkItem item) => new(StepKind.ProcessItem, null, item);
     }
 
-    private sealed record ScanWorkItem(string? FilePath, bool ForceRetryFailed, AlbumBatch? AlbumBatch, int AlbumTrackIndex)
+    private sealed record ScanWorkItem(string? FilePath, long FileSizeBytes, long LastWriteTimeUtcTicks, ReplayGainCacheEntry? ValidEntry, AlbumBatch? AlbumBatch, int AlbumTrackIndex)
     {
-        public static ScanWorkItem Single(string filePath, bool forceRetryFailed) => new(filePath, forceRetryFailed, null, -1);
-        public static ScanWorkItem Album(AlbumBatch batch, int index) => new(null, false, batch, index);
+        public static ScanWorkItem Single(string filePath, long fileSizeBytes, long lastWriteTicks, ReplayGainCacheEntry? validEntry) => new(filePath, fileSizeBytes, lastWriteTicks, validEntry, null, -1);
+        public static ScanWorkItem Album(AlbumBatch batch, int index) => new(null, 0, 0, null, batch, index);
     }
 
     private sealed record AlbumFileItem(string Path, long FileSizeBytes, long LastWriteTimeUtcTicks, ReplayGainCacheEntry? ValidEntry);

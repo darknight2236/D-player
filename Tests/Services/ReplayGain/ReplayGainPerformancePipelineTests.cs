@@ -23,6 +23,50 @@ public sealed class ReplayGainPerformancePipelineTests : IDisposable
     }
 
     [Fact]
+    public async Task LazyWorkerPool_AllCachedAndSingleUncached_SpawnsAtMostOneWorker_AndSkipsDuplicateLookups()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var a1 = CreateDummyFile("lz-a1.flac", 10);
+        var a2 = CreateDummyFile("lz-a2.flac", 10);
+        var b1 = CreateDummyFile("lz-b1.flac", 10);
+        var s1 = CreateDummyFile("lz-s1.flac", 10);
+        var failed = CreateDummyFile("lz-fail.flac", 10);
+        var cold = CreateDummyFile("lz-cold.flac", 10);
+
+        var entries = new Dictionary<string, ReplayGainCacheEntry>(StringComparer.OrdinalIgnoreCase);
+        void Put(string p, double? tg, double? ag, bool isFailed = false)
+        {
+            var fi = new FileInfo(p);
+            entries[p] = new(fi.Length, fi.LastWriteTimeUtc.Ticks, tg, tg is null ? null : 0.85, ag, ag is null ? null : 0.90, isFailed);
+        }
+        Put(a1, -5.0, -5.5); Put(a2, -6.0, -5.5); Put(b1, -4.0, -4.0); Put(s1, -3.5, null); Put(failed, null, null, isFailed: true);
+
+        int scanned = 0, skipped = 0, failedCount = 0, tagReads = 0, decodeCalls = 0, cacheLookups = 0;
+        ReplayGainScanWorkerPool CreatePool(int maxConcurrency) => new(
+            new FakeAudioDecoder(_ => { Interlocked.Increment(ref decodeCalls); return new SineWaveProvider(0.25f, totalFrames: 2_400); }),
+            _ => { Interlocked.Increment(ref tagReads); return ReplayGainTrackData.Empty; },
+            (path, size, ticks) => { Interlocked.Increment(ref cacheLookups); return entries.TryGetValue(path, out var e) && e.FileSizeBytes == size && e.LastWriteTimeUtcTicks == ticks ? e : null; },
+            (path, entry, _) => { lock (entries) entries[path] = entry; return true; },
+            (_, _) => { }, _ => { },
+            (sc, sk, fl) => { Interlocked.Add(ref scanned, sc); Interlocked.Add(ref skipped, sk); Interlocked.Add(ref failedCount, fl); },
+            maxConcurrency, runEpoch: 1, ct);
+
+        var allCachedPool = CreatePool(maxConcurrency: 6);
+        await allCachedPool.RunAsync([
+            new("Empty", true, false, []),
+            new("AlbumA", true, false, [a1, a2]),
+            new("SingleAlbumB", true, false, [b1]),
+            new(null, false, false, [s1, failed]),
+        ]);
+        Assert.Equal((1, 0, 5, 0, 0, 0), (allCachedPool.SpawnedWorkerCount, scanned, skipped, failedCount, tagReads, decodeCalls));
+
+        scanned = skipped = failedCount = tagReads = decodeCalls = cacheLookups = 0;
+        var mixedSinglePool = CreatePool(maxConcurrency: 6);
+        await mixedSinglePool.RunAsync([new(null, false, false, [s1, failed, cold])]);
+        Assert.Equal((1, 1, 2, 0, 1, 1, 3), (mixedSinglePool.SpawnedWorkerCount, scanned, skipped, failedCount, tagReads, decodeCalls, cacheLookups));
+    }
+
+    [Fact]
     public async Task CachedTracks_SkipTagReaderEntirely_ForBothSingleTrackAndAlbumCompleteness()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -356,7 +400,6 @@ public sealed class ReplayGainPerformancePipelineTests : IDisposable
         using var releaseTrack3 = new ManualResetEventSlim(false);
         using var innerCache = CreateCache();
         using var countingCache = new CountingReplayGainCache(innerCache);
-
         var service = new ReplayGainService(
             countingCache,
             new FakeAudioDecoder(path => string.Equals(path, paths[3], StringComparison.OrdinalIgnoreCase)
@@ -364,21 +407,13 @@ public sealed class ReplayGainPerformancePipelineTests : IDisposable
                 : new SineWaveProvider(0.3f, totalFrames: 4_800)),
             _ => ReplayGainTrackData.Empty,
             maxScanConcurrency: 1);
-
         service.EnqueueScan(new([new(null, false, false, paths)]));
         await track3Started.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
         Assert.Equal(0, countingCache.SaveCallCount);
-
         var prevContext = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(new UnpumpedSingleThreadSyncContext());
-        try
-        {
-            _ = Task.Run(() => { Thread.Sleep(100); releaseTrack3.Set(); }, ct);
-            service.Dispose();
-            service.Dispose(); // idempotent
-        }
+        try { _ = Task.Run(() => { Thread.Sleep(100); releaseTrack3.Set(); }, ct); service.Dispose(); service.Dispose(); }
         finally { SynchronizationContext.SetSynchronizationContext(prevContext); }
-
         Assert.Equal(1, countingCache.SaveCallCount);
         var doc = await innerCache.LoadAsync(ct);
         Assert.Equal(3, doc.Entries.Count);
@@ -401,7 +436,6 @@ public sealed class ReplayGainPerformancePipelineTests : IDisposable
                 : new SineWaveProvider(0.3f, totalFrames: 4_800)),
             _ => ReplayGainTrackData.Empty,
             maxScanConcurrency: 1);
-
         var canceledWait = WaitForNextPhaseAsync(service, ReplayGainScanPhase.Canceled);
         service.EnqueueScan(request);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
@@ -417,7 +451,6 @@ public sealed class ReplayGainPerformancePipelineTests : IDisposable
         using var cache = new JsonReplayGainCache(new DPlayerDataPaths { Root = Path.Combine(_dir, $"order-{Guid.NewGuid():N}") });
         var gates = tracks.Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
         var entered = tracks.Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
-
         using var service = new ReplayGainService(
             cache,
             new FakeAudioDecoder(path =>
@@ -428,14 +461,11 @@ public sealed class ReplayGainPerformancePipelineTests : IDisposable
             }),
             _ => ReplayGainTrackData.Empty,
             maxScanConcurrency: 4);
-
         var completedWait = WaitForNextPhaseAsync(service, ReplayGainScanPhase.Completed);
         service.EnqueueScan(new([new("OrderedAlbum", true, false, tracks)]));
         await Task.WhenAll(entered.Select(e => e.Task)).WaitAsync(TimeSpan.FromSeconds(5), ct);
-
         foreach (var idx in completionOrder) { gates[idx].TrySetResult(); await Task.Delay(25, ct); }
         await completedWait.WaitAsync(TimeSpan.FromSeconds(5), ct);
-
         var entry0 = (await cache.LoadAsync(ct)).Entries[cache.NormalizeKey(tracks[0])];
         return (entry0.AlbumGainDb!.Value, entry0.AlbumPeak!.Value);
     }
@@ -452,20 +482,12 @@ public sealed class ReplayGainPerformancePipelineTests : IDisposable
             var s = amplitude * MathF.Sin(2f * MathF.PI * 1000f * f / format.SampleRate);
             for (var ch = 0; ch < format.Channels; ch++) samples[f * format.Channels + ch] = s;
         }
-
         writer.WriteSamples(samples, 0, samples.Length);
         return path;
     }
-
-    private static EbuR128TrackAnalysis AnalyzeSine(float amplitude, int sampleRate, int channels, int frames)
-        => AnalyzeProvider(new SineWaveProvider(amplitude, sampleRate, channels, frames));
-
+    private static EbuR128TrackAnalysis AnalyzeSine(float amplitude, int sampleRate, int channels, int frames) => AnalyzeProvider(new SineWaveProvider(amplitude, sampleRate, channels, frames));
     private static EbuR128TrackAnalysis AnalyzeViaMediaFoundation(string path)
-    {
-        using var reader = new MediaFoundationReader(path, new MediaFoundationReader.MediaFoundationReaderSettings { RequestFloatOutput = true });
-        return AnalyzeProvider(reader.ToSampleProvider());
-    }
-
+    { using var reader = new MediaFoundationReader(path, new MediaFoundationReader.MediaFoundationReaderSettings { RequestFloatOutput = true }); return AnalyzeProvider(reader.ToSampleProvider()); }
     private static EbuR128TrackAnalysis AnalyzeProvider(ISampleProvider provider)
     {
         var analyzer = new EbuR128Analyzer(provider.WaveFormat.SampleRate, provider.WaveFormat.Channels);
@@ -474,24 +496,12 @@ public sealed class ReplayGainPerformancePipelineTests : IDisposable
         while ((read = provider.Read(buf)) > 0) analyzer.Process(buf.AsSpan(0, read));
         return analyzer.Complete();
     }
-
     private static async Task RunScanAndWaitAsync(IReplayGainService service, ReplayGainScanRequest request, ReplayGainScanPhase target, CancellationToken ct)
-    {
-        var waitTask = WaitForNextPhaseAsync(service, target);
-        service.EnqueueScan(request);
-        await waitTask.WaitAsync(TimeSpan.FromSeconds(10), ct);
-    }
-
+    { var waitTask = WaitForNextPhaseAsync(service, target); service.EnqueueScan(request); await waitTask.WaitAsync(TimeSpan.FromSeconds(10), ct); }
     private static Task WaitForNextPhaseAsync(IReplayGainService service, ReplayGainScanPhase target)
     {
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        void Handler(ReplayGainScanSnapshot snap)
-        {
-            if (snap.Phase != target) return;
-            service.ScanStateChanged -= Handler;
-            tcs.TrySetResult();
-        }
-
+        void Handler(ReplayGainScanSnapshot snap) { if (snap.Phase != target) return; service.ScanStateChanged -= Handler; tcs.TrySetResult(); }
         service.ScanStateChanged += Handler;
         return tcs.Task;
     }
@@ -506,17 +516,10 @@ public sealed class ReplayGainPerformancePipelineTests : IDisposable
         public string NormalizeKey(string filePath) => inner.NormalizeKey(filePath);
         public void Dispose() { }
         public Task SaveAsync(ReplayGainCacheDocument document, CancellationToken ct = default)
-        {
-            Interlocked.Increment(ref _saveCallCount);
-            Volatile.Write(ref _lastSavedEntryCount, document.Entries?.Count ?? 0);
-            return inner.SaveAsync(document, ct);
-        }
+        { Interlocked.Increment(ref _saveCallCount); Volatile.Write(ref _lastSavedEntryCount, document.Entries?.Count ?? 0); return inner.SaveAsync(document, ct); }
     }
-
     private sealed class FakeAudioDecoder(Func<string, ISampleProvider> factory) : IReplayGainAudioDecoder
-    {
-        public ISampleProvider Open(string filePath, out IDisposable owner) { owner = new NoopDisposable(); return factory(filePath); }
-    }
+    { public ISampleProvider Open(string filePath, out IDisposable owner) { owner = new NoopDisposable(); return factory(filePath); } }
     private sealed class NoopDisposable : IDisposable { public void Dispose() { } }
     private sealed class SineWaveProvider(float amplitude, int sampleRate = 48_000, int channels = 2, int totalFrames = 24_000, Action? onFirstRead = null) : ISampleProvider
     {

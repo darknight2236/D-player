@@ -12,7 +12,6 @@
         <Setter Property="BorderBrush" Value="{DynamicResource BorderElevationBrush}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="SnapsToDevicePixels" Value="True"/>
-        <Setter Property="RenderOptions.ClearTypeHint" Value="Enabled"/>
     </Style>
 
     <!-- 圆角玻璃列表行（无硬切横线） -->
@@ -34,8 +33,7 @@
                             BorderThickness="{TemplateBinding BorderThickness}"
                             CornerRadius="{StaticResource CornerRadiusControl}"
                             Padding="{TemplateBinding Padding}"
-                            SnapsToDevicePixels="True"
-                            RenderOptions.ClearTypeHint="Enabled">
+                            SnapsToDevicePixels="True">
                         <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                           VerticalAlignment="Center"/>
                     </Border>
@@ -76,8 +74,7 @@
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
                             CornerRadius="{StaticResource CornerRadiusControl}"
-                            SnapsToDevicePixels="True"
-                            RenderOptions.ClearTypeHint="Enabled">
+                            SnapsToDevicePixels="True">
                         <Grid>
                             <Border x:Name="PART_NavIndicator"
                                     Width="3"
@@ -124,7 +121,6 @@
         <Setter Property="BorderBrush" Value="{DynamicResource PillAccentBorderBrush}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Padding" Value="{StaticResource PaddingPill}"/>
-        <Setter Property="RenderOptions.ClearTypeHint" Value="Enabled"/>
     </Style>
 
     <!-- 中性胶囊徽章（次级元数据 / 计数） -->
@@ -134,7 +130,6 @@
         <Setter Property="BorderBrush" Value="{DynamicResource PillNeutralBorderBrush}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Padding" Value="{StaticResource PaddingPill}"/>
-        <Setter Property="RenderOptions.ClearTypeHint" Value="Enabled"/>
     </Style>
 
     <!-- 现代滑动拨片开关 -->
@@ -205,8 +200,7 @@
                             BorderThickness="{TemplateBinding BorderThickness}"
                             CornerRadius="{StaticResource CornerRadiusControl}"
                             Padding="{TemplateBinding Padding}"
-                            SnapsToDevicePixels="True"
-                            RenderOptions.ClearTypeHint="Enabled">
+                            SnapsToDevicePixels="True">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <ControlTemplate.Triggers>
@@ -244,8 +238,7 @@
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
                             CornerRadius="{StaticResource CornerRadiusControl}"
-                            SnapsToDevicePixels="True"
-                            RenderOptions.ClearTypeHint="Enabled">
+                            SnapsToDevicePixels="True">
                         <Border x:Name="hoverOverlay"
                                 Background="Transparent"
                                 CornerRadius="5"

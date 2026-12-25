@@ -152,8 +152,7 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="{StaticResource CornerRadiusControl}"
-                                RenderOptions.ClearTypeHint="Enabled">
+                                CornerRadius="{StaticResource CornerRadiusControl}">
                             <!-- 不要在这里绑 Margin=Padding：TextBox 内部已按 Padding 缩进文本与光标，再绑一次会把内边距翻倍（搜索框提示文字与光标错开 8px 即此原因）。 -->
                             <ScrollViewer x:Name="PART_ContentHost"
                                           VerticalAlignment="Center"
@@ -400,8 +399,7 @@
                         BorderThickness="1"
                         CornerRadius="{StaticResource CornerRadiusControl}"
                         MinWidth="{TemplateBinding ActualWidth}"
-                        MaxHeight="{TemplateBinding MaxDropDownHeight}"
-                        RenderOptions.ClearTypeHint="Enabled">
+                        MaxHeight="{TemplateBinding MaxDropDownHeight}">
                     <ScrollViewer>
                         <ItemsPresenter/>
                     </ScrollViewer>
@@ -607,8 +605,7 @@
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
                             CornerRadius="{StaticResource CornerRadiusControl}"
-                            Padding="{TemplateBinding Padding}"
-                            RenderOptions.ClearTypeHint="Enabled">
+                            Padding="{TemplateBinding Padding}">
                         <ContentPresenter/>
                     </Border>
                 </ControlTemplate>
@@ -630,8 +627,7 @@
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
                             CornerRadius="{StaticResource CornerRadiusControl}"
-                            Padding="{TemplateBinding Padding}"
-                            RenderOptions.ClearTypeHint="Enabled">
+                            Padding="{TemplateBinding Padding}">
                         <ItemsPresenter/>
                     </Border>
                 </ControlTemplate>
@@ -759,8 +755,7 @@
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
                             CornerRadius="{StaticResource CornerRadiusControl}"
-                            Padding="{TemplateBinding Padding}"
-                            RenderOptions.ClearTypeHint="Enabled">
+                            Padding="{TemplateBinding Padding}">
                         <ItemsPresenter/>
                     </Border>
                 </ControlTemplate>

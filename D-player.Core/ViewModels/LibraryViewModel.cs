@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DPlayer.Configuration;
@@ -9,77 +8,43 @@ using DPlayer.Services;
 namespace DPlayer.ViewModels;
 
 /// <summary>
-/// 多根目录音乐库：启动先读缓存建分组，后台逐根扫描并增量更新；封面按专辑惰性读取。
+/// 多根目录音乐库门面：组合索引、搜索、封面加载与导航协作者，
 /// 所有 ObservableCollection 更新都回到构造时捕获的 UI 上下文。
 /// </summary>
 public sealed partial class LibraryViewModel : ObservableObject
 {
-    private readonly ISettingsPersistence _settings;
-    private readonly ILibraryCache _cache;
-    private readonly ITrackMetadataReader _metadataReader;
     private readonly PlaylistsViewModel _playlists;
-    private readonly ILibraryWatcher _watcher;
-    private readonly SynchronizationContext _syncContext;
-
-    private readonly Dictionary<string, Track> _tracksByPath =
-        new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, LibraryCacheEntry> _cachedEntries =
-        new(StringComparer.OrdinalIgnoreCase);
-    private readonly SemaphoreSlim _coverGate = new(1, 1);
-    private readonly CancellationTokenSource _lifetimeCts = new();
-    private readonly Lock _stateGate = new();
+    private readonly LibraryIndexCoordinator _index;
+    private readonly LibrarySearchCoordinator _search;
+    private readonly LibraryCoverLoader _covers;
+    private readonly LibraryNavigationState _navigation;
     private readonly Lock _cleanupGate = new();
-    private readonly HashSet<Task> _coverTasks = new();
     private readonly OneShotCleanup _cleanup = new();
-
-    private IReadOnlyList<string> _roots = Array.Empty<string>();
-    private long _libraryVersion;
-    private bool _albumOpenedFromArtist;
     private bool _statusReady;
     private volatile bool _cleaned;
 
     public ObservableCollection<LibraryArtist> Artists { get; } = new();
     public ObservableCollection<LibraryAlbum> Albums { get; } = new();
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsArtistsPage))]
-    [NotifyPropertyChangedFor(nameof(IsAlbumsPage))]
-    [NotifyPropertyChangedFor(nameof(IsArtistDetailPage))]
-    [NotifyPropertyChangedFor(nameof(IsAlbumDetailPage))]
-    [NotifyPropertyChangedFor(nameof(IsSearchPage))]
-    [NotifyPropertyChangedFor(nameof(ShowLibraryEmptyState))]
-    [NotifyPropertyChangedFor(nameof(CanGoBack))]
-    [NotifyPropertyChangedFor(nameof(HeaderTitle))]
-    private LibraryPage _page = LibraryPage.Artists;
+    public LibraryPage Page { get => _navigation.Page; set => _navigation.Page = value; }
+    public LibraryArtist? SelectedArtist { get => _navigation.SelectedArtist; set => _navigation.SelectedArtist = value; }
+    public LibraryAlbum? SelectedAlbum { get => _navigation.SelectedAlbum; set => _navigation.SelectedAlbum = value; }
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HeaderTitle))]
-    private LibraryArtist? _selectedArtist;
+    [ObservableProperty] private bool _isScanning;
+    [ObservableProperty][NotifyPropertyChangedFor(nameof(HasStatusText))] private string _statusText = string.Empty;
+    [ObservableProperty] private int _unavailableRootCount;
+    [ObservableProperty] private bool _hasLibraryRoots;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HeaderTitle))]
-    private LibraryAlbum? _selectedAlbum;
-
-    [ObservableProperty]
-    private bool _isScanning;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasStatusText))]
-    private string _statusText = string.Empty;
-
-    [ObservableProperty]
-    private int _unavailableRootCount;
-
-    [ObservableProperty]
-    private bool _hasLibraryRoots;
+    public string SearchQuery => _search.SearchQuery;
+    public LibrarySearchResults SearchResults => _search.SearchResults;
+    public string SearchMessage => _search.SearchMessage;
 
     public bool IsArtistsPage => Page == LibraryPage.Artists;
     public bool IsAlbumsPage => Page == LibraryPage.Albums;
     public bool IsArtistDetailPage => Page == LibraryPage.ArtistDetail;
     public bool IsAlbumDetailPage => Page == LibraryPage.AlbumDetail;
     public bool IsSearchPage => Page == LibraryPage.Search;
-    public bool CanGoBack => Page is LibraryPage.ArtistDetail
-        or LibraryPage.AlbumDetail or LibraryPage.Search;
+    public bool CanGoBack => Page is LibraryPage.ArtistDetail or LibraryPage.AlbumDetail or LibraryPage.Search;
     public bool IsEmpty => Artists.Count == 0;
     public bool ShowLibraryEmptyState => IsEmpty && !IsSearchPage;
     public bool HasStatusText => StatusText.Length > 0;
@@ -98,167 +63,173 @@ public sealed partial class LibraryViewModel : ObservableObject
         _ => string.Empty,
     };
 
-    /// <summary>
-    /// 所有根目录缓存条目的快照（路径 → 条目），供启动时回填库播放队列。
-    /// 每次访问都复制一份，调用方拿不到（也无法写穿）内部字典；
-    /// 底层字典只在 UI 上下文更新，因此该属性必须在 UI 线程读取。
-    /// </summary>
+    /// <summary>所有根目录缓存条目的拷贝快照（路径 → 条目），供启动时回填库播放队列。</summary>
     public IReadOnlyDictionary<string, LibraryCacheEntry> CachedEntriesByPath
-        => new Dictionary<string, LibraryCacheEntry>(_cachedEntries, StringComparer.OrdinalIgnoreCase);
+        => _index.CreateCachedEntriesSnapshot();
 
     public LibraryViewModel(
-        ISettingsPersistence settings,
-        ILibraryRootScanner rootScanner,
-        ILibraryCache cache,
-        ITrackMetadataReader metadataReader,
-        PlaylistsViewModel playlists,
-        ILibraryWatcher watcher,
-        TimeProvider clock)
+        ISettingsPersistence settings, ILibraryRootScanner rootScanner, ILibraryCache cache,
+        ITrackMetadataReader metadataReader, PlaylistsViewModel playlists,
+        ILibraryWatcher watcher, TimeProvider clock)
     {
-        ArgumentNullException.ThrowIfNull(settings);
-        _settings = settings;
-        ArgumentNullException.ThrowIfNull(rootScanner);
-        _rootScanner = rootScanner;
-        ArgumentNullException.ThrowIfNull(cache);
-        _cache = cache;
-        ArgumentNullException.ThrowIfNull(metadataReader);
-        _metadataReader = metadataReader;
-        ArgumentNullException.ThrowIfNull(playlists);
-        _playlists = playlists;
-        ArgumentNullException.ThrowIfNull(watcher);
-        _watcher = watcher;
-        _syncContext = SynchronizationContext.Current ?? new SynchronizationContext();
-        ArgumentNullException.ThrowIfNull(clock);
-        _clock = clock;
-        _scheduler = new LibraryRefreshScheduler(
-            _clock, RunRefreshBatchAsync, ReportRefreshError);
+        _playlists = playlists ?? throw new ArgumentNullException(nameof(playlists));
+        var syncContext = SynchronizationContext.Current ?? new SynchronizationContext();
+        _navigation = new LibraryNavigationState(OnNavigationPropertyChanged);
+        _covers = new LibraryCoverLoader(metadataReader, syncContext);
+        _index = new LibraryIndexCoordinator(
+            settings, rootScanner, cache, watcher, clock, syncContext,
+            isScanning => IsScanning = isScanning, ApplyIndexUpdate);
+        _search = new LibrarySearchCoordinator(
+            clock, syncContext, _index.LifetimeToken, BuildSearchSnapshot,
+            () => _index.LibraryVersion, () => IsSearchPage, OnPropertyChanged);
     }
 
     /// <summary>对话框的选择集；容器集合的只读视图，不复制、不排序。</summary>
     public IReadOnlyList<PlaylistViewModel> Playlists => _playlists.Playlists;
 
-    public bool AddTracksToPlaylist(
-        PlaylistViewModel target, IReadOnlyList<Track> tracks)
+    public bool AddTracksToPlaylist(PlaylistViewModel target, IReadOnlyList<Track> tracks)
         => _playlists.AppendTracks(target, tracks);
 
-    public PlaylistViewModel? AddTracksToNewPlaylist(
-        string? name, IReadOnlyList<Track> tracks)
+    public PlaylistViewModel? AddTracksToNewPlaylist(string? name, IReadOnlyList<Track> tracks)
         => _playlists.CreatePlaylistWithTracks(name, tracks);
 
-    public void EnqueueNext(IReadOnlyList<Track> tracks)
-        => _playlists.EnqueueNext(tracks);
-
-    public void EnqueueLast(IReadOnlyList<Track> tracks)
-        => _playlists.EnqueueLast(tracks);
+    public void EnqueueNext(IReadOnlyList<Track> tracks) => _playlists.EnqueueNext(tracks);
+    public void EnqueueLast(IReadOnlyList<Track> tracks) => _playlists.EnqueueLast(tracks);
 
     public Task InitializeAsync()
     {
-        lock (_cleanupGate)
-        {
-            if (_cleaned) return Task.CompletedTask;
-            return _initializeTask = InitializeCoreAsync();
-        }
+        lock (_cleanupGate) return _cleaned ? Task.CompletedTask : _index.InitializeFromCacheAsync();
     }
 
     /// <summary>后台逐根扫描；由 MainViewModel fire-and-forget。不启动 watcher。</summary>
     public Task ScanInBackgroundAsync()
     {
-        lock (_cleanupGate)
-        {
-            if (_cleaned) return Task.CompletedTask;
-            return _scanTask = ScanInBackgroundCoreAsync();
-        }
+        lock (_cleanupGate) return _cleaned ? Task.CompletedTask : _index.ScanInBackgroundAsync();
+    }
+
+    public Task StartMonitoringAsync()
+    {
+        lock (_cleanupGate) return _cleaned ? Task.CompletedTask : _index.StartWatchingAsync();
     }
 
     /// <summary>重新读设置、重载缓存并扫描；手动刷新用。</summary>
-    public Task RefreshAsync() => RefreshFromSettingsAsync(forceEvenIfUnchanged: true);
+    public Task RefreshAsync() => _index.RefreshFromSettingsAsync(forceEvenIfUnchanged: true);
 
-    /// <summary>
-    /// 设置保存后调用：只有库根集合变化时才重扫。
-    /// 频谱/音量等设置保存不应触发整库扫描与封面重建。
-    /// </summary>
+    /// <summary>设置保存后调用：只有库根集合变化时才重扫。</summary>
     public async Task RefreshIfRootsChangedAsync()
-        => await RefreshFromSettingsAsync(forceEvenIfUnchanged: false).ConfigureAwait(false);
+        => await _index.RefreshFromSettingsAsync(forceEvenIfUnchanged: false).ConfigureAwait(false);
 
     public Task CleanupAsync()
-        => _cleanup.RunAsync(CompleteCleanupAsync,
-            onFirst: () => { lock (_cleanupGate) _cleaned = true; });
+        => _cleanup.RunAsync(CompleteCleanupAsync, onFirst: () =>
+        {
+            lock (_cleanupGate)
+            {
+                _cleaned = true;
+                _index.BeginCleanup();
+                _search.BeginCleanup();
+                _covers.BeginCleanup();
+            }
+        });
 
     public void ShowArtists()
     {
         ClearSearchForNavigation();
-        SelectedArtist = null;
-        SelectedAlbum = null;
         Page = LibraryPage.Artists;
     }
 
     public void ShowAlbums()
     {
         ClearSearchForNavigation();
-        SelectedArtist = null;
-        SelectedAlbum = null;
         Page = LibraryPage.Albums;
     }
 
-    public void OpenArtist(LibraryArtist artist)
-    {
-        SelectedArtist = artist;
-        SelectedAlbum = null;
-        Page = LibraryPage.ArtistDetail;
-    }
+    public void OpenArtist(LibraryArtist artist) => _navigation.OpenArtist(artist);
 
     public void OpenAlbum(LibraryAlbum album, bool fromArtist)
     {
-        _albumOpenedFromArtist = fromArtist;
-        SelectedAlbum = album;
-        Page = LibraryPage.AlbumDetail;
+        _navigation.OpenAlbum(album, fromArtist);
         _ = EnsureCoverAsync(album);
     }
 
     public void Back()
     {
-        if (Page == LibraryPage.Search)
+        if (Page == LibraryPage.Search) { ClearSearch(); return; }
+        _navigation.NavigateBack();
+    }
+
+    public Task UpdateSearchAsync(string query)
+    {
+        if (_cleaned) return Task.CompletedTask;
+        query ??= string.Empty;
+        if (string.IsNullOrWhiteSpace(query)) { ClearSearch(); return Task.CompletedTask; }
+        if (!IsSearchPage) _navigation.EnterSearch();
+        return _search.UpdateQueryAsync(query);
+    }
+
+    public void ClearSearch()
+    {
+        if (_cleaned) return;
+        _search.CancelAndClear();
+        if (Page == LibraryPage.Search &&
+            _navigation.RestoreSearchReturn(Artists, Albums) is { } restoredAlbum)
         {
-            ClearSearch();
+            _ = EnsureCoverAsync(restoredAlbum);
+        }
+        _navigation.ClearSearchReturn();
+    }
+
+    public void OpenSearchArtist(LibraryArtist artist)
+    {
+        var current = Artists.FirstOrDefault(c =>
+            string.Equals(c.Name, artist.Name, StringComparison.CurrentCultureIgnoreCase));
+        if (current is null) return;
+        ClearSearchForNavigation();
+        OpenArtist(current);
+    }
+
+    public void OpenSearchAlbum(LibraryAlbum album)
+    {
+        var key = LibraryIdentity.AlbumOf(album);
+        var current = Albums.FirstOrDefault(c =>
+            LibraryIdentity.AlbumComparer.Equals(LibraryIdentity.AlbumOf(c), key));
+        if (current is null) return;
+        ClearSearchForNavigation();
+        OpenAlbum(current, fromArtist: false);
+    }
+
+    public async Task PlaySearchTrackAsync(Track track)
+    {
+        if (_cleaned) return;
+        var album = Albums.FirstOrDefault(candidate => candidate.Tracks.Any(item =>
+            string.Equals(item.FilePath, track.FilePath, StringComparison.OrdinalIgnoreCase)));
+        var index = album is null ? -1 : FindTrackIndex(album.Tracks, track.FilePath);
+        if (album is null || index < 0)
+        {
+            _search.SearchMessage = "该曲目已不在音乐库中";
             return;
         }
-
-        if (Page == LibraryPage.AlbumDetail && _albumOpenedFromArtist)
-        {
-            SelectedAlbum = null;
-            Page = LibraryPage.ArtistDetail;
-        }
-        else if (Page == LibraryPage.AlbumDetail)
-        {
-            SelectedAlbum = null;
-            Page = LibraryPage.Albums;
-        }
-        else if (Page == LibraryPage.ArtistDetail)
-        {
-            SelectedArtist = null;
-            Page = LibraryPage.Artists;
-        }
+        await _playlists.PlayLibraryTracksAsync(album.Tracks, index, album.Title).ConfigureAwait(true);
     }
+
+    public LibraryNavigationSnapshot CaptureNavigation()
+        => _navigation.CaptureNavigation(Artists, Albums);
 
     public async Task PlayAlbumAsync(LibraryAlbum album)
     {
         if (album.Tracks.Count == 0) return;
-        await _playlists.PlayLibraryTracksAsync(album.Tracks, 0, album.Title)
-            .ConfigureAwait(true);
+        await _playlists.PlayLibraryTracksAsync(album.Tracks, 0, album.Title).ConfigureAwait(true);
     }
 
     public async Task PlayArtistAsync(LibraryArtist artist)
     {
         if (artist.Tracks.Count == 0) return;
-        await _playlists.PlayLibraryTracksAsync(artist.Tracks, 0, artist.Name)
-            .ConfigureAwait(true);
+        await _playlists.PlayLibraryTracksAsync(artist.Tracks, 0, artist.Name).ConfigureAwait(true);
     }
 
     public async Task PlayAlbumTrackAsync(LibraryAlbum album, int index)
     {
         if (album.Tracks.Count == 0) return;
-        await _playlists.PlayLibraryTracksAsync(album.Tracks, index, album.Title)
-            .ConfigureAwait(true);
+        await _playlists.PlayLibraryTracksAsync(album.Tracks, index, album.Title).ConfigureAwait(true);
     }
 
     [RelayCommand]
@@ -269,74 +240,45 @@ public sealed partial class LibraryViewModel : ObservableObject
     private Task PlayArtist(LibraryArtist? artist)
         => artist is null ? Task.CompletedTask : PlayArtistAsync(artist);
 
-    public async Task EnsureCoverAsync(LibraryAlbum album)
-    {
-        if (album.CoverArt is not null || album.CoverAttempted) return;
+    public Task EnsureCoverAsync(LibraryAlbum album)
+        => _covers.EnsureCoverAsync(album, () => _index.LibraryVersion, item => Albums.Contains(item));
 
-        Task task;
-        lock (_cleanupGate)
-        {
-            if (_cleaned) return;
-            task = EnsureCoverCoreAsync(album);
-            _coverTasks.Add(task);
-        }
-        try
-        {
-            await task.ConfigureAwait(false);
-        }
-        finally
-        {
-            lock (_cleanupGate)
-                _coverTasks.Remove(task);
-        }
+    private async Task CompleteCleanupAsync()
+    {
+        await _index.DrainAsync().ConfigureAwait(false);
+        await _search.DrainAndDisposeAsync().ConfigureAwait(false);
+        await _covers.DrainAndDisposeAsync().ConfigureAwait(false);
+        await _index.DisposeResourcesAsync().ConfigureAwait(false);
     }
 
-    private async Task EnsureCoverCoreAsync(LibraryAlbum album)
+    private void ApplyIndexUpdate(LibraryIndexUpdate update)
     {
-        album.CoverAttempted = true;
-        var version = Volatile.Read(ref _libraryVersion);
-
-        await _coverGate.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            if (album.Tracks.Count == 0) return;
-            var track = await _metadataReader.ReadAsync(album.Tracks[0].FilePath)
-                .ConfigureAwait(false);
-            if (_cleaned || version != Volatile.Read(ref _libraryVersion)) return;
-            if (track.AlbumArt is { Length: > 0 } art)
-            {
-                _syncContext.Send(_ =>
-                {
-                    if (_cleaned || !Albums.Contains(album)) return;
-                    album.CoverArt = art;
-                }, null);
-            }
-        }
-        catch
-        {
-            // 封面失败保持占位图。
-        }
-        finally
-        {
-            _coverGate.Release();
-        }
+        if (update.HasLibraryRoots is { } hasRoots) HasLibraryRoots = hasRoots;
+        if (update.UnavailableRootCount is { } unavailable) UnavailableRootCount = unavailable;
+        if (update.Grouping is { } grouping) PublishGrouping(grouping, update.PreserveSelection);
+        if (update.RecomputeSearch) _search.RecomputeAfterLibraryChange();
+        if (update.UpdateStatus) StatusText = BuildStatus();
     }
+
+    private void ClearSearchForNavigation()
+    {
+        if (_cleaned) return;
+        _search.CancelAndClear();
+        _navigation.ClearSearchContext();
+    }
+
+    private LibrarySearchSnapshot BuildSearchSnapshot()
+        => new(_index.LibraryVersion, Artists.ToArray(), Albums.ToArray(), _index.CreateTracksSnapshot());
 
     private void PublishGrouping(LibraryGroupingResult result, bool preserveSelection)
     {
-        var previousAlbums = new Dictionary<LibraryAlbumKey, LibraryAlbum>(
-            LibraryIdentity.AlbumComparer);
+        var previousAlbums = new Dictionary<LibraryAlbumKey, LibraryAlbum>(LibraryIdentity.AlbumComparer);
         foreach (var album in Albums)
             previousAlbums[LibraryIdentity.AlbumOf(album)] = album;
 
-        string? selectedArtistName = null;
-        LibraryAlbumKey? selectedAlbumKey = null;
-        if (preserveSelection)
-        {
-            selectedArtistName = SelectedArtist?.Name;
-            if (SelectedAlbum is not null)
-                selectedAlbumKey = LibraryIdentity.AlbumOf(SelectedAlbum);
-        }
+        var selectedArtistName = preserveSelection ? SelectedArtist?.Name : null;
+        LibraryAlbumKey? selectedAlbumKey = preserveSelection && SelectedAlbum is not null
+            ? LibraryIdentity.AlbumOf(SelectedAlbum) : null;
 
         foreach (var album in result.Albums)
         {
@@ -349,58 +291,32 @@ public sealed partial class LibraryViewModel : ObservableObject
         }
 
         Artists.Clear();
-        foreach (var artist in result.Artists)
-            Artists.Add(artist);
+        foreach (var artist in result.Artists) Artists.Add(artist);
         Albums.Clear();
-        foreach (var album in result.Albums)
-            Albums.Add(album);
+        foreach (var album in result.Albums) Albums.Add(album);
 
         if (preserveSelection)
-        {
-            if (selectedArtistName is not null)
-            {
-                SelectedArtist = result.Artists.FirstOrDefault(artist => string.Equals(
-                    artist.Name, selectedArtistName,
-                    StringComparison.CurrentCultureIgnoreCase));
-                if (SelectedArtist is null && Page == LibraryPage.ArtistDetail)
-                    Page = LibraryPage.Artists;
-            }
-
-            if (selectedAlbumKey is { } key)
-            {
-                SelectedAlbum = result.Albums.FirstOrDefault(album =>
-                    LibraryIdentity.AlbumComparer.Equals(
-                        LibraryIdentity.AlbumOf(album), key));
-                if (SelectedAlbum is null && Page == LibraryPage.AlbumDetail)
-                    Page = LibraryPage.Albums;
-            }
-        }
+            _navigation.ReconcileAfterGrouping(Artists, Albums, selectedArtistName, selectedAlbumKey);
 
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(ShowLibraryEmptyState));
         OnPropertyChanged(nameof(EmptyStateText));
     }
 
-    private static bool SameAlbumTracks(
-        IReadOnlyList<Track> left, IReadOnlyList<Track> right)
+    private void OnNavigationPropertyChanged(string propertyName)
     {
-        if (left.Count != right.Count) return false;
-        for (var i = 0; i < left.Count; i++)
-        {
-            var current = left[i];
-            var updated = right[i];
-            if (!string.Equals(current.FilePath, updated.FilePath,
-                    StringComparison.OrdinalIgnoreCase) ||
-                !string.Equals(current.Title, updated.Title, StringComparison.Ordinal) ||
-                !string.Equals(current.Artist, updated.Artist, StringComparison.Ordinal) ||
-                !string.Equals(current.Album, updated.Album, StringComparison.Ordinal) ||
-                current.Duration != updated.Duration ||
-                current.SampleRate != updated.SampleRate ||
-                current.TrackNumber != updated.TrackNumber ||
-                current.DiscNumber != updated.DiscNumber)
-                return false;
-        }
-        return true;
+        OnPropertyChanged(propertyName);
+        OnPropertyChanged(nameof(HeaderTitle));
+        if (propertyName != nameof(Page)) return;
+
+        OnPropertyChanged(nameof(IsArtistsPage));
+        OnPropertyChanged(nameof(IsAlbumsPage));
+        OnPropertyChanged(nameof(IsArtistDetailPage));
+        OnPropertyChanged(nameof(IsAlbumDetailPage));
+        OnPropertyChanged(nameof(IsSearchPage));
+        OnPropertyChanged(nameof(ShowLibraryEmptyState));
+        OnPropertyChanged(nameof(CanGoBack));
+        if (_statusReady) StatusText = FormatStatusForCurrentPage();
     }
 
     private string BuildStatus()
@@ -411,45 +327,43 @@ public sealed partial class LibraryViewModel : ObservableObject
 
     private string FormatStatusForCurrentPage()
     {
-        int watchUnavailable;
-        int cacheWriteFailed;
-        int refreshErrors;
-        lock (_stateGate)
-        {
-            watchUnavailable = _watchUnavailableRoots.Count;
-            cacheWriteFailed = _cacheWriteFailedRoots.Count;
-            refreshErrors = _refreshErrorCount;
-        }
-
+        var metrics = _index.GetStatusMetrics();
         var parts = new List<string>(5);
         if (Page is LibraryPage.Artists or LibraryPage.Albums)
-            parts.Add($"{Artists.Count} 位艺术家 · {Albums.Count} 张专辑 · {_tracksByPath.Count} 首");
-        if (UnavailableRootCount > 0)
-            parts.Add($"{UnavailableRootCount} 个文件夹不可用");
-        if (watchUnavailable > 0)
-            parts.Add("部分文件夹未能自动监控，请手动刷新");
-        if (cacheWriteFailed > 0)
-            parts.Add($"{cacheWriteFailed} 个缓存未保存");
-        if (refreshErrors > 0)
-            parts.Add("刷新失败");
-
+            parts.Add($"{Artists.Count} 位艺术家 · {Albums.Count} 张专辑 · {metrics.TrackCount} 首");
+        if (UnavailableRootCount > 0) parts.Add($"{UnavailableRootCount} 个文件夹不可用");
+        if (metrics.WatchUnavailableCount > 0) parts.Add("部分文件夹未能自动监控，请手动刷新");
+        if (metrics.CacheWriteFailedCount > 0) parts.Add($"{metrics.CacheWriteFailedCount} 个缓存未保存");
+        if (metrics.RefreshErrorCount > 0) parts.Add("刷新失败");
         return string.Join(" · ", parts);
     }
 
-    partial void OnPageChanged(LibraryPage value)
+    partial void OnIsScanningChanged(bool value) => OnPropertyChanged(nameof(EmptyStateText));
+    partial void OnHasLibraryRootsChanged(bool value) => OnPropertyChanged(nameof(EmptyStateText));
+
+    private static int FindTrackIndex(IReadOnlyList<Track> tracks, string filePath)
     {
-        if (_statusReady)
-            StatusText = FormatStatusForCurrentPage();
+        for (var i = 0; i < tracks.Count; i++)
+            if (string.Equals(tracks[i].FilePath, filePath, StringComparison.OrdinalIgnoreCase))
+                return i;
+        return -1;
     }
 
-    partial void OnIsScanningChanged(bool value)
-        => OnPropertyChanged(nameof(EmptyStateText));
-
-    partial void OnHasLibraryRootsChanged(bool value)
-        => OnPropertyChanged(nameof(EmptyStateText));
-
-    private static Track TrackFromEntry(LibraryCacheEntry entry) =>
-        new(entry.FilePath, entry.Title, entry.Artist, entry.Album, entry.Genre,
-            entry.Year, entry.SampleRate, null, entry.Duration, entry.TrackNumber,
-            entry.DiscNumber);
+    private static bool SameAlbumTracks(IReadOnlyList<Track> left, IReadOnlyList<Track> right)
+    {
+        if (left.Count != right.Count) return false;
+        for (var i = 0; i < left.Count; i++)
+        {
+            var a = left[i];
+            var b = right[i];
+            if (!string.Equals(a.FilePath, b.FilePath, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(a.Title, b.Title, StringComparison.Ordinal) ||
+                !string.Equals(a.Artist, b.Artist, StringComparison.Ordinal) ||
+                !string.Equals(a.Album, b.Album, StringComparison.Ordinal) ||
+                a.Duration != b.Duration || a.SampleRate != b.SampleRate ||
+                a.TrackNumber != b.TrackNumber || a.DiscNumber != b.DiscNumber)
+                return false;
+        }
+        return true;
+    }
 }

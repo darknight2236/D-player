@@ -14,6 +14,10 @@ namespace DPlayer.Views.Theming;
 /// </summary>
 internal static class WindowBackdropHelper
 {
+    private const int GwlStyle = -16;
+    private const int WsSysMenu = 0x00080000;
+    private const uint SwpFrameChangedFlags = 0x0027; // SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_FRAMECHANGED
+
     private const int SOk = 0;
     private const int DwmwaUseImmersiveDarkMode = 20;
     private const int DwmwaWindowCornerPreference = 33;
@@ -70,6 +74,7 @@ internal static class WindowBackdropHelper
             window.Background = Brushes.Transparent;
             SetHwndTargetBackgroundColor(hwnd, Colors.Transparent);
 
+            TryHideNativeCaptionButtons(window, hwnd);
             TrySetCommonDwmAttributes(hwnd, isDarkTheme, borderColorRef);
 
             var acrylicType = DwmsbtTransientWindow;
@@ -111,6 +116,30 @@ internal static class WindowBackdropHelper
         TryDwmSetIntAttribute(hwnd, DwmwaWindowCornerPreference, DwmwcpRound);
         if (borderColorRef is { } colorRef)
             TryDwmSetIntAttribute(hwnd, DwmwaBorderColor, colorRef);
+    }
+
+    private static void TryHideNativeCaptionButtons(Window window, nint hwnd)
+    {
+        // Win11 在 SingleBorderWindow + GlassFrameThickness(-1) + DWM Acrylic 下即使
+        // WindowChrome.UseAeroCaptionButtons=false 仍会在亚克力层绘制原生 — □ × 字形并透过半透标题栏；
+        // 移除 WS_SYSMENU 可彻底消除幽灵按钮，同时保留 WS_CAPTION/圆角/缩放/Snap。
+        var chrome = WindowChrome.GetWindowChrome(window);
+        if (chrome is null || chrome.UseAeroCaptionButtons)
+            return;
+
+        try
+        {
+            var style = GetWindowLong(hwnd, GwlStyle);
+            if ((style & WsSysMenu) != 0)
+            {
+                _ = SetWindowLong(hwnd, GwlStyle, style & ~WsSysMenu);
+                _ = SetWindowPos(hwnd, 0, 0, 0, 0, 0, SwpFrameChangedFlags);
+            }
+        }
+        catch
+        {
+            // 非致命样式清理兜底。
+        }
     }
 
     private static void TryDwmSetIntAttribute(nint hwnd, int attribute, int value)
@@ -197,4 +226,21 @@ internal static class WindowBackdropHelper
     [DllImport("dwmapi.dll")]
     private static extern int DwmIsCompositionEnabled(
         [MarshalAs(UnmanagedType.Bool)] out bool pfEnabled);
+
+    [DllImport("user32.dll")]
+    private static extern int GetWindowLong(nint hWnd, int nIndex);
+
+    [DllImport("user32.dll")]
+    private static extern int SetWindowLong(nint hWnd, int nIndex, int dwNewLong);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(
+        nint hWnd,
+        nint hWndInsertAfter,
+        int x,
+        int y,
+        int cx,
+        int cy,
+        uint uFlags);
 }

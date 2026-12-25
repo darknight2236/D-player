@@ -1,6 +1,6 @@
 <!--
-    Views/Controls/TitleBar.xaml —— 自绘无边框标题栏（Phase 17）。
-    配合 Window 上的 WindowStyle=None + WindowChrome(CaptionHeight=32) 使用。
+    Views/Controls/TitleBar.xaml —— 自绘标题栏（Phase 17 / Phase 41 升级）。
+    配合 Window 上的 WindowStyle=SingleBorderWindow + WindowChrome(CaptionHeight=36) 使用。
     按钮标 shell:WindowChrome.IsHitTestVisibleInChrome=True 以接收点击（否则被 caption 拖动吞掉）。
 -->
 <UserControl x:Class="DPlayer.Views.Controls.TitleBar"
@@ -8,40 +8,145 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:DPlayer.Views.Controls"
              xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-             Height="32" Background="{StaticResource BackgroundPrimary}">
-    <Grid>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="Auto"/>
-        </Grid.ColumnDefinitions>
-        <TextBlock Grid.Column="0"
-                   Text="{Binding Title, RelativeSource={RelativeSource AncestorType=local:TitleBar}}"
-                   Foreground="{StaticResource ForegroundPrimary}" FontSize="12"
-                   VerticalAlignment="Center" Margin="12,0,0,0"/>
-        <StackPanel Grid.Column="1" Orientation="Horizontal">
-            <Button x:Name="MinButton" Width="40" Height="32" Click="Minimize_Click"
-                    Focusable="False"
-                    shell:WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="最小化">
-                <Path Style="{StaticResource IconPath}" Width="12" Height="12"
-                      Data="{StaticResource Icon.Minus}" Stroke="{StaticResource ForegroundSecondary}"/>
-            </Button>
-            <Button x:Name="MaxRestoreButton" Width="40" Height="32" Click="MaxRestore_Click"
-                    Focusable="False"
-                    shell:WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="最大化/还原">
-                <Grid>
-                    <Path x:Name="MaxIcon" Style="{StaticResource IconPath}" Width="12" Height="12"
-                          Data="{StaticResource Icon.Maximize}" Stroke="{StaticResource ForegroundSecondary}"/>
-                    <Path x:Name="RestoreIcon" Style="{StaticResource IconPath}" Width="12" Height="12"
-                          Data="{StaticResource Icon.Restore}" Stroke="{StaticResource ForegroundSecondary}"
-                          Visibility="Collapsed"/>
-                </Grid>
-            </Button>
-            <Button x:Name="CloseButton" Width="40" Height="32" Click="Close_Click"
-                    Focusable="False"
-                    shell:WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="关闭">
-                <Path Style="{StaticResource IconPath}" Width="12" Height="12"
-                      Data="{StaticResource Icon.Close}" Stroke="{StaticResource ForegroundSecondary}"/>
-            </Button>
-        </StackPanel>
-    </Grid>
+             Height="36">
+    <UserControl.Resources>
+        <Style x:Key="TitleBarCaptionButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="34"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Margin" Value="2,0"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundSecondary}"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="5">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverFillBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundPrimary}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource PressedFillBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundPrimary}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="TitleBarCloseButtonStyle" TargetType="Button"
+               BasedOn="{StaticResource TitleBarCaptionButtonStyle}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="5">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource CloseButtonHoverBrush}"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource CloseButtonHoverBrush}"/>
+                                <Setter TargetName="bd" Property="Opacity" Value="0.85"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Border Background="{DynamicResource TitleBarBackground}"
+            BorderBrush="{DynamicResource BorderSubtleBrush}"
+            BorderThickness="0,0,0,1"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="0"
+                        Orientation="Horizontal"
+                        VerticalAlignment="Center"
+                        Margin="12,0,0,0">
+                <Border Width="18" Height="18"
+                        CornerRadius="5"
+                        Background="{DynamicResource PillAccentFillBrush}"
+                        BorderBrush="{DynamicResource PillAccentBorderBrush}"
+                        BorderThickness="1"
+                        Margin="0,0,8,0"
+                        VerticalAlignment="Center">
+                    <Path Style="{StaticResource IconPath}"
+                          Width="10" Height="10"
+                          StrokeThickness="2"
+                          Data="{StaticResource Icon.MusicNote}"
+                          Stroke="{DynamicResource PillAccentForeground}"/>
+                </Border>
+                <TextBlock Text="{Binding Title, RelativeSource={RelativeSource AncestorType=local:TitleBar}}"
+                           Foreground="{DynamicResource ForegroundPrimary}"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center"/>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1"
+                        Orientation="Horizontal"
+                        VerticalAlignment="Center"
+                        Margin="0,0,6,0">
+                <Button x:Name="MinButton"
+                        Style="{StaticResource TitleBarCaptionButtonStyle}"
+                        Click="Minimize_Click"
+                        shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                        ToolTip="最小化">
+                    <Path Style="{StaticResource IconPath}" Width="11" Height="11" StrokeThickness="1.5"
+                          Data="{StaticResource Icon.Minus}"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                </Button>
+                <Button x:Name="MaxRestoreButton"
+                        Style="{StaticResource TitleBarCaptionButtonStyle}"
+                        Click="MaxRestore_Click"
+                        shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                        ToolTip="最大化/还原">
+                    <Grid>
+                        <Path x:Name="MaxIcon" Style="{StaticResource IconPath}" Width="11" Height="11" StrokeThickness="1.5"
+                              Data="{StaticResource Icon.Maximize}"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        <Path x:Name="RestoreIcon" Style="{StaticResource IconPath}" Width="11" Height="11" StrokeThickness="1.5"
+                              Data="{StaticResource Icon.Restore}"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              Visibility="Collapsed"/>
+                    </Grid>
+                </Button>
+                <Button x:Name="CloseButton"
+                        Style="{StaticResource TitleBarCloseButtonStyle}"
+                        Click="Close_Click"
+                        shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                        ToolTip="关闭">
+                    <Path Style="{StaticResource IconPath}" Width="11" Height="11" StrokeThickness="1.5"
+                          Data="{StaticResource Icon.Close}"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                </Button>
+            </StackPanel>
+        </Grid>
+    </Border>
 </UserControl>

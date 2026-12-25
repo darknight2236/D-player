@@ -14,80 +14,111 @@
         xmlns:controls="clr-namespace:DPlayer.Views.Controls"
         xmlns:converters="clr-namespace:DPlayer.Converters"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        WindowStyle="None"
+        WindowStyle="SingleBorderWindow"
         Title="D-player"
         Width="800" Height="650"
         MinWidth="600" MinHeight="500"
-        Background="{StaticResource BackgroundPrimary}"
-        Foreground="{StaticResource ForegroundPrimary}"
+        Background="{DynamicResource ShellFallbackBackground}"
+        Foreground="{DynamicResource ForegroundPrimary}"
         WindowStartupLocation="Manual"
         Closing="Window_Closing"
         PreviewKeyDown="MainWindow_PreviewKeyDown">
     <shell:WindowChrome.WindowChrome>
-        <shell:WindowChrome CaptionHeight="32" UseAeroCaptionButtons="False" GlassFrameThickness="0"/>
+        <shell:WindowChrome CaptionHeight="36" UseAeroCaptionButtons="False" ResizeBorderThickness="6" CornerRadius="0"/>
     </shell:WindowChrome.WindowChrome>
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
         <converters:InverseBooleanToVisibilityConverter x:Key="InverseBoolToVisibility"/>
+        <Style x:Key="SubtleVerticalSplitterStyle" TargetType="GridSplitter">
+            <Setter Property="Width" Value="5"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Stretch"/>
+            <Setter Property="Cursor" Value="SizeWE"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="GridSplitter">
+                        <Border Background="Transparent">
+                            <Border x:Name="line"
+                                    Width="1"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Stretch"
+                                    Background="Transparent"
+                                    SnapsToDevicePixels="True"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="line" Property="Background" Value="{DynamicResource BorderInteractiveBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsDragging" Value="True">
+                                <Setter TargetName="line" Property="Background" Value="{DynamicResource BorderAccentBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
-    <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
+    <Border x:Name="ShellSurfaceRoot" Background="{DynamicResource ShellGlassOverlayBrush}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
 
-        <controls:TitleBar Grid.Row="0" Title="D-player" ShowMaximize="True"/>
+            <controls:TitleBar Grid.Row="0" Title="D-player" ShowMaximize="True"/>
 
-        <Grid x:Name="ContentGrid" Grid.Row="1" SizeChanged="ContentGrid_SizeChanged">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition x:Name="SidebarCol" Width="160" MinWidth="120"/>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition x:Name="TrackInfoCol" Width="220" MinWidth="160"/>
-            </Grid.ColumnDefinitions>
+            <Grid x:Name="ContentGrid" Grid.Row="1" SizeChanged="ContentGrid_SizeChanged">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="SidebarCol" Width="160" MinWidth="120"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition x:Name="TrackInfoCol" Width="220" MinWidth="160"/>
+                </Grid.ColumnDefinitions>
 
-            <controls:PlaylistsSidebarView Grid.Column="0"
-                                            DataContext="{Binding Playlists}"/>
-            <GridSplitter Grid.Column="1"
-                          Width="4"
-                          Background="Transparent"
-                          HorizontalAlignment="Center"
-                          VerticalAlignment="Stretch"
-                          Cursor="SizeWE"
-                          DragDelta="SidebarSplitter_DragDelta"/>
-            <!-- 初始化/导航恢复完成前不渲染中间内容，避免先闪歌单再切库详情 -->
-            <Grid Grid.Column="2"
-                  Visibility="{Binding IsInitialized, Converter={StaticResource BoolToVisibility}}">
-                <controls:PlaylistView DataContext="{Binding Playlists.ViewedPlaylist}"
-                                       Visibility="{Binding DataContext.IsLibraryViewActive,
-                                                    RelativeSource={RelativeSource AncestorType=Window},
-                                                    Converter={StaticResource InverseBoolToVisibility}}"/>
-                <controls:LibraryView x:Name="LibraryPanel"
-                                      DataContext="{Binding Library}"
-                                      Visibility="{Binding DataContext.IsLibraryViewActive,
-                                                   RelativeSource={RelativeSource AncestorType=Window},
-                                                   Converter={StaticResource BoolToVisibility}}"/>
+                <controls:PlaylistsSidebarView Grid.Column="0"
+                                                DataContext="{Binding Playlists}"/>
+                <GridSplitter Grid.Column="1"
+                              Style="{StaticResource SubtleVerticalSplitterStyle}"
+                              DragDelta="SidebarSplitter_DragDelta"/>
+                <!-- 初始化/导航恢复完成前不渲染中间内容，避免先闪歌单再切库详情 -->
+                <Grid Grid.Column="2"
+                      Background="{DynamicResource ContentRegionBackground}"
+                      Visibility="{Binding IsInitialized, Converter={StaticResource BoolToVisibility}}">
+                    <controls:PlaylistView DataContext="{Binding Playlists.ViewedPlaylist}"
+                                           Visibility="{Binding DataContext.IsLibraryViewActive,
+                                                        RelativeSource={RelativeSource AncestorType=Window},
+                                                        Converter={StaticResource InverseBoolToVisibility}}"/>
+                    <controls:LibraryView x:Name="LibraryPanel"
+                                          DataContext="{Binding Library}"
+                                          Visibility="{Binding DataContext.IsLibraryViewActive,
+                                                       RelativeSource={RelativeSource AncestorType=Window},
+                                                       Converter={StaticResource BoolToVisibility}}"/>
+                </Grid>
+                <GridSplitter Grid.Column="3"
+                              Style="{StaticResource SubtleVerticalSplitterStyle}"
+                              DragDelta="TrackInfoSplitter_DragDelta"/>
+                <controls:TrackInfoView Grid.Column="4"
+                                         VerticalAlignment="Stretch"
+                                         DataContext="{Binding Player}"/>
             </Grid>
-            <GridSplitter Grid.Column="3"
-                          Width="4"
-                          Background="Transparent"
-                          HorizontalAlignment="Center"
-                          VerticalAlignment="Stretch"
-                          Cursor="SizeWE"
-                          DragDelta="TrackInfoSplitter_DragDelta"/>
-            <controls:TrackInfoView Grid.Column="4"
-                                     VerticalAlignment="Stretch"
-                                     DataContext="{Binding Player}"/>
+
+            <!-- Phase 38: 窗口内右锚定正在播放队列覆盖抽屉（位于主内容区顶层、PlayerBar 上方） -->
+            <controls:PlayQueueDrawer x:Name="PlayQueueDrawerOverlay"
+                                      Grid.Row="1"
+                                      DataContext="{Binding}"
+                                      Visibility="{Binding IsPlayQueueOpen, Converter={StaticResource BoolToVisibility}}"/>
+
+            <controls:PlayerBar x:Name="MainPlayerBar" Grid.Row="2" DataContext="{Binding Player}"/>
+
+            <!-- 低亮度斜向玻璃折射微光层（不拦截任何输入事件） -->
+            <Border Grid.RowSpan="3"
+                    Panel.ZIndex="90"
+                    IsHitTestVisible="False"
+                    Background="{DynamicResource AeroSheenBrush}"/>
         </Grid>
-
-        <!-- Phase 38: 窗口内右锚定正在播放队列覆盖抽屉（位于主内容区顶层、PlayerBar 上方） -->
-        <controls:PlayQueueDrawer x:Name="PlayQueueDrawerOverlay"
-                                  Grid.Row="1"
-                                  DataContext="{Binding}"
-                                  Visibility="{Binding IsPlayQueueOpen, Converter={StaticResource BoolToVisibility}}"/>
-
-        <controls:PlayerBar x:Name="MainPlayerBar" Grid.Row="2" DataContext="{Binding Player}"/>
-    </Grid>
+    </Border>
 </Window>

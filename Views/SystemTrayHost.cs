@@ -188,7 +188,7 @@ internal sealed class SystemTrayHost : IDisposable
                 <Style x:Key="TraySepStyle" TargetType="Separator">
                     <Setter Property="Height" Value="1"/>
                     <Setter Property="Margin" Value="6,4"/>
-                    <Setter Property="Background" Value="{DynamicResource BackgroundTertiary}"/>
+                    <Setter Property="Background" Value="{DynamicResource BorderSubtleBrush}"/>
                     <Setter Property="Template">
                         <Setter.Value>
                             <ControlTemplate TargetType="Separator">
@@ -205,7 +205,7 @@ internal sealed class SystemTrayHost : IDisposable
                     <Setter Property="Template">
                         <Setter.Value>
                             <ControlTemplate TargetType="MenuItem">
-                                <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="3" Padding="{TemplateBinding Padding}">
+                                <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="20"/>
@@ -226,7 +226,7 @@ internal sealed class SystemTrayHost : IDisposable
                                             <Condition Property="IsHighlighted" Value="True"/>
                                             <Condition Property="IsEnabled" Value="True"/>
                                         </MultiTrigger.Conditions>
-                                        <Setter TargetName="bd" Property="Background" Value="{DynamicResource BackgroundTertiary}"/>
+                                        <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverFillBrush}"/>
                                     </MultiTrigger>
                                     <Trigger Property="IsEnabled" Value="False">
                                         <Setter Property="Foreground" Value="{DynamicResource ForegroundDisabled}"/>
@@ -237,9 +237,9 @@ internal sealed class SystemTrayHost : IDisposable
                     </Setter>
                 </Style>
                 <Style x:Key="TrayMenuStyle" TargetType="ContextMenu">
-                    <Setter Property="Background" Value="{DynamicResource BackgroundSecondary}"/>
+                    <Setter Property="Background" Value="{DynamicResource SurfacePopupBackground}"/>
                     <Setter Property="Foreground" Value="{DynamicResource ForegroundPrimary}"/>
-                    <Setter Property="BorderBrush" Value="{DynamicResource BackgroundTertiary}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource BorderElevationBrush}"/>
                     <Setter Property="BorderThickness" Value="1"/>
                     <Setter Property="Padding" Value="4"/>
                     <Setter Property="ItemContainerStyle" Value="{StaticResource TrayItemStyle}"/>
@@ -247,7 +247,7 @@ internal sealed class SystemTrayHost : IDisposable
                         <Setter.Value>
                             <ControlTemplate TargetType="ContextMenu">
                                 <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                        BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                        BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
                                     <ItemsPresenter/>
                                 </Border>
                             </ControlTemplate>

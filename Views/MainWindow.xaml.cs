@@ -9,6 +9,7 @@ using DPlayer.Services;
 using DPlayer.ViewModels;
 using DPlayer.Views.Controls;
 using DPlayer.Views.Dialogs;
+using DPlayer.Views.Theming;
 
 namespace DPlayer.Views;
 
@@ -108,6 +109,7 @@ public partial class MainWindow : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
+        ThemeManager.RegisterWindow(this);
 
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == nint.Zero) return;

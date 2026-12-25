@@ -21,15 +21,11 @@ public sealed class DropInsertionAdorner : Adorner
 {
     private readonly ListBox _listBox;
     private int _insertIndex;
-    private readonly Pen _pen;
 
     public DropInsertionAdorner(ListBox listBox) : base(listBox)
     {
         _listBox = listBox;
         IsHitTestVisible = false; // 不拦截鼠标事件
-        var brush = (Brush)Application.Current.FindResource("AccentPrimary");
-        _pen = new Pen(brush, 2.0);
-        _pen.Freeze();
     }
 
     /// <summary>更新插入位置；触发 InvalidateVisual 重画。</summary>
@@ -60,9 +56,14 @@ public sealed class DropInsertionAdorner : Adorner
             y = rect.Top;
         }
 
+        var brush = Application.Current?.TryFindResource("AccentPrimary") as Brush;
+        if (brush is null) return;
+        var pen = new Pen(brush, 2.0);
+        if (pen.CanFreeze) pen.Freeze();
+
         double left = 4;
         double right = _listBox.ActualWidth - 4;
-        drawingContext.DrawLine(_pen, new Point(left, y), new Point(right, y));
+        drawingContext.DrawLine(pen, new Point(left, y), new Point(right, y));
     }
 
     private Rect GetContainerRect(ListBoxItem item)

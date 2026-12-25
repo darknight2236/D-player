@@ -61,6 +61,13 @@ internal static class VisualTreeHelpers
 
     internal static void PreserveMultiSelectionOnRightClick(ListBox listBox, ListBoxItem item)
     {
+        // 单选模式不能调用 SelectedItems.Clear()，直接切换 SelectedItem
+        if (listBox.SelectionMode == SelectionMode.Single)
+        {
+            listBox.SelectedItem = item.DataContext;
+            return;
+        }
+
         // 未选中项右键时自动单选该行；已处于多选集合内则保留多选不塌选
         if (!item.IsSelected)
         {

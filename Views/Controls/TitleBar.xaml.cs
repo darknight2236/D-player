@@ -1,15 +1,22 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Shell;
 
 namespace DPlayer.Views.Controls;
 
 /// <summary>
-/// 自绘无边框标题栏（Phase 17）。依赖属性 Title / ShowMaximize。
-/// 动作经 SystemCommands 作用于父 Window；最大化时按 WorkArea 差值补边距防内容贴屏边；Maximized 时切换 Maximize/Restore 图标。
+/// 自绘标题栏（Phase 17 / Phase 41 升级）。依赖属性 Title / ShowMaximize。
+/// 动作经 SystemCommands 作用于父 Window；SingleBorderWindow 最大化时仅补偿 DWM 隐藏 resize frame 溢出，
+/// WindowStyle.None 保留原有 WorkArea 差值逻辑；Maximized 时切换 Maximize/Restore 图标。
 /// </summary>
 public partial class TitleBar : UserControl
 {
+    private const int SmCxSizeFrame = 32;
+    private const int SmCySizeFrame = 33;
+    private const int SmCxPaddedBorder = 92;
+
     public static readonly DependencyProperty TitleProperty =
         DependencyProperty.Register(nameof(Title), typeof(string), typeof(TitleBar), new PropertyMetadata(string.Empty));
 
@@ -35,15 +42,28 @@ public partial class TitleBar : UserControl
     {
         InitializeComponent();
         Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        if (_window is not null)
+            _window.StateChanged -= OnWindowStateChanged;
+
         _window = Window.GetWindow(this);
         if (_window is null) return;
         _window.StateChanged += OnWindowStateChanged;
         ApplyShowMaximize();
         ApplyWindowState();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        if (_window is not null)
+        {
+            _window.StateChanged -= OnWindowStateChanged;
+            _window = null;
+        }
     }
 
     private static void OnShowMaximizeChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -72,18 +92,36 @@ public partial class TitleBar : UserControl
                 root.Margin = new Thickness(0);
                 return;
             }
-            // 无边框窗最大化会铺满整显示器（四周含隐藏 resize 边框）并被 DWM 裁到工作区。
-            // 用「工作区偏移 + 隐藏边框厚度」的常量式边距，使内容恰好填满工作区；
-            // 不读窗口实际边界，避免布局时序导致 right/bottom 边距偏大（大片留空）。
-            var rb = SystemParameters.WindowResizeBorderThickness;
-            var wa = SystemParameters.WorkArea;
-            root.Margin = new Thickness(
-                wa.Left + rb.Left,
-                wa.Top + rb.Top,
-                SystemParameters.PrimaryScreenWidth - wa.Right + rb.Right,
-                SystemParameters.PrimaryScreenHeight - wa.Bottom + rb.Bottom);
+
+            if (_window.WindowStyle == WindowStyle.None)
+            {
+                // 旧版无边框窗最大化会铺满整显示器（四周含隐藏 resize 边框）并被 DWM 裁到工作区。
+                // 用「工作区偏移 + 隐藏边框厚度」的常量式边距，使内容恰好填满工作区。
+                var rb = SystemParameters.WindowResizeBorderThickness;
+                var wa = SystemParameters.WorkArea;
+                root.Margin = new Thickness(
+                    wa.Left + rb.Left,
+                    wa.Top + rb.Top,
+                    SystemParameters.PrimaryScreenWidth - wa.Right + rb.Right,
+                    SystemParameters.PrimaryScreenHeight - wa.Bottom + rb.Bottom);
+                return;
+            }
+
+            // SingleBorderWindow + WindowChrome：DWM 已自动把最大化窗口对齐到当前显示器工作区，
+            // 只需补偿被裁掉的隐藏 resize frame 溢出厚度，避免底部出现任务栏高度空隙。
+            var dpi = VisualTreeHelper.GetDpi(_window);
+            var scaleX = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
+            var scaleY = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
+            var dpiX = (uint)Math.Max(96, Math.Round(dpi.PixelsPerInchX));
+            var dpiY = (uint)Math.Max(96, Math.Round(dpi.PixelsPerInchY));
+            var frameDipX = (GetSystemMetricsForDpi(SmCxSizeFrame, dpiX) + GetSystemMetricsForDpi(SmCxPaddedBorder, dpiX)) / scaleX;
+            var frameDipY = (GetSystemMetricsForDpi(SmCySizeFrame, dpiY) + GetSystemMetricsForDpi(SmCxPaddedBorder, dpiY)) / scaleY;
+            root.Margin = new Thickness(frameDipX, frameDipY, frameDipX, frameDipY);
         }
     }
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetricsForDpi(int nIndex, uint dpi);
 
     private void Minimize_Click(object sender, RoutedEventArgs e)
     {

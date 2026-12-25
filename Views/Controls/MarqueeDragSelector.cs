@@ -413,22 +413,11 @@ internal sealed class MarqueeDragSelector : IDisposable
 
     private sealed class DragSelectionAdorner : Adorner
     {
-        private readonly Brush _fill;
-        private readonly Pen _pen;
         private Rect _rect;
 
         public DragSelectionAdorner(UIElement adornedElement) : base(adornedElement)
         {
             IsHitTestVisible = false;
-            var accent = Application.Current?.TryFindResource("AccentPrimary") as SolidColorBrush;
-            var baseColor = accent?.Color ?? Color.FromRgb(0x9A, 0x6B, 0xFF);
-            var fillBrush = new SolidColorBrush(Color.FromArgb(40, baseColor.R, baseColor.G, baseColor.B));
-            fillBrush.Freeze();
-            _fill = fillBrush;
-            var borderBrush = new SolidColorBrush(Color.FromArgb(200, baseColor.R, baseColor.G, baseColor.B));
-            borderBrush.Freeze();
-            _pen = new Pen(borderBrush, 1.0);
-            _pen.Freeze();
         }
 
         public void Update(Rect rect)
@@ -441,13 +430,23 @@ internal sealed class MarqueeDragSelector : IDisposable
         protected override void OnRender(DrawingContext drawingContext)
         {
             if (_rect.Width <= 0 || _rect.Height <= 0) return;
+
+            var accent = Application.Current?.TryFindResource("AccentPrimary") as SolidColorBrush;
+            var baseColor = accent?.Color ?? Color.FromRgb(0xA9, 0x8C, 0xFF);
+            var fillBrush = new SolidColorBrush(Color.FromArgb(40, baseColor.R, baseColor.G, baseColor.B));
+            fillBrush.Freeze();
+            var borderBrush = new SolidColorBrush(Color.FromArgb(200, baseColor.R, baseColor.G, baseColor.B));
+            borderBrush.Freeze();
+            var pen = new Pen(borderBrush, 1.0);
+            pen.Freeze();
+
             // 半像素对齐让 1px 选框边框在 100% DPI 下也清晰锐利
             var aligned = new Rect(
                 Math.Floor(_rect.X) + 0.5,
                 Math.Floor(_rect.Y) + 0.5,
                 Math.Max(1.0, Math.Floor(_rect.Width) - 1.0),
                 Math.Max(1.0, Math.Floor(_rect.Height) - 1.0));
-            drawingContext.DrawRectangle(_fill, _pen, aligned);
+            drawingContext.DrawRectangle(fillBrush, pen, aligned);
         }
     }
 }

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using DPlayer.Configuration;
 using DPlayer.Extensions;
+using DPlayer.Models;
 using DPlayer.Services;
 using DPlayer.ViewModels;
 
@@ -79,12 +80,31 @@ public partial class App : Application
         // queue 持久化已下沉到 MainViewModel.InitializeAsync/CleanupAsync, 不再在此显式拉取。
         var vm = _services.GetRequiredService<MainViewModel>();
         var persistence = _services.GetRequiredService<ISettingsPersistence>();
+
+        // 避免在 UI DispatcherSynchronizationContext 上直接阻塞 LoadAsync 引发死锁
+        var themeMode = AppThemeMode.Dark;
+        var enableAcrylic = true;
+        try
+        {
+            var settings = Task.Run(() => persistence.LoadAsync()).GetAwaiter().GetResult();
+            themeMode = AppThemeModes.Parse(settings.ThemeMode);
+            enableAcrylic = settings.EnableAcrylicBackdrop;
+        }
+        catch
+        {
+            // 设置读取失败时回落默认深色 + 亚克力材质，不阻塞启动
+        }
+
+        Views.Theming.ThemeManager.Initialize(themeMode, enableAcrylic);
+
         var mainWindow = new Views.MainWindow(vm, persistence, activateMsg);
         mainWindow.Show();
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        Views.Theming.ThemeManager.Shutdown();
+
         // 触发 Singleton 服务的 Dispose(NAudioPlaybackService 借此释放音频设备)
         (_services as IDisposable)?.Dispose();
         _services = null;

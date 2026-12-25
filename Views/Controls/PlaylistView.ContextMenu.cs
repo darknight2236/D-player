@@ -16,12 +16,7 @@ public partial class PlaylistView
     {
         if (sender is not ListBoxItem item) return;
 
-        // 未选中项右键时自动单选该行；已处于多选集合内则保留多选不塌选
-        if (!item.IsSelected)
-        {
-            QueueList.SelectedItems.Clear();
-            item.IsSelected = true;
-        }
+        VisualTreeHelpers.PreserveMultiSelectionOnRightClick(QueueList, item);
     }
 
     private void EnqueueNextMenuItem_Click(object sender, RoutedEventArgs e)

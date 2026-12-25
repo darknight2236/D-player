@@ -31,7 +31,7 @@ public partial class LibraryView
         return dataContext switch
         {
             MediaTrack track => new[] { track },
-            LibraryAlbumTrackRow row => new[] { row.Track },
+            LibraryAlbumTrackRow => CollectSelectedAlbumTracks(sender),
             LibraryAlbum album => album.Tracks,
             LibraryArtist artist => artist.Tracks,
             _ when _vm?.SelectedAlbum is { Tracks.Count: > 0 } selectedAlbum => selectedAlbum.Tracks,

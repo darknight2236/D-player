@@ -275,7 +275,10 @@ public partial class LibraryView : UserControl
         if (VisualTreeHelpers.FindAncestor<ListBoxItem>(source) is not null) return;
         if (VisualTreeHelpers.FindAncestor<ScrollBar>(source) is not null) return;
 
-        list.SelectedItem = null;
+        if (list.SelectionMode == SelectionMode.Single)
+            list.SelectedItem = null;
+        else
+            list.UnselectAll();
     }
 
     private void Back_Click(object sender, RoutedEventArgs e) => _vm?.Back();
@@ -465,14 +468,17 @@ public partial class LibraryView : UserControl
 
     private void AddTrackToPlaylist_Click(object sender, RoutedEventArgs e)
     {
-        var track = (sender as FrameworkElement)?.DataContext switch
+        var dataContext = (sender as FrameworkElement)?.DataContext;
+        if (dataContext is LibraryAlbumTrackRow)
         {
-            MediaTrack t => t,
-            LibraryAlbumTrackRow row => row.Track,
-            _ => null,
-        };
-        if (track is null) return;
-        ShowAddToPlaylistDialog(new[] { track });
+            var selected = CollectSelectedAlbumTracks(sender);
+            if (selected.Count > 0)
+                ShowAddToPlaylistDialog(selected);
+            return;
+        }
+
+        if (dataContext is MediaTrack track)
+            ShowAddToPlaylistDialog(new[] { track });
     }
 
     private void ShowAddToPlaylistDialog(IReadOnlyList<MediaTrack> tracks)

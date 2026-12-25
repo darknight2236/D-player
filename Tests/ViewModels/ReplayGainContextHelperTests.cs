@@ -109,4 +109,61 @@ public sealed class ReplayGainContextHelperTests
         Assert.False(trackOnlyGroup.ForceRetryFailed);
         Assert.Equal(new[] { blank.FilePath, soloNamed.FilePath }, trackOnlyGroup.FilePaths);
     }
+
+    [Fact]
+    public void BuildForAlbumSelection_FullNamedAlbumComputesAlbumGain_SubsetAndUnknownStayTrackOnly()
+    {
+        var d1 = MakeTrack(@"C:\Music\Box\Disc 1\01.flac", "Box Set (Disc 1)", "T1");
+        var d2 = MakeTrack(@"C:\Music\Box\Disc 1\02.flac", "Box Set (Disc 1)", "T2");
+        var d3 = MakeTrack(@"C:\Music\Box\Disc 2\01.flac", "Box Set (Disc 2)", "T3");
+        var album = new LibraryAlbum("Box Set", "Artist", isUnknown: false, year: 2024, [d1, d2, d3]);
+
+        // 1) 选中部分多首曲目 → 仅计算单曲增益（保留 ForceRetryFailed=true，避免用部分曲目污染专辑增益）
+        Assert.False(ReplayGainContextHelper.IsFullNamedAlbumSelection(album, [d1, d2]));
+        Assert.False(ReplayGainContextHelper.IsFullAlbumTrackSelection(album, [d1, d2]));
+        var subsetReq = ReplayGainContextHelper.BuildForAlbumSelection(album, [d1, d2]);
+        var subsetGroup = Assert.Single(subsetReq.Groups);
+        Assert.Null(subsetGroup.AlbumKey);
+        Assert.False(subsetGroup.ComputeAlbumGain);
+        Assert.True(subsetGroup.ForceRetryFailed);
+        Assert.Equal(new[] { d1.FilePath, d2.FilePath }, subsetGroup.FilePaths);
+
+        // 2) 选中整张具名多碟专辑的全部曲目（哪怕选择顺序乱序）→ 按完整专辑顺序计算单曲+专辑增益
+        Assert.True(ReplayGainContextHelper.IsFullNamedAlbumSelection(album, [d3, d1, d2]));
+        Assert.True(ReplayGainContextHelper.IsFullAlbumTrackSelection(album, [d3, d1, d2]));
+        var fullReq = ReplayGainContextHelper.BuildForAlbumSelection(album, [d3, d1, d2]);
+        var fullGroup = Assert.Single(fullReq.Groups);
+        Assert.Equal("Box Set", fullGroup.AlbumKey);
+        Assert.True(fullGroup.ComputeAlbumGain);
+        Assert.True(fullGroup.ForceRetryFailed);
+        Assert.Equal(new[] { d1.FilePath, d2.FilePath, d3.FilePath }, fullGroup.FilePaths);
+
+        // 3) 未知专辑即使全选所有曲目 → 依然只计算单曲增益，不合并为专辑增益
+        var u1 = MakeTrack(@"C:\Music\Loose\01.mp3", null, "U1");
+        var u2 = MakeTrack(@"C:\Music\Loose\02.mp3", "", "U2");
+        var unknownAlbum = new LibraryAlbum("未知专辑", "未知艺术家", isUnknown: true, year: null, [u1, u2]);
+        Assert.False(ReplayGainContextHelper.IsFullNamedAlbumSelection(unknownAlbum, [u1, u2]));
+        Assert.True(ReplayGainContextHelper.IsFullAlbumTrackSelection(unknownAlbum, [u1, u2]));
+        var unknownReq = ReplayGainContextHelper.BuildForAlbumSelection(unknownAlbum, [u1, u2]);
+        var unknownGroup = Assert.Single(unknownReq.Groups);
+        Assert.Null(unknownGroup.AlbumKey);
+        Assert.False(unknownGroup.ComputeAlbumGain);
+        Assert.True(unknownGroup.ForceRetryFailed);
+        Assert.Equal(new[] { u1.FilePath, u2.FilePath }, unknownGroup.FilePaths);
+
+        // 4) 单曲具名专辑仅选该曲目 → IsFullNamedAlbumSelection=false，走单曲扫描
+        var singleTrack = MakeTrack(@"C:\Music\Single\01.flac", "My Single", "S1");
+        var singleAlbum = new LibraryAlbum("My Single", "Artist", isUnknown: false, year: 2024, [singleTrack]);
+        Assert.False(ReplayGainContextHelper.IsFullNamedAlbumSelection(singleAlbum, [singleTrack]));
+        Assert.True(ReplayGainContextHelper.IsFullAlbumTrackSelection(singleAlbum, [singleTrack]));
+        var singleReq = ReplayGainContextHelper.BuildForAlbumSelection(singleAlbum, [singleTrack]);
+        var singleGroup = Assert.Single(singleReq.Groups);
+        Assert.False(singleGroup.ComputeAlbumGain);
+        Assert.True(singleGroup.ForceRetryFailed);
+        Assert.Equal(new[] { singleTrack.FilePath }, singleGroup.FilePaths);
+
+        // 5) 空选择 → 返回空请求
+        var emptyReq = ReplayGainContextHelper.BuildForAlbumSelection(album, []);
+        Assert.Empty(emptyReq.Groups);
+    }
 }

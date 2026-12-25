@@ -81,6 +81,87 @@ public static class ReplayGainContextHelper
     }
 
     /// <summary>
+    /// 判定在专辑详情页中所选曲目是否覆盖了一张多曲具名专辑的全部有效曲目。
+    /// 未知专辑或单曲专辑返回 false，避免错误合并或覆盖单曲扫描语义。
+    /// </summary>
+    public static bool IsFullNamedAlbumSelection(
+        LibraryAlbum? album,
+        IReadOnlyList<Track> selectedTracks)
+    {
+        ArgumentNullException.ThrowIfNull(selectedTracks);
+
+        if (album is null || album.IsUnknown || album.Tracks.Count < 2)
+            return false;
+
+        var albumPaths = CollectDistinctPaths(album.Tracks);
+        if (albumPaths.Count < 2)
+            return false;
+
+        var selectedPaths = CollectDistinctPaths(selectedTracks);
+        return CoversAllPaths(selectedPaths, albumPaths);
+    }
+
+    /// <summary>
+    /// 判定在专辑详情页中所选曲目是否已覆盖当前专辑页面的全部有效曲目（不区分具名或未知专辑）。
+    /// </summary>
+    public static bool IsFullAlbumTrackSelection(
+        LibraryAlbum? album,
+        IReadOnlyList<Track> selectedTracks)
+    {
+        ArgumentNullException.ThrowIfNull(selectedTracks);
+
+        if (album is null || album.Tracks.Count == 0)
+            return false;
+
+        var albumPaths = CollectDistinctPaths(album.Tracks);
+        if (albumPaths.Count == 0)
+            return false;
+
+        var selectedPaths = CollectDistinctPaths(selectedTracks);
+        return CoversAllPaths(selectedPaths, albumPaths);
+    }
+
+    /// <summary>
+    /// 为专辑详情页中的单选/多选/全选曲目构建手动扫描请求：
+    /// - 选中具名多曲专辑的全部曲目时，按完整专辑计算单曲与专辑增益；
+    /// - 选中单曲、专辑子集或未知专辑曲目时，仅计算所选曲目的单曲增益（不写入不完整的专辑增益）。
+    /// 用户显式点选的曲目始终允许重试历史失败项（ForceRetryFailed = true）。
+    /// </summary>
+    public static ReplayGainScanRequest BuildForAlbumSelection(
+        LibraryAlbum album,
+        IReadOnlyList<Track> selectedTracks)
+    {
+        ArgumentNullException.ThrowIfNull(album);
+        ArgumentNullException.ThrowIfNull(selectedTracks);
+
+        var selectedPaths = CollectDistinctPaths(selectedTracks);
+        if (selectedPaths.Count == 0)
+            return new ReplayGainScanRequest(Array.Empty<ReplayGainScanGroup>());
+
+        var albumPaths = CollectDistinctPaths(album.Tracks);
+        if (!album.IsUnknown && albumPaths.Count >= 2 && CoversAllPaths(selectedPaths, albumPaths))
+        {
+            return new ReplayGainScanRequest(
+            [
+                new ReplayGainScanGroup(
+                    AlbumKey: album.Title,
+                    ComputeAlbumGain: true,
+                    ForceRetryFailed: true,
+                    FilePaths: albumPaths)
+            ]);
+        }
+
+        return new ReplayGainScanRequest(
+        [
+            new ReplayGainScanGroup(
+                AlbumKey: null,
+                ComputeAlbumGain: false,
+                ForceRetryFailed: true,
+                FilePaths: selectedPaths)
+        ]);
+    }
+
+    /// <summary>
     /// 为单曲构建强制重扫请求（仅计算单曲增益，允许重试历史失败项）。
     /// </summary>
     public static ReplayGainScanRequest BuildForSingleTrack(Track track)
@@ -173,6 +254,21 @@ public static class ReplayGainContextHelper
             return false;
 
         return LibraryIdentity.AlbumComparer.Equals(targetAlbum, LibraryIdentity.AlbumOf(neighbor));
+    }
+
+    private static bool CoversAllPaths(List<string> selectedPaths, List<string> albumPaths)
+    {
+        if (selectedPaths.Count < albumPaths.Count)
+            return false;
+
+        var selectedSet = new HashSet<string>(selectedPaths, StringComparer.OrdinalIgnoreCase);
+        foreach (var path in albumPaths)
+        {
+            if (!selectedSet.Contains(path))
+                return false;
+        }
+
+        return true;
     }
 
     private static List<string> CollectDistinctPaths(IReadOnlyList<Track> tracks)

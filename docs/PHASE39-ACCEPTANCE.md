@@ -93,3 +93,16 @@ all requested steps passed.
   - Task 6 修复了在途 `ArmCandidateAsync` 恢复后读取最新 `_armedPreferAlbumGain`（`4160e9c`）；
   - Task 8 修复了 `LibraryView.xaml` 600px 窄窗下底部扫描横幅取消按钮裁切问题（`fa8c831`）。
 - **独立 `pro` 级全分支终审**（`207db3b..fa8c831`）：0 Critical，1 项跨任务 Important（与实机 UIA 第 6 步同步命中：`ClearCacheAsync` 未将扫描快照重置回 `Idle`），经单一修复提交 `a509c59`（新增 `ReplayGainScanCoordinator.ResetAfterClear()` + 离线解码缓冲按声道帧对齐 + `_isClosed` `volatile`）彻底闭环并通过范围复审（`APPROVED`）与实机 UIA 全绿复测。
+
+---
+
+## 6. 合并后体验补强（2026-12-25：专辑详情页多选与整张专辑响度扫描）
+
+针对专辑详情页此前仅能单选曲目扫描、扫描整张专辑需退回总览页的痛点完成补强：
+
+- **Core**：`ReplayGainContextHelper` 新增 `IsFullNamedAlbumSelection` / `IsFullAlbumTrackSelection` / `BuildForAlbumSelection`（具名多曲专辑全选时自动按完整专辑计算单曲+专辑增益，部分多选或未知专辑保持仅算单曲增益且不覆盖/污染已有专辑增益，允许重试失败项）；`ReplayGainContextHelperTests` 新增 1 条覆盖 5 种选区场景的单元测试（默认测试总数 **733**，含 9 条真实音频合计 **742**）。
+- **WPF（`LibraryView`）**：
+  - 专辑详情页头部「播放全部」旁新增次级按钮「扫描专辑响度」（`ScanAlbumReplayGainButton`，`Focusable="False"` 防焦点陷阱）；
+  - `AlbumTracksList` 开启 `SelectionMode="Extended"`（支持 `Ctrl` / `Shift` / `Ctrl+A` 多选与全选），补齐右键不塌选（`AlbumTrackItem_PreviewMouseRightButtonDown`）、空白处按模式取消全选，以及「下一首播放 / 加入队列末尾 / 加入歌单… / 扫描响度」全菜单按专辑顺序多选联动；
+  - 曲目右键菜单按当前选区动态切换文案（`扫描曲目响度` / `扫描所选曲目响度 (N 首)` / `扫描所选专辑响度 (全部 N 首)`），非全选态同时提供 `扫描整张专辑响度` 快捷项。
+- **专项实测**：BAML 全量右键菜单探针 **13 / 13 PASS**；独立隔离临时数据目录的真实 WPF STA 端到端走查全项通过（`ALBUM_DETAIL_WPF_E2E_ALL_PASSED=True`），完整覆盖单选/多选 2 首/全选 3 首、多选插队、子集防专辑增益污染、全选写一致专辑增益、空白处取消选中、顶部按钮扫描以及未知专辑全选防误算专辑增益。

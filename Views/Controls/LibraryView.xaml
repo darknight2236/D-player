@@ -170,13 +170,15 @@
         <DataTemplate x:Key="TrackRowTemplate">
             <Grid Background="Transparent">
                 <Grid.ContextMenu>
-                    <ContextMenu Style="{StaticResource DarkContextMenuStyle}">
+                    <ContextMenu Style="{StaticResource DarkContextMenuStyle}"
+                                 Opened="TrackRowContextMenu_Opened">
                         <MenuItem Header="下一首播放" Click="EnqueueNextFromLibrary_Click"/>
                         <MenuItem Header="加入队列末尾" Click="EnqueueLastFromLibrary_Click"/>
                         <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
                         <MenuItem Header="加入歌单…" Click="AddTrackToPlaylist_Click"/>
                         <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
-                        <MenuItem Header="扫描曲目响度" Click="ScanReplayGainFromLibrary_Click"/>
+                        <MenuItem Tag="ScanSelected" Header="扫描曲目响度" Click="ScanReplayGainFromLibrary_Click"/>
+                        <MenuItem Tag="ScanAlbum" Header="扫描整张专辑响度" Click="ScanCurrentAlbumReplayGain_Click"/>
                     </ContextMenu>
                 </Grid.ContextMenu>
                 <Grid.ColumnDefinitions>
@@ -566,10 +568,20 @@
                                        TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                     </Grid>
-                    <Button Content="播放全部"
-                            Style="{StaticResource LibraryActionButton}"
-                            Command="{Binding PlayAlbumCommand}"
-                            CommandParameter="{Binding SelectedAlbum}"/>
+                    <WrapPanel Margin="0,10,0,0">
+                        <Button Content="播放全部"
+                                Style="{StaticResource LibraryActionButton}"
+                                Margin="0,0,8,0"
+                                Command="{Binding PlayAlbumCommand}"
+                                CommandParameter="{Binding SelectedAlbum}"/>
+                        <Button x:Name="ScanAlbumReplayGainButton"
+                                Content="扫描专辑响度"
+                                Style="{StaticResource DialogSecondaryButton}"
+                                VerticalAlignment="Center"
+                                Focusable="False"
+                                AutomationProperties.Name="扫描专辑响度"
+                                Click="ScanCurrentAlbumReplayGain_Click"/>
+                    </WrapPanel>
                 </StackPanel>
                 <Border Grid.Row="1"
                         Background="{StaticResource BackgroundSecondary}"
@@ -577,13 +589,18 @@
                     <ListBox x:Name="AlbumTracksList"
                              ItemsSource="{Binding AlbumTracksView, RelativeSource={RelativeSource AncestorType=UserControl}}"
                              ItemTemplate="{StaticResource TrackRowTemplate}"
+                             SelectionMode="Extended"
                              BorderThickness="0"
                              Background="Transparent"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                             ItemContainerStyle="{StaticResource LibraryRowItemStyle}"
                              MouseDoubleClick="AlbumTracksList_MouseDoubleClick"
                              KeyDown="AlbumTracksList_KeyDown"
                              PreviewMouseLeftButtonDown="LibraryList_PreviewMouseLeftButtonDown">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource LibraryRowItemStyle}">
+                                <EventSetter Event="PreviewMouseRightButtonDown" Handler="AlbumTrackItem_PreviewMouseRightButtonDown"/>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
                         <ListBox.GroupStyle>
                             <GroupStyle>
                                 <GroupStyle.HeaderTemplate>

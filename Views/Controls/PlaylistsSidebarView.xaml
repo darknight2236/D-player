@@ -1,9 +1,8 @@
 <!--
-    PlaylistsSidebarView —— 左侧栏（Phase 16: 矢量图标 + 选中态背景色；Phase 24: 音乐库节点）。
-    布局: 3 行 Grid
-      Row 0 (Auto) : 音乐库标题（含 ▶ marker）+ 艺术家/专辑节点 + 分隔线 + 歌单标题
-      Row 1 (Auto) : + / − 工具栏（矢量 Path）
-      Row 2 (*)    : ListBox 显示歌单，每项含 ▶ marker + 图标 + 名称
+    PlaylistsSidebarView —— 左侧栏（Phase 41: Aero × Fluent 玻璃侧栏与激活导航胶囊）。
+    布局: 2 行 Grid
+      Row 0 (Auto) : 音乐库标题（含 ▶ marker）+ 艺术家/专辑节点 + 细分隔线 + 歌单标题与紧凑工具条（+ / − / 导入）
+      Row 1 (*)    : ListBox 显示歌单，每项采用圆角琉璃选中胶囊 + 左侧 3px 指示条 + 图标 + 名称 + 右侧 ▶ marker
 -->
 <UserControl x:Class="DPlayer.Views.Controls.PlaylistsSidebarView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -12,262 +11,334 @@
              d:DataContext="{d:DesignInstance Type=vm:PlaylistsViewModel}"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              mc:Ignorable="d"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             Background="{StaticResource BackgroundSecondary}">
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
     <UserControl.Resources>
-        <!--
-            音乐库节点按钮：显式 Style 会替换隐式 Button 样式，所以 BasedOn 共享样式拿回
-            深色外观（透明底、圆角、手型、Foreground），再重写 Template 让 Border 真正吃
-            Button.Background，并把 hover/pressed 打在 Border 上（不改 Button.Background）。
-            激活态由 code-behind 设 Tag="Active"：该触发器声明在 hover 之后，鼠标停在
-            当前节点上时不会把强调底色盖成 BackgroundTertiary（与歌单行 IsSelected 优先于
-            悬停的既有约定一致）。
-        -->
-        <Style x:Key="LibraryNavButton" TargetType="Button"
-               BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Padding" Value="6,4"/>
-            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <!-- 歌单分组标题右侧紧凑工具按钮 -->
+        <Style x:Key="SidebarToolButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="22"/>
+            <Setter Property="Height" Value="22"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundSecondary}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="border"
+                        <Border x:Name="bd"
                                 Background="{TemplateBinding Background}"
-                                Padding="{TemplateBinding Padding}"
-                                CornerRadius="4">
-                            <ContentPresenter
-                                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                                CornerRadius="{StaticResource CornerRadiusSmall}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="border" Property="Background"
-                                        Value="{StaticResource BackgroundTertiary}"/>
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverFillBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundPrimary}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="border" Property="Background"
-                                        Value="{StaticResource AccentPressed}"/>
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource PressedFillBrush}"/>
                             </Trigger>
-                            <Trigger Property="Tag" Value="Active">
-                                <Setter TargetName="border" Property="Background"
-                                        Value="{StaticResource AccentPressed}"/>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- 音乐库节点图标随 Button 悬停与 Tag="Active" 动态着色 -->
+        <Style x:Key="SidebarNavIconStyle" TargetType="Path" BasedOn="{StaticResource IconPath}">
+            <Setter Property="Width" Value="13"/>
+            <Setter Property="Height" Value="13"/>
+            <Setter Property="Stroke" Value="{DynamicResource ForegroundSecondary}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Button}}" Value="True">
+                    <Setter Property="Stroke" Value="{DynamicResource ForegroundPrimary}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}" Value="Active">
+                    <Setter Property="Stroke" Value="{DynamicResource AccentPrimary}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
     </UserControl.Resources>
-    <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
 
-        <!-- Phase 24: 固定音乐库节点（艺术家 / 专辑）+ 歌单分组标题 -->
-        <StackPanel Grid.Row="0" Margin="6,6,6,2">
-            <Grid Margin="6,0,6,2">
-                <TextBlock Text="音乐库"
-                           Foreground="{StaticResource ForegroundSecondary}"
-                           FontSize="11"/>
-                <Path x:Name="LibraryMarker"
-                      HorizontalAlignment="Right"
-                      Data="{StaticResource Icon.PlayMarker}"
-                      Fill="{StaticResource AccentPrimary}"
-                      Width="9" Height="9" Stretch="Uniform"
-                      Visibility="Collapsed"/>
-            </Grid>
-            <Button x:Name="LibraryArtistsButton"
-                    Style="{StaticResource LibraryNavButton}"
-                    Click="LibraryArtists_Click">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="20"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <Path Style="{StaticResource IconPath}"
-                          Data="{StaticResource Icon.MusicNote}"
-                          Stroke="{StaticResource ForegroundSecondary}"
-                          Width="12" Height="12"/>
-                    <TextBlock Grid.Column="1" Text="艺术家" VerticalAlignment="Center"/>
+    <Border Background="{DynamicResource SidebarBackground}"
+            BorderBrush="{DynamicResource BorderSubtleBrush}"
+            BorderThickness="0,0,1,0"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- 固定音乐库节点（艺术家 / 专辑）+ 歌单分组标题与紧凑工具条 -->
+            <StackPanel Grid.Row="0" Margin="6,8,6,4">
+                <Grid Margin="6,0,6,4">
+                    <TextBlock Text="音乐库"
+                               Style="{StaticResource CaptionText}"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource ForegroundSecondary}"
+                               VerticalAlignment="Center"/>
+                    <Path x:Name="LibraryMarker"
+                          HorizontalAlignment="Right"
+                          VerticalAlignment="Center"
+                          Data="{StaticResource Icon.PlayMarker}"
+                          Fill="{DynamicResource AccentPrimary}"
+                          Width="9" Height="9" Stretch="Uniform"
+                          Visibility="Collapsed"/>
                 </Grid>
-            </Button>
-            <Button x:Name="LibraryAlbumsButton"
-                    Style="{StaticResource LibraryNavButton}"
-                    Click="LibraryAlbums_Click">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="20"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <Path Style="{StaticResource IconPath}"
-                          Data="{StaticResource Icon.Folder}"
-                          Stroke="{StaticResource ForegroundSecondary}"
-                          Width="12" Height="12"/>
-                    <TextBlock Grid.Column="1" Text="专辑" VerticalAlignment="Center"/>
-                </Grid>
-            </Button>
-            <Border Height="1"
-                    Background="{StaticResource BackgroundTertiary}"
-                    Margin="6,6,6,4"/>
-            <TextBlock Text="歌单"
-                       Foreground="{StaticResource ForegroundSecondary}"
-                       FontSize="11"
-                       Margin="6,0,0,2"/>
-        </StackPanel>
 
-        <!-- 顶部 + / − 工具栏 -->
-        <StackPanel Grid.Row="1"
-                    Orientation="Horizontal"
-                    Margin="6">
-            <Button x:Name="AddBtn"
-                    Width="28" Height="28"
-                    Padding="0"
-                    Foreground="{StaticResource ForegroundPrimary}"
-                    ToolTip="新建歌单"
-                    Click="AddBtn_Click">
-                <Path Style="{StaticResource IconPath}" Width="14" Height="14"
-                      Data="{StaticResource Icon.Plus}" Stroke="{StaticResource ForegroundPrimary}"/>
-            </Button>
-            <Button x:Name="RemoveBtn"
-                    Width="28" Height="28"
-                    Padding="0"
-                    Margin="6,0,0,0"
-                    Foreground="{StaticResource ForegroundPrimary}"
-                    ToolTip="删除选中歌单"
-                    Click="RemoveBtn_Click">
-                <Path Style="{StaticResource IconPath}" Width="14" Height="14"
-                      Data="{StaticResource Icon.Minus}" Stroke="{StaticResource ForegroundPrimary}"/>
-            </Button>
-            <Button x:Name="ImportBtn"
-                    Width="28" Height="28"
-                    Padding="0"
-                    Margin="6,0,0,0"
-                    Foreground="{StaticResource ForegroundPrimary}"
-                    ToolTip="导入播放列表（M3U / M3U8 / PLS）→ 新建歌单"
-                    Click="ImportBtn_Click">
-                <Path Style="{StaticResource IconPath}" Width="14" Height="14"
-                      Data="{StaticResource Icon.Import}"
-                      Stroke="{StaticResource ForegroundPrimary}"/>
-            </Button>
-        </StackPanel>
-
-        <!-- 歌单列表（Phase 9: 支持拖拽重排，Phase 16: 矢量图标） -->
-        <ListBox x:Name="PlaylistList"
-                 Grid.Row="2"
-                 ItemsSource="{Binding Playlists}"
-                 SelectedItem="{Binding ViewedPlaylist, Mode=TwoWay}"
-                 BorderThickness="0"
-                 Background="Transparent"
-                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                 AllowDrop="True"
-                 SelectionChanged="PlaylistList_SelectionChanged"
-                 MouseDoubleClick="PlaylistList_MouseDoubleClick"
-                 PreviewMouseLeftButtonDown="PlaylistList_PreviewMouseLeftButtonDown"
-                 PreviewMouseMove="PlaylistList_PreviewMouseMove"
-                 PreviewMouseLeftButtonUp="PlaylistList_PreviewMouseLeftButtonUp"
-                 DragOver="PlaylistList_DragOver"
-                 DragLeave="PlaylistList_DragLeave"
-                 Drop="PlaylistList_Drop">
-            <ListBox.ItemContainerStyle>
-                <Style TargetType="ListBoxItem">
-                    <Setter Property="Padding" Value="0"/>
-                    <Setter Property="Background" Value="Transparent"/>
-                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-                    <Setter Property="Template">
-                        <Setter.Value>
-                            <ControlTemplate TargetType="ListBoxItem">
-                                <Border x:Name="bd" Background="Transparent" Padding="6,4" CornerRadius="4">
-                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="bd" Property="Background"
-                                                Value="{StaticResource BackgroundTertiary}"/>
-                                    </Trigger>
-                                    <Trigger Property="IsSelected" Value="True">
-                                        <Setter TargetName="bd" Property="Background"
-                                                Value="{StaticResource AccentPressed}"/>
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Setter.Value>
-                    </Setter>
-                </Style>
-            </ListBox.ItemContainerStyle>
-            <ListBox.ItemTemplate>
-                <DataTemplate>
-                    <Grid Margin="0,2" Background="Transparent">
-                        <Grid.ContextMenu>
-                            <ContextMenu Style="{StaticResource DarkContextMenuStyle}">
-                                <MenuItem Header="扫描歌单响度" Click="ScanPlaylistReplayGain_Click"/>
-                            </ContextMenu>
-                        </Grid.ContextMenu>
+                <Button x:Name="LibraryArtistsButton"
+                        Style="{StaticResource GlassNavButtonStyle}"
+                        HorizontalContentAlignment="Stretch"
+                        Margin="0,1"
+                        Click="LibraryArtists_Click">
+                    <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="14"/>   <!-- ▶ marker -->
-                            <ColumnDefinition Width="20"/>   <!-- icon -->
-                            <ColumnDefinition Width="*"/>    <!-- Name -->
+                            <ColumnDefinition Width="20"/>
+                            <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <!-- ▶ 活跃标记由 code-behind RefreshActiveMarker 切换 Visibility -->
-                        <Path x:Name="PART_SidebarMarker"
-                              Grid.Column="0"
-                              Data="{StaticResource Icon.PlayMarker}" Fill="{StaticResource AccentPrimary}"
-                              Width="9" Height="9" Stretch="Uniform" Visibility="Collapsed"
+                        <Path Grid.Column="0"
+                              Style="{StaticResource SidebarNavIconStyle}"
+                              Data="{StaticResource Icon.Artists}"
+                              HorizontalAlignment="Left"
                               VerticalAlignment="Center"/>
-                        <!-- 图标（手动歌单 🎵，文件夹歌单 Folder，扫描中 Refresh） -->
-                        <Grid Grid.Column="1" VerticalAlignment="Center">
-                            <Path Data="{StaticResource Icon.MusicNote}" Stroke="{StaticResource ForegroundSecondary}"
-                                  Width="12" Height="12">
-                                <Path.Style>
-                                    <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
-                                        <Setter Property="Visibility" Value="Visible"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding HasSourceFolder}" Value="True">
-                                                <Setter Property="Visibility" Value="Collapsed"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Path.Style>
-                            </Path>
-                            <Path Data="{StaticResource Icon.Folder}" Stroke="{StaticResource ForegroundSecondary}"
-                                  Width="14" Height="14">
-                                <Path.Style>
-                                    <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding HasSourceFolder}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding IsScanning}" Value="True">
-                                                <Setter Property="Visibility" Value="Collapsed"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Path.Style>
-                            </Path>
-                            <Path Data="{StaticResource Icon.Refresh}" Stroke="{StaticResource ForegroundSecondary}"
-                                  Width="12" Height="12">
-                                <Path.Style>
-                                    <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsScanning}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Path.Style>
-                            </Path>
-                        </Grid>
-                        <TextBlock Grid.Column="2"
-                                   Text="{Binding Name}"
-                                   Foreground="{StaticResource ForegroundPrimary}"
+                        <TextBlock Grid.Column="1"
+                                   Text="艺术家"
                                    TextTrimming="CharacterEllipsis"
                                    VerticalAlignment="Center"/>
                     </Grid>
-                </DataTemplate>
-            </ListBox.ItemTemplate>
-        </ListBox>
-    </Grid>
+                </Button>
+
+                <Button x:Name="LibraryAlbumsButton"
+                        Style="{StaticResource GlassNavButtonStyle}"
+                        HorizontalContentAlignment="Stretch"
+                        Margin="0,1"
+                        Click="LibraryAlbums_Click">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="20"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Path Grid.Column="0"
+                              Style="{StaticResource SidebarNavIconStyle}"
+                              Data="{StaticResource Icon.Albums}"
+                              HorizontalAlignment="Left"
+                              VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="1"
+                                   Text="专辑"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center"/>
+                    </Grid>
+                </Button>
+
+                <Border Height="1"
+                        Background="{DynamicResource BorderSubtleBrush}"
+                        Margin="6,8,6,6"/>
+
+                <!-- 歌单分组标题 + 紧凑 + / − / 导入 工具条 -->
+                <Grid Margin="6,0,2,2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0"
+                               Text="歌单"
+                               Style="{StaticResource CaptionText}"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource ForegroundSecondary}"
+                               VerticalAlignment="Center"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="AddBtn"
+                                Style="{StaticResource SidebarToolButtonStyle}"
+                                ToolTip="新建歌单"
+                                Click="AddBtn_Click">
+                            <Path Style="{StaticResource IconPath}" Width="12" Height="12"
+                                  Data="{StaticResource Icon.Plus}"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </Button>
+                        <Button x:Name="RemoveBtn"
+                                Style="{StaticResource SidebarToolButtonStyle}"
+                                Margin="2,0,0,0"
+                                ToolTip="删除选中歌单"
+                                Click="RemoveBtn_Click">
+                            <Path Style="{StaticResource IconPath}" Width="12" Height="12"
+                                  Data="{StaticResource Icon.Minus}"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </Button>
+                        <Button x:Name="ImportBtn"
+                                Style="{StaticResource SidebarToolButtonStyle}"
+                                Margin="2,0,0,0"
+                                ToolTip="导入播放列表（M3U / M3U8 / PLS）→ 新建歌单"
+                                Click="ImportBtn_Click">
+                            <Path Style="{StaticResource IconPath}" Width="12" Height="12"
+                                  Data="{StaticResource Icon.Import}"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+
+            <!-- 歌单列表（支持拖拽重排与右键扫描响度） -->
+            <ListBox x:Name="PlaylistList"
+                     Grid.Row="1"
+                     ItemsSource="{Binding Playlists}"
+                     SelectedItem="{Binding ViewedPlaylist, Mode=TwoWay}"
+                     BorderThickness="0"
+                     Background="Transparent"
+                     Padding="0,0,0,6"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     AllowDrop="True"
+                     SelectionChanged="PlaylistList_SelectionChanged"
+                     MouseDoubleClick="PlaylistList_MouseDoubleClick"
+                     PreviewMouseLeftButtonDown="PlaylistList_PreviewMouseLeftButtonDown"
+                     PreviewMouseMove="PlaylistList_PreviewMouseMove"
+                     PreviewMouseLeftButtonUp="PlaylistList_PreviewMouseLeftButtonUp"
+                     DragOver="PlaylistList_DragOver"
+                     DragLeave="PlaylistList_DragLeave"
+                     Drop="PlaylistList_Drop">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Padding" Value="12,6"/>
+                        <Setter Property="Margin" Value="6,1"/>
+                        <Setter Property="Background" Value="Transparent"/>
+                        <Setter Property="BorderBrush" Value="Transparent"/>
+                        <Setter Property="BorderThickness" Value="1"/>
+                        <Setter Property="Foreground" Value="{DynamicResource ForegroundSecondary}"/>
+                        <Setter Property="FontFamily" Value="{StaticResource PrimaryFont}"/>
+                        <Setter Property="FontSize" Value="13"/>
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="bd"
+                                            Background="{TemplateBinding Background}"
+                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                            BorderThickness="{TemplateBinding BorderThickness}"
+                                            CornerRadius="{StaticResource CornerRadiusControl}"
+                                            SnapsToDevicePixels="True">
+                                        <Grid>
+                                            <Border x:Name="PART_NavIndicator"
+                                                    Width="3"
+                                                    Height="16"
+                                                    HorizontalAlignment="Left"
+                                                    VerticalAlignment="Center"
+                                                    Margin="1,0,0,0"
+                                                    CornerRadius="1.5"
+                                                    Background="{DynamicResource NavIndicatorBrush}"
+                                                    Visibility="Collapsed"/>
+                                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                              VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverFillBrush}"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource ForegroundPrimary}"/>
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="PART_NavIndicator" Property="Visibility" Value="Visible"/>
+                                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource SelectionFillBrush}"/>
+                                            <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource SelectionBorderBrush}"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource ForegroundPrimary}"/>
+                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid Background="Transparent">
+                            <Grid.ContextMenu>
+                                <ContextMenu Style="{StaticResource DarkContextMenuStyle}">
+                                    <MenuItem Header="扫描歌单响度" Click="ScanPlaylistReplayGain_Click"/>
+                                </ContextMenu>
+                            </Grid.ContextMenu>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="20"/>   <!-- 图标 -->
+                                <ColumnDefinition Width="*"/>    <!-- 名称 -->
+                                <ColumnDefinition Width="Auto"/> <!-- ▶ 播放标记 -->
+                            </Grid.ColumnDefinitions>
+                            <!-- 图标（手动歌单 🎵，文件夹歌单 Folder，扫描中 Refresh） -->
+                            <Grid Grid.Column="0" VerticalAlignment="Center" HorizontalAlignment="Left">
+                                <Path Data="{StaticResource Icon.MusicNote}"
+                                      Width="12" Height="12">
+                                    <Path.Style>
+                                        <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                            <Setter Property="Stroke" Value="{DynamicResource ForegroundSecondary}"/>
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                                    <Setter Property="Stroke" Value="{DynamicResource AccentPrimary}"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding HasSourceFolder}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Path.Style>
+                                </Path>
+                                <Path Data="{StaticResource Icon.Folder}"
+                                      Width="13" Height="13">
+                                    <Path.Style>
+                                        <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                            <Setter Property="Stroke" Value="{DynamicResource ForegroundSecondary}"/>
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                                    <Setter Property="Stroke" Value="{DynamicResource AccentPrimary}"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding HasSourceFolder}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsScanning}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Path.Style>
+                                </Path>
+                                <Path Data="{StaticResource Icon.Refresh}"
+                                      Width="12" Height="12">
+                                    <Path.Style>
+                                        <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                            <Setter Property="Stroke" Value="{DynamicResource AccentPrimary}"/>
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsScanning}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Path.Style>
+                                </Path>
+                            </Grid>
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding Name}"
+                                       TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center"/>
+                            <!-- ▶ 活跃标记由 code-behind RefreshActiveMarker 切换 Visibility -->
+                            <Path x:Name="PART_SidebarMarker"
+                                  Grid.Column="2"
+                                  Margin="6,0,0,0"
+                                  Data="{StaticResource Icon.PlayMarker}"
+                                  Fill="{DynamicResource AccentPrimary}"
+                                  Width="9" Height="9" Stretch="Uniform"
+                                  Visibility="Collapsed"
+                                  VerticalAlignment="Center"/>
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Grid>
+    </Border>
 </UserControl>

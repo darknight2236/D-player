@@ -3,9 +3,9 @@ using System.Windows;
 namespace DPlayer.Views.Controls;
 
 /// <summary>
-/// PlayerBar 三档窄窗自适应布局（Phase 38）。
-/// 6 枚居中传输键（圆形播放键固定 48px + 5 枚辅助键三档缩放 42/40/38px）
-/// 与右侧功能组在 MinWidth=600px 下保证严格零碰撞（余量 >= 26px）。
+/// PlayerBar 三档窄窗自适应布局（Phase 38 / Phase 41 玻璃胶囊播控坞）。
+/// 6 枚居中传输键（46px 宝石球 + 5 枚辅助键三档缩放 42/40/36px）与胶囊内边距（8,3 / 6,2 / 4,2），
+/// 在 MinWidth=600px 下与右侧工具栏最左按钮 MuteButton 保持严格安全间距（600px 宽余量 27px，586px 宽余量 20px）。
 /// </summary>
 public partial class PlayerBar
 {
@@ -16,7 +16,11 @@ public partial class PlayerBar
 
     private const double WideAuxButtonSize = 42;
     private const double MidAuxButtonSize = 40;
-    private const double CompactAuxButtonSize = 38;
+    private const double CompactAuxButtonSize = 36;
+
+    private static readonly Thickness WideDockPadding = new(8, 3, 8, 3);
+    private static readonly Thickness MidDockPadding = new(6, 2, 6, 2);
+    private static readonly Thickness CompactDockPadding = new(4, 2, 4, 2);
 
     private void ApplyResponsiveLayout(double width)
     {
@@ -26,6 +30,7 @@ public partial class PlayerBar
 
         if (width >= WideLayoutThreshold)
         {
+            TransportDockBorder.Padding = WideDockPadding;
             ApplyTransportButtonSizing(WideAuxButtonSize, 6);
             VolumeSlider.Visibility = Visibility.Visible;
             VolumeSlider.Width = WideVolumeWidth;
@@ -43,12 +48,14 @@ public partial class PlayerBar
 
         if (width >= CollapseVolumeThreshold)
         {
+            TransportDockBorder.Padding = MidDockPadding;
             ApplyTransportButtonSizing(MidAuxButtonSize, 4);
             VolumeSlider.Visibility = Visibility.Visible;
             VolumeSlider.Width = MidVolumeWidth;
         }
         else
         {
+            TransportDockBorder.Padding = CompactDockPadding;
             ApplyTransportButtonSizing(CompactAuxButtonSize, 2);
             VolumeSlider.Visibility = Visibility.Collapsed;
         }

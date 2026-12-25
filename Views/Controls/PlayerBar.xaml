@@ -1,29 +1,65 @@
 <!--
-    PlayerBar —— 播放栏控件。
-    布局：2 行 Grid
-      Row 0  (Auto) : 当前时间 | 进度条 | 总时长
-      Row 1  (Auto) : 上一首/播放暂停/下一首/随机/循环 按钮组   ＋   音量 + 静音按钮（右上角）
+    PlayerBar —— Aero × Fluent 玻璃播放栏控件（Phase 41）。
+    布局：外层通栏吸底玻璃 Border 包裹 2 行 Grid
+      Row 0 (Auto) : 等宽当前时间 | 流体发光进度条 | 等宽总时长
+      Row 1 (Auto) : 中央玻璃胶囊播控坞（6 枚传输键） ＋ 右对齐功能工具栏 ＋ 窄窗悬浮音量卡
 
     DataContext = PlayerViewModel（由 MainWindow.xaml 注入）；跨域命令通过 RelativeSource AncestorType=Window 访问 Playlist
 -->
 <UserControl x:Class="DPlayer.Views.Controls.PlayerBar"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:converters="clr-namespace:DPlayer.Converters">
+             xmlns:converters="clr-namespace:DPlayer.Converters"
+             xmlns:models="clr-namespace:DPlayer.Models;assembly=D-player.Core">
     <UserControl.Resources>
-        <!-- 值转换器：TimeSpan → "m:ss" / "h:mm:ss"，PlayState → 播放/暂停几何，byte[] → BitmapImage -->
+        <!-- 值转换器：TimeSpan → "m:ss" / "h:mm:ss"，PlayState → 播放/暂停几何，RepeatMode/IsMuted → 图标几何 -->
         <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
         <converters:TimeSpanToStringConverter x:Key="TimeSpanToString"/>
         <converters:PlayStateToIconConverter x:Key="PlayStateToIcon"/>
         <converters:RepeatModeToIconConverter x:Key="RepeatModeToIcon"/>
-        <converters:BoolToAccentBrushConverter x:Key="BoolToAccentBrush"/>
         <converters:BoolToVolumeIconConverter x:Key="BoolToVolumeIcon"/>
 
-        <!-- 输出设备一键弹出菜单：ContextMenu 位于独立 Popup 视觉树，显式覆写深色模板去掉系统白色边栏 -->
+        <!-- 胶囊播控坞与工具栏共用的圆形玻璃图标按钮 -->
+        <Style x:Key="TransportAuxButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundPrimary}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="{StaticResource CornerRadiusPill}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="{DynamicResource HoverFillBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="{DynamicResource PressedFillBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundDisabled}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 输出设备一键弹出菜单：ContextMenu 位于独立 Popup 视觉树，全部色板资源使用 DynamicResource 支持双色热切 -->
         <Style x:Key="OutputDeviceMenuSeparatorStyle" TargetType="Separator">
             <Setter Property="Height" Value="1"/>
             <Setter Property="Margin" Value="6,4"/>
-            <Setter Property="Background" Value="{StaticResource BackgroundTertiary}"/>
+            <Setter Property="Background" Value="{DynamicResource BorderSubtleBrush}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Separator">
@@ -36,7 +72,7 @@
         </Style>
 
         <Style x:Key="OutputDeviceMenuItemStyle" TargetType="MenuItem">
-            <Setter Property="Foreground" Value="{StaticResource ForegroundPrimary}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundPrimary}"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Padding" Value="10,6"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
@@ -46,7 +82,7 @@
                     <ControlTemplate TargetType="MenuItem">
                         <Border x:Name="bd"
                                 Background="{TemplateBinding Background}"
-                                CornerRadius="3"
+                                CornerRadius="{StaticResource CornerRadiusSmall}"
                                 Padding="{TemplateBinding Padding}">
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -56,7 +92,7 @@
                                 <Path x:Name="checkMark"
                                       Grid.Column="0"
                                       Data="M3,8 L6.5,11.5 L13,4.5"
-                                      Stroke="{StaticResource AccentPrimary}"
+                                      Stroke="{DynamicResource AccentPrimary}"
                                       StrokeThickness="2"
                                       Stretch="Uniform"
                                       Width="10" Height="10"
@@ -78,10 +114,10 @@
                                     <Condition Property="IsEnabled" Value="True"/>
                                 </MultiTrigger.Conditions>
                                 <Setter TargetName="bd" Property="Background"
-                                        Value="{StaticResource BackgroundTertiary}"/>
+                                        Value="{DynamicResource HoverFillBrush}"/>
                             </MultiTrigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Foreground" Value="{StaticResource ForegroundDisabled}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundDisabled}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -90,19 +126,25 @@
         </Style>
 
         <Style x:Key="OutputDeviceContextMenuStyle" TargetType="ContextMenu">
-            <Setter Property="Background" Value="{StaticResource BackgroundSecondary}"/>
-            <Setter Property="Foreground" Value="{StaticResource ForegroundPrimary}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource BackgroundTertiary}"/>
+            <Style.Resources>
+                <Style TargetType="MenuItem" BasedOn="{StaticResource OutputDeviceMenuItemStyle}"/>
+                <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}"
+                       TargetType="Separator"
+                       BasedOn="{StaticResource OutputDeviceMenuSeparatorStyle}"/>
+                <Style TargetType="Separator" BasedOn="{StaticResource OutputDeviceMenuSeparatorStyle}"/>
+            </Style.Resources>
+            <Setter Property="Background" Value="{DynamicResource SurfacePopupBackground}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundPrimary}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderElevationBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="4"/>
-            <Setter Property="ItemContainerStyle" Value="{StaticResource OutputDeviceMenuItemStyle}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ContextMenu">
                         <Border Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="6"
+                                CornerRadius="{StaticResource CornerRadiusControl}"
                                 Padding="{TemplateBinding Padding}">
                             <ItemsPresenter/>
                         </Border>
@@ -112,262 +154,371 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid Margin="16,8" Background="{StaticResource BackgroundSecondary}">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
+    <!-- 通栏吸底玻璃底座，消除四角黑缝 -->
+    <Border Background="{DynamicResource PlayerBarBackground}"
+            BorderBrush="{DynamicResource BorderSubtleBrush}"
+            BorderThickness="0,1,0,0"
+            Padding="16,8,16,10"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
 
-        <!-- Row 0：进度条 [当前时间 | Slider | 总时长]，两侧时间各占 45px -->
-        <Grid Grid.Row="0" Margin="0,0,0,8">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="45"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="45"/>
-            </Grid.ColumnDefinitions>
+            <!-- Row 0：进度条 [当前时间 | Slider | 总时长]，两侧等宽数字各占 45px -->
+            <Grid Grid.Row="0" Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="45"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="45"/>
+                </Grid.ColumnDefinitions>
 
-            <TextBlock Grid.Column="0" Text="{Binding Position, Converter={StaticResource TimeSpanToString}}"
-                       Style="{StaticResource CaptionText}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                <TextBlock Grid.Column="0"
+                           Text="{Binding Position, Converter={StaticResource TimeSpanToString}}"
+                           Style="{StaticResource TabularCaptionText}"
+                           VerticalAlignment="Center"
+                           HorizontalAlignment="Right"/>
 
-            <!-- 进度条：默认小 Thumb（8px 半透明），悬停/拖拽时变大（14px 不透明）。
-                 单击跳转的 PreviewMouseLeftButtonDown 由 code-behind 用
-                 AddHandler(handledEventsToo:true) 挂接 —— 原因见 PlayerBar.xaml.cs。 -->
-            <Slider x:Name="SeekBar" Grid.Column="1" Margin="8,0"
-                    Focusable="False"
-                    Minimum="0" Maximum="1"
-                    Value="{Binding PositionNormalized, Mode=OneWay}"
-                    Thumb.DragStarted="SeekBar_DragStarted"
-                    Thumb.DragCompleted="SeekBar_DragCompleted">
-                <Slider.Resources>
-                    <!-- 覆盖 Thumb 完整模板：默认 8px 圆点，悬停/拖拽放大到 14px -->
-                    <Style TargetType="Thumb">
-                        <Setter Property="Opacity" Value="0.8"/>
-                        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-                        <Setter Property="Template">
-                            <Setter.Value>
-                                <ControlTemplate TargetType="Thumb">
-                                    <Ellipse x:Name="thumbDot" Width="8" Height="8" Fill="{StaticResource SliderThumb}"/>
-                                    <ControlTemplate.Triggers>
-                                        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Slider}}" Value="True">
-                                            <Setter TargetName="thumbDot" Property="Width" Value="14"/>
-                                            <Setter TargetName="thumbDot" Property="Height" Value="14"/>
-                                            <Setter Property="Opacity" Value="1"/>
+                <!-- 进度条：复用 Themes/Controls.xaml 流体发光轨道与晶莹圆点 Thumb（含 PART_Track）。
+                     单击跳转的 PreviewMouseLeftButtonDown 由 code-behind 用
+                     AddHandler(handledEventsToo:true) 挂接 —— 原因见 PlayerBar.xaml.cs。 -->
+                <Slider x:Name="SeekBar" Grid.Column="1" Margin="8,0"
+                        Height="20"
+                        Focusable="False"
+                        Minimum="0" Maximum="1"
+                        Value="{Binding PositionNormalized, Mode=OneWay}"
+                        Thumb.DragStarted="SeekBar_DragStarted"
+                        Thumb.DragCompleted="SeekBar_DragCompleted"/>
+
+                <TextBlock Grid.Column="2"
+                           Text="{Binding Duration, Converter={StaticResource TimeSpanToString}}"
+                           Style="{StaticResource TabularCaptionText}"
+                           VerticalAlignment="Center"
+                           HorizontalAlignment="Left"/>
+            </Grid>
+
+            <!-- Row 1：中央玻璃胶囊播控坞（居中） + 功能工具栏（右对齐） -->
+            <Grid Grid.Row="1" MinHeight="52">
+                <Border x:Name="TransportDockBorder"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        CornerRadius="26"
+                        Padding="8,3"
+                        Background="{DynamicResource TransportDockBackground}"
+                        BorderBrush="{DynamicResource BorderElevationBrush}"
+                        BorderThickness="1"
+                        SnapsToDevicePixels="True">
+                    <StackPanel x:Name="TransportButtonsPanel" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="PrevTrackButton"
+                                Style="{StaticResource TransportAuxButtonStyle}"
+                                Command="{Binding DataContext.Playlists.PrevTrackCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                Focusable="False"
+                                Width="42" Height="42" ToolTip="上一首 (Ctrl+←)">
+                            <Path Style="{StaticResource IconPath}" Width="19" Height="19"
+                                  Data="{StaticResource Icon.Prev}"
+                                  Stroke="{DynamicResource ForegroundPrimary}"/>
+                        </Button>
+
+                        <!-- 46×46 紫罗兰玻璃宝石球播放/暂停键 -->
+                        <Button x:Name="PlayPauseButton" Width="46" Height="46" Margin="6,0,0,0"
+                                Focusable="False" Cursor="Hand" ToolTip="播放 / 暂停 (Space)">
+                            <Button.Style>
+                                <Style TargetType="Button">
+                                    <Setter Property="Command" Value="{Binding PlayPauseCommand}"/>
+                                    <Setter Property="Background" Value="{DynamicResource PlayOrbFillBrush}"/>
+                                    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="Button">
+                                                <Grid Width="46" Height="46">
+                                                    <Border x:Name="orb"
+                                                            Background="{TemplateBinding Background}"
+                                                            BorderBrush="{DynamicResource PlayOrbBorderBrush}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="23"
+                                                            SnapsToDevicePixels="True">
+                                                        <Grid>
+                                                            <!-- 上半球半透明白光弧，叠加于图标下方不压线条 -->
+                                                            <Ellipse VerticalAlignment="Top"
+                                                                     HorizontalAlignment="Center"
+                                                                     Width="30" Height="16"
+                                                                     Margin="0,3,0,0"
+                                                                     IsHitTestVisible="False">
+                                                                <Ellipse.Fill>
+                                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                                        <GradientStop Color="#66FFFFFF" Offset="0"/>
+                                                                        <GradientStop Color="#00FFFFFF" Offset="1"/>
+                                                                    </LinearGradientBrush>
+                                                                </Ellipse.Fill>
+                                                            </Ellipse>
+                                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                        </Grid>
+                                                    </Border>
+                                                </Grid>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="orb" Property="Background" Value="{DynamicResource PlayOrbHoverFillBrush}"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsPressed" Value="True">
+                                                        <Setter TargetName="orb" Property="Background" Value="{DynamicResource AccentPressed}"/>
+                                                        <Setter TargetName="orb" Property="Opacity" Value="0.92"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsEnabled" Value="False">
+                                                        <Setter TargetName="orb" Property="Opacity" Value="0.5"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding CurrentTrack}" Value="{x:Null}">
+                                            <Setter Property="Command"
+                                                    Value="{Binding DataContext.TogglePlayPauseCommand,
+                                                            RelativeSource={RelativeSource AncestorType=Window}}"/>
                                         </DataTrigger>
-                                        <DataTrigger Binding="{Binding IsDragging, RelativeSource={RelativeSource Self}}" Value="True">
-                                            <Setter TargetName="thumbDot" Property="Width" Value="14"/>
-                                            <Setter TargetName="thumbDot" Property="Height" Value="14"/>
-                                            <Setter Property="Opacity" Value="1"/>
-                                        </DataTrigger>
-                                    </ControlTemplate.Triggers>
-                                </ControlTemplate>
-                            </Setter.Value>
-                        </Setter>
-                    </Style>
-                </Slider.Resources>
-            </Slider>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <Path Width="18" Height="18"
+                                  Data="{Binding PlayState, Converter={StaticResource PlayStateToIcon}}"
+                                  Fill="#FFFFFF"
+                                  Stroke="#FFFFFF"
+                                  StrokeThickness="1.2">
+                                <Path.Style>
+                                    <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                        <!-- 播放三角形光学居中；暂停双竖条居中无需偏移 -->
+                                        <Setter Property="Margin" Value="2,0,0,0"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding PlayState}" Value="{x:Static models:PlayState.Playing}">
+                                                <Setter Property="Margin" Value="0"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                        </Button>
 
-            <TextBlock Grid.Column="2" Text="{Binding Duration, Converter={StaticResource TimeSpanToString}}"
-                       Style="{StaticResource CaptionText}" VerticalAlignment="Center" HorizontalAlignment="Left"/>
-        </Grid>
-
-        <!-- Row 2：控制按钮组（居中） + 音量区域（右对齐） -->
-        <Grid Grid.Row="1">
-            <!-- 居中：上一首、播放/暂停 (圆形紫色)、下一首、随机、循环、队列 -->
-            <StackPanel x:Name="TransportButtonsPanel" Orientation="Horizontal" HorizontalAlignment="Center">
-                <Button x:Name="PrevTrackButton"
-                        Command="{Binding DataContext.Playlists.PrevTrackCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                        Focusable="False" Padding="0"
-                        Width="42" Height="42" ToolTip="上一首 (Ctrl+←)">
-                    <Path Style="{StaticResource IconPath}" Width="20" Height="20" Data="{StaticResource Icon.Prev}" Stroke="{StaticResource ForegroundPrimary}"/>
-                </Button>
-
-                <!-- 圆形播放键：紫色背景 + 圆角 24px -->
-                <Button x:Name="PlayPauseButton" Width="48" Height="48" Margin="6,0,0,0" Focusable="False" ToolTip="播放 / 暂停 (Space)">
-                    <Button.Style>
-                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                            <Setter Property="Command" Value="{Binding PlayPauseCommand}"/>
-                            <Setter Property="Background" Value="{StaticResource AccentPrimary}"/>
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="Button">
-                                        <Border x:Name="border" Background="{TemplateBinding Background}"
-                                                CornerRadius="24" Width="48" Height="48">
-                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                        </Border>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="border" Property="Background" Value="{StaticResource AccentHover}"/>
-                                            </Trigger>
-                                            <Trigger Property="IsPressed" Value="True">
-                                                <Setter TargetName="border" Property="Background" Value="{StaticResource AccentPressed}"/>
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding CurrentTrack}" Value="{x:Null}">
-                                    <Setter Property="Command"
-                                            Value="{Binding DataContext.TogglePlayPauseCommand,
-                                                    RelativeSource={RelativeSource AncestorType=Window}}"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                    <Path Style="{StaticResource IconPath}" Width="20" Height="20" Data="{Binding PlayState, Converter={StaticResource PlayStateToIcon}}" Stroke="White"/>
-                </Button>
-
-                <Button x:Name="NextTrackButton"
-                        Command="{Binding DataContext.Playlists.NextTrackCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                        Focusable="False" Padding="0"
-                        Width="42" Height="42" Margin="6,0,0,0" ToolTip="下一首 (Ctrl+→)">
-                    <Path Style="{StaticResource IconPath}" Width="20" Height="20" Data="{StaticResource Icon.Next}" Stroke="{StaticResource ForegroundPrimary}"/>
-                </Button>
-                <Button x:Name="ShuffleButton"
-                        Command="{Binding DataContext.Playlists.ToggleShuffleCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                        Focusable="False" Padding="0"
-                        Width="42" Height="42" Margin="6,0,0,0" ToolTip="随机播放">
-                    <Path Style="{StaticResource IconPath}" Width="18" Height="18" Data="{StaticResource Icon.Shuffle}" Stroke="{Binding DataContext.Playlists.ShuffleEnabled, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToAccentBrush}}"/>
-                </Button>
-                <Button x:Name="RepeatButton"
-                        Command="{Binding DataContext.Playlists.CycleRepeatCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                        Focusable="False" Padding="0"
-                        Width="42" Height="42" Margin="6,0,0,0" ToolTip="循环模式">
-                    <Path Style="{StaticResource IconPath}" Width="18" Height="18" Data="{Binding DataContext.Playlists.RepeatMode, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource RepeatModeToIcon}}" Stroke="{Binding DataContext.Playlists.RepeatActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToAccentBrush}}"/>
-                </Button>
-                <Button x:Name="PlayQueueButton"
-                        Command="{Binding DataContext.TogglePlayQueueCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                        Click="PlayQueueBtn_Click"
-                        Focusable="False" Padding="0"
-                        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
-                        Width="42" Height="42" Margin="6,0,0,0"
-                        AutomationProperties.Name="正在播放队列"
-                        ToolTip="正在播放队列 (Ctrl+L)">
-                    <Grid>
-                        <Path Style="{StaticResource IconPath}" Width="18" Height="18"
-                              HorizontalAlignment="Center" VerticalAlignment="Center"
-                              Data="{StaticResource Icon.PlayQueue}"
-                              Stroke="{Binding DataContext.IsPlayQueueOpen, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToAccentBrush}}"/>
-                        <Border x:Name="UpNextBadge"
-                                IsHitTestVisible="False"
-                                HorizontalAlignment="Right" VerticalAlignment="Top"
-                                Margin="0,3,2,0"
-                                MinWidth="15" Height="15" CornerRadius="7.5" Padding="3,0"
-                                Background="{StaticResource AccentPrimary}"
-                                Visibility="{Binding DataContext.Playlists.HasUpNextTracks, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock x:Name="UpNextBadgeText"
-                                       Text="{Binding DataContext.Playlists.UpNextBadgeText, RelativeSource={RelativeSource AncestorType=Window}}"
-                                       FontSize="9" FontWeight="Bold"
-                                       Foreground="{StaticResource BackgroundPrimary}"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                    </Grid>
-                </Button>
-            </StackPanel>
-
-            <!-- 右对齐：音量/静音切换 + 音量滑块（IsMoveToPointEnabled：单击即跳） -->
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <Button x:Name="MuteButton"
-                        Focusable="False"
-                        Command="{Binding ToggleMuteCommand}" Width="32" Height="32"
-                        Padding="0" Background="Transparent" BorderThickness="0"
-                        AutomationProperties.Name="静音"
-                        ToolTip="静音 / 取消静音 (Ctrl+M)"
-                        MouseEnter="MuteButton_MouseEnter"
-                        MouseLeave="MuteButton_MouseLeave"
-                        PreviewMouseWheel="VolumeHover_PreviewMouseWheel">
-                    <Button.Style>
-                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                            <Setter Property="ToolTipService.IsEnabled" Value="True"/>
-                            <Style.Triggers>
-                                <!-- 窄窗 (<715px) 悬停喇叭会弹竖向音量胶囊，此时禁用 ToolTip 避免浮层打架 -->
-                                <DataTrigger Binding="{Binding Visibility, ElementName=VolumeSlider}" Value="Collapsed">
-                                    <Setter Property="ToolTipService.IsEnabled" Value="False"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                    <Path Style="{StaticResource IconPath}" Width="16" Height="16" Data="{Binding IsMuted, Converter={StaticResource BoolToVolumeIcon}}" Stroke="{StaticResource ForegroundPrimary}"/>
-                </Button>
-                <Slider x:Name="VolumeSlider" Width="100" VerticalAlignment="Center"
-                        Focusable="False"
-                        Minimum="0" Maximum="1" IsMoveToPointEnabled="True"
-                        Value="{Binding Volume, Mode=TwoWay}"/>
-                <!-- 输出设备按钮：Phase 31/32；选定具体设备或开启独占模式时高亮强调色 -->
-                <Button x:Name="OutputDeviceButton" Width="32" Height="32"
-                        Focusable="False"
-                        Padding="0" Margin="8,0,0,0"
-                        Background="Transparent" BorderThickness="0"
-                        PreviewMouseLeftButtonDown="OutputDeviceBtn_PreviewMouseLeftButtonDown"
-                        Click="OutputDeviceBtn_Click"
-                        ToolTip="{Binding OutputDeviceToolTip}">
-                    <Path Style="{StaticResource IconPath}" Width="16" Height="16"
-                          Data="{StaticResource Icon.OutputDevice}"
-                          Stroke="{Binding HasCustomOutputSettings, Converter={StaticResource BoolToAccentBrush}}"/>
-                </Button>
-                <!-- 均衡器按钮：Phase 14；启用态高亮（BoolToAccentBrush，同 Shuffle/Repeat） -->
-                <Button x:Name="EqualizerButton" Width="32" Height="32"
-                        Focusable="False"
-                        Padding="0" Margin="8,0,0,0"
-                        Background="Transparent" BorderThickness="0"
-                        Click="EqualizerBtn_Click"
-                        ToolTip="均衡器">
-                    <Path Style="{StaticResource IconPath}" Width="16" Height="16" Data="{StaticResource Icon.Equalizer}" Stroke="{Binding EqualizerEnabled, Converter={StaticResource BoolToAccentBrush}}"/>
-                </Button>
-                <!-- 设置按钮：Phase 11 -->
-                <Button x:Name="SettingsButton" Width="32" Height="32"
-                        Focusable="False"
-                        Padding="0" Margin="8,0,0,0"
-                        Background="Transparent" BorderThickness="0"
-                        Click="SettingsBtn_Click"
-                        ToolTip="设置 (Ctrl+,)">
-                    <Path Style="{StaticResource IconPath}" Width="16" Height="16" Data="{StaticResource Icon.Settings}" Stroke="{StaticResource ForegroundSecondary}"/>
-                </Button>
-            </StackPanel>
-
-            <!-- 窄窗（&lt; 715px）悬停喇叭按钮弹出的竖向音量胶囊 -->
-            <Popup x:Name="VolumePopup"
-                   PlacementTarget="{Binding ElementName=MuteButton}"
-                   Placement="Top"
-                   HorizontalOffset="-6"
-                   AllowsTransparency="True"
-                   StaysOpen="True"
-                   Focusable="False">
-                <!-- 透明底边内边距 6px 桥接按钮与浮层间隙，防止光标跨缝移动触发误收起 -->
-                <Border x:Name="VolumePopupRoot"
-                        Background="Transparent"
-                        Padding="0,0,0,6"
-                        MouseEnter="VolumePopupRoot_MouseEnter"
-                        MouseLeave="VolumePopupRoot_MouseLeave"
-                        PreviewMouseWheel="VolumeHover_PreviewMouseWheel">
-                    <Border Width="44"
-                            Background="{StaticResource BackgroundSecondary}"
-                            BorderBrush="{StaticResource BackgroundTertiary}"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Padding="6,10,6,10">
-                        <StackPanel>
-                            <TextBlock x:Name="PopupVolumePercentText"
-                                       Text="{Binding VolumePercentText}"
-                                       Style="{StaticResource CaptionText}"
-                                       HorizontalAlignment="Center"
-                                       Margin="0,0,0,8"/>
-                            <Slider x:Name="PopupVolumeSlider"
-                                    Focusable="False"
-                                    AutomationProperties.Name="悬浮音量"
-                                    Orientation="Vertical"
-                                    Height="100"
-                                    HorizontalAlignment="Center"
-                                    Minimum="0" Maximum="1"
-                                    IsMoveToPointEnabled="True"
-                                    Value="{Binding Volume, Mode=TwoWay}"
-                                    Thumb.DragStarted="PopupVolumeSlider_DragStarted"
-                                    Thumb.DragCompleted="PopupVolumeSlider_DragCompleted"
-                                    LostMouseCapture="PopupVolumeSlider_LostMouseCapture"/>
-                        </StackPanel>
-                    </Border>
+                        <Button x:Name="NextTrackButton"
+                                Style="{StaticResource TransportAuxButtonStyle}"
+                                Command="{Binding DataContext.Playlists.NextTrackCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                Focusable="False"
+                                Width="42" Height="42" Margin="6,0,0,0" ToolTip="下一首 (Ctrl+→)">
+                            <Path Style="{StaticResource IconPath}" Width="19" Height="19"
+                                  Data="{StaticResource Icon.Next}"
+                                  Stroke="{DynamicResource ForegroundPrimary}"/>
+                        </Button>
+                        <Button x:Name="ShuffleButton"
+                                Style="{StaticResource TransportAuxButtonStyle}"
+                                Command="{Binding DataContext.Playlists.ToggleShuffleCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                Focusable="False"
+                                Width="42" Height="42" Margin="6,0,0,0" ToolTip="随机播放">
+                            <Path Width="17" Height="17" Data="{StaticResource Icon.Shuffle}">
+                                <Path.Style>
+                                    <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                        <Setter Property="Stroke" Value="{DynamicResource ForegroundSecondary}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding DataContext.Playlists.ShuffleEnabled, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                                                <Setter Property="Stroke" Value="{DynamicResource AccentPrimary}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                        </Button>
+                        <Button x:Name="RepeatButton"
+                                Style="{StaticResource TransportAuxButtonStyle}"
+                                Command="{Binding DataContext.Playlists.CycleRepeatCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                Focusable="False"
+                                Width="42" Height="42" Margin="6,0,0,0" ToolTip="循环模式">
+                            <Path Width="17" Height="17"
+                                  Data="{Binding DataContext.Playlists.RepeatMode, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource RepeatModeToIcon}}">
+                                <Path.Style>
+                                    <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                        <Setter Property="Stroke" Value="{DynamicResource ForegroundSecondary}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding DataContext.Playlists.RepeatActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                                                <Setter Property="Stroke" Value="{DynamicResource AccentPrimary}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                        </Button>
+                        <Button x:Name="PlayQueueButton"
+                                Style="{StaticResource TransportAuxButtonStyle}"
+                                Command="{Binding DataContext.TogglePlayQueueCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                Click="PlayQueueBtn_Click"
+                                Focusable="False"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                                Width="42" Height="42" Margin="6,0,0,0"
+                                AutomationProperties.Name="正在播放队列"
+                                ToolTip="正在播放队列 (Ctrl+L)">
+                            <Grid>
+                                <Path Width="17" Height="17"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"
+                                      Data="{StaticResource Icon.PlayQueue}">
+                                    <Path.Style>
+                                        <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                            <Setter Property="Stroke" Value="{DynamicResource ForegroundSecondary}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding DataContext.IsPlayQueueOpen, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                                                    <Setter Property="Stroke" Value="{DynamicResource AccentPrimary}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Path.Style>
+                                </Path>
+                                <Border x:Name="UpNextBadge"
+                                        IsHitTestVisible="False"
+                                        HorizontalAlignment="Right" VerticalAlignment="Top"
+                                        Margin="0,2,1,0"
+                                        MinWidth="15" Height="15"
+                                        CornerRadius="{StaticResource CornerRadiusPill}"
+                                        Padding="4,0"
+                                        Background="{DynamicResource AccentPrimary}"
+                                        Visibility="{Binding DataContext.Playlists.HasUpNextTracks, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock x:Name="UpNextBadgeText"
+                                               Text="{Binding DataContext.Playlists.UpNextBadgeText, RelativeSource={RelativeSource AncestorType=Window}}"
+                                               FontFamily="{StaticResource SmallFont}"
+                                               FontSize="9" FontWeight="Bold"
+                                               Foreground="{DynamicResource AccentForeground}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </Grid>
+                        </Button>
+                    </StackPanel>
                 </Border>
-            </Popup>
+
+                <!-- 右对齐：音量/静音切换 + 音量滑块 + 输出设备 + 均衡器 + 设置 -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button x:Name="MuteButton"
+                            Focusable="False"
+                            Command="{Binding ToggleMuteCommand}" Width="32" Height="32"
+                            AutomationProperties.Name="静音"
+                            ToolTip="静音 / 取消静音 (Ctrl+M)"
+                            MouseEnter="MuteButton_MouseEnter"
+                            MouseLeave="MuteButton_MouseLeave"
+                            PreviewMouseWheel="VolumeHover_PreviewMouseWheel">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource TransportAuxButtonStyle}">
+                                <Setter Property="ToolTipService.IsEnabled" Value="True"/>
+                                <Style.Triggers>
+                                    <!-- 窄窗 (<715px) 悬停喇叭会弹竖向音量胶囊，此时禁用 ToolTip 避免浮层打架 -->
+                                    <DataTrigger Binding="{Binding Visibility, ElementName=VolumeSlider}" Value="Collapsed">
+                                        <Setter Property="ToolTipService.IsEnabled" Value="False"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <Path Style="{StaticResource IconPath}" Width="16" Height="16"
+                              Data="{Binding IsMuted, Converter={StaticResource BoolToVolumeIcon}}"
+                              Stroke="{DynamicResource ForegroundPrimary}"/>
+                    </Button>
+                    <Slider x:Name="VolumeSlider" Width="100" VerticalAlignment="Center"
+                            Focusable="False"
+                            Minimum="0" Maximum="1" IsMoveToPointEnabled="True"
+                            Value="{Binding Volume, Mode=TwoWay}"/>
+                    <!-- 输出设备按钮：Phase 31/32；选定具体设备或开启独占模式时高亮强调色 -->
+                    <Button x:Name="OutputDeviceButton" Width="32" Height="32"
+                            Style="{StaticResource TransportAuxButtonStyle}"
+                            Focusable="False"
+                            Margin="8,0,0,0"
+                            PreviewMouseLeftButtonDown="OutputDeviceBtn_PreviewMouseLeftButtonDown"
+                            Click="OutputDeviceBtn_Click"
+                            ToolTip="{Binding OutputDeviceToolTip}">
+                        <Path Width="16" Height="16"
+                              Data="{StaticResource Icon.OutputDevice}">
+                            <Path.Style>
+                                <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                    <Setter Property="Stroke" Value="{DynamicResource ForegroundSecondary}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasCustomOutputSettings}" Value="True">
+                                            <Setter Property="Stroke" Value="{DynamicResource AccentPrimary}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Path.Style>
+                        </Path>
+                    </Button>
+                    <!-- 均衡器按钮：Phase 14；启用态高亮 -->
+                    <Button x:Name="EqualizerButton" Width="32" Height="32"
+                            Style="{StaticResource TransportAuxButtonStyle}"
+                            Focusable="False"
+                            Margin="8,0,0,0"
+                            Click="EqualizerBtn_Click"
+                            ToolTip="均衡器">
+                        <Path Width="16" Height="16"
+                              Data="{StaticResource Icon.Equalizer}">
+                            <Path.Style>
+                                <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                    <Setter Property="Stroke" Value="{DynamicResource ForegroundSecondary}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding EqualizerEnabled}" Value="True">
+                                            <Setter Property="Stroke" Value="{DynamicResource AccentPrimary}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Path.Style>
+                        </Path>
+                    </Button>
+                    <!-- 设置按钮：Phase 11 -->
+                    <Button x:Name="SettingsButton" Width="32" Height="32"
+                            Style="{StaticResource TransportAuxButtonStyle}"
+                            Focusable="False"
+                            Margin="8,0,0,0"
+                            Click="SettingsBtn_Click"
+                            ToolTip="设置 (Ctrl+,)">
+                        <Path Style="{StaticResource IconPath}" Width="16" Height="16"
+                              Data="{StaticResource Icon.Settings}"
+                              Stroke="{DynamicResource ForegroundSecondary}"/>
+                    </Button>
+                </StackPanel>
+
+                <!-- 窄窗（< 715px）悬停喇叭按钮弹出的竖向音量浮起玻璃卡 -->
+                <Popup x:Name="VolumePopup"
+                       PlacementTarget="{Binding ElementName=MuteButton}"
+                       Placement="Top"
+                       HorizontalOffset="-6"
+                       AllowsTransparency="True"
+                       StaysOpen="True"
+                       Focusable="False">
+                    <!-- 透明底边内边距 6px 桥接按钮与浮层间隙，防止光标跨缝移动触发误收起 -->
+                    <Border x:Name="VolumePopupRoot"
+                            Background="Transparent"
+                            Padding="0,0,0,6"
+                            MouseEnter="VolumePopupRoot_MouseEnter"
+                            MouseLeave="VolumePopupRoot_MouseLeave"
+                            PreviewMouseWheel="VolumeHover_PreviewMouseWheel">
+                        <Border Width="48"
+                                Background="{DynamicResource SurfacePopupBackground}"
+                                BorderBrush="{DynamicResource BorderElevationBrush}"
+                                BorderThickness="1"
+                                CornerRadius="{StaticResource CornerRadiusCard}"
+                                Padding="6,10,6,10">
+                            <StackPanel>
+                                <TextBlock x:Name="PopupVolumePercentText"
+                                           Text="{Binding VolumePercentText}"
+                                           Style="{StaticResource TabularCaptionText}"
+                                           HorizontalAlignment="Center"
+                                           Margin="0,0,0,8"/>
+                                <Slider x:Name="PopupVolumeSlider"
+                                        Focusable="False"
+                                        AutomationProperties.Name="悬浮音量"
+                                        Orientation="Vertical"
+                                        Height="100"
+                                        HorizontalAlignment="Center"
+                                        Minimum="0" Maximum="1"
+                                        IsMoveToPointEnabled="True"
+                                        Value="{Binding Volume, Mode=TwoWay}"
+                                        Thumb.DragStarted="PopupVolumeSlider_DragStarted"
+                                        Thumb.DragCompleted="PopupVolumeSlider_DragCompleted"
+                                        LostMouseCapture="PopupVolumeSlider_LostMouseCapture"/>
+                            </StackPanel>
+                        </Border>
+                    </Border>
+                </Popup>
+            </Grid>
         </Grid>
-    </Grid>
+    </Border>
 </UserControl>

@@ -2,7 +2,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using System.Windows.Media;
 using System.Windows.Threading;
 using DPlayer.Models;
 using DPlayer.ViewModels;
@@ -65,10 +64,10 @@ public partial class PlayerBar
 
         var menu = new ContextMenu
         {
-            Style = (Style)FindResource("OutputDeviceContextMenuStyle"),
             PlacementTarget = OutputDeviceButton,
             Placement = PlacementMode.Top
         };
+        menu.SetResourceReference(StyleProperty, "OutputDeviceContextMenuStyle");
         _activeOutputMenu = menu;
         var closedExplicitly = false;
         menu.PreviewKeyDown += (_, args) =>
@@ -101,7 +100,9 @@ public partial class PlayerBar
             modeItems.Add((mode, modeItem));
             menu.Items.Add(modeItem);
         }
-        menu.Items.Add(new Separator { Style = (Style)FindResource("OutputDeviceMenuSeparatorStyle") });
+        var headerSeparator = new Separator();
+        headerSeparator.SetResourceReference(StyleProperty, "OutputDeviceMenuSeparatorStyle");
+        menu.Items.Add(headerSeparator);
 
         RebuildOutputDeviceSection(menu, vm);
         menu.IsOpen = true;
@@ -129,7 +130,9 @@ public partial class PlayerBar
         defaultItem.Click += (_, _) => SelectOutputDeviceFromMenuAsync(menu, vm, null, null);
         menu.Items.Add(defaultItem);
 
-        menu.Items.Add(new Separator { Style = (Style)FindResource("OutputDeviceMenuSeparatorStyle") });
+        var deviceSeparator = new Separator();
+        deviceSeparator.SetResourceReference(StyleProperty, "OutputDeviceMenuSeparatorStyle");
+        menu.Items.Add(deviceSeparator);
 
         var devices = vm.GetAvailableOutputDevices();
         var hasSelectedOnline = false;
@@ -280,12 +283,13 @@ public partial class PlayerBar
         var baseName = formattedLabel[..^suffix.Length];
         var panel = new StackPanel { Orientation = Orientation.Horizontal };
         panel.Children.Add(new TextBlock { Text = baseName, VerticalAlignment = VerticalAlignment.Center });
-        panel.Children.Add(new TextBlock
+        var suffixText = new TextBlock
         {
             Text = suffix,
-            Foreground = (Brush)FindResource("ForegroundSecondary"),
             VerticalAlignment = VerticalAlignment.Center
-        });
+        };
+        suffixText.SetResourceReference(TextBlock.ForegroundProperty, "ForegroundSecondary");
+        panel.Children.Add(suffixText);
         return panel;
     }
 

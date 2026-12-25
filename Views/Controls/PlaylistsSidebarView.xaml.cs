@@ -309,9 +309,8 @@ public partial class PlaylistsSidebarView : UserControl
     }
 
     /// <summary>
-    /// 库节点的激活态走 Tag 而非 Background：LibraryNavButton 模板把 Tag="Active" 的触发器
-    /// 声明在悬停触发器之后，否则鼠标停在被点中的节点上时，强调底色会被 BackgroundTertiary
-    /// 盖掉（AccentPressed #5C2DCF → BackgroundTertiary #3E3E52）。
+    /// 库节点的激活态走 Tag 而非 Background：GlassNavButtonStyle 模板把 Tag="Active" 的触发器
+    /// 声明在悬停触发器之后，点亮左侧 3px NavIndicatorBrush 竖条与琉璃选中底色，避免悬停时被覆盖。
     /// </summary>
     private static void SetLibraryNodeActive(Button? node, bool active)
     {

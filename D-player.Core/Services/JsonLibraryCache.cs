@@ -53,7 +53,7 @@ public sealed class JsonLibraryCache : ILibraryCache, IDisposable
         await _lock.WaitAsync().ConfigureAwait(false);
         try
         {
-            await EnsureLoadedLockedAsync().ConfigureAwait(false);
+            await EnsureLoadedLockedAsync(throwOnReadError: false).ConfigureAwait(false);
 
             if (_rootsMissingDiscNumber.Contains(key))
                 return Array.Empty<LibraryCacheEntry>();
@@ -81,7 +81,7 @@ public sealed class JsonLibraryCache : ILibraryCache, IDisposable
         await _lock.WaitAsync().ConfigureAwait(false);
         try
         {
-            await EnsureLoadedLockedAsync().ConfigureAwait(false);
+            await EnsureLoadedLockedAsync(throwOnReadError: true).ConfigureAwait(false);
 
             var updatedList = new List<LibraryCacheEntry>(entries);
             var hadPrev = _cachedRoots.TryGetValue(key, out var prevList);
@@ -117,7 +117,7 @@ public sealed class JsonLibraryCache : ILibraryCache, IDisposable
         }
     }
 
-    private async Task EnsureLoadedLockedAsync()
+    private async Task EnsureLoadedLockedAsync(bool throwOnReadError)
     {
         var currentStamp = GetFileStamp(_path);
         if (_loaded && currentStamp == _lastStamp)
@@ -136,11 +136,23 @@ public sealed class JsonLibraryCache : ILibraryCache, IDisposable
         }
         catch
         {
-            ResetMemoryCache(currentStamp);
+            // 瞬时读失败（如杀软/外部工具独占）绝不能绑定真实 FileStamp，
+            // 否则后续 LoadAsync 会持续返回空，且 SaveAsync 可能用空内存态覆盖其他根目录。
+            ResetMemoryCache(default, loaded: false);
+            if (throwOnReadError)
+                throw;
             return;
         }
 
-        if (utf8Bytes.Length == 0)
+        // 兼容外部写入的 UTF-8 BOM 前缀（与旧 JsonFileStore.ReadAllTextAsync 行为一致）。
+        ReadOnlyMemory<byte> payload = utf8Bytes.Length >= 3
+            && utf8Bytes[0] == 0xEF
+            && utf8Bytes[1] == 0xBB
+            && utf8Bytes[2] == 0xBF
+                ? utf8Bytes.AsMemory(3)
+                : utf8Bytes;
+
+        if (payload.Length == 0)
         {
             ResetMemoryCache(currentStamp);
             return;
@@ -153,7 +165,7 @@ public sealed class JsonLibraryCache : ILibraryCache, IDisposable
         try
         {
             // 单遍解析：同步完成 DiscNumber 属性键升级检测与条目反序列化，消除双解析。
-            using var doc = JsonDocument.Parse(utf8Bytes);
+            using var doc = JsonDocument.Parse(payload);
             if (doc.RootElement.ValueKind != JsonValueKind.Object)
             {
                 ResetMemoryCache(currentStamp);
@@ -204,13 +216,13 @@ public sealed class JsonLibraryCache : ILibraryCache, IDisposable
         _loaded = true;
     }
 
-    private void ResetMemoryCache(FileStamp stamp)
+    private void ResetMemoryCache(FileStamp stamp, bool loaded = true)
     {
         _cachedRoots = new Dictionary<string, List<LibraryCacheEntry>>(StringComparer.Ordinal);
         _cachedReadOnly = new Dictionary<string, IReadOnlyList<LibraryCacheEntry>>(StringComparer.Ordinal);
         _rootsMissingDiscNumber = new HashSet<string>(StringComparer.Ordinal);
         _lastStamp = stamp;
-        _loaded = true;
+        _loaded = loaded;
     }
 
     private static FileStamp GetFileStamp(string path)

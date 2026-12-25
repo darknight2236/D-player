@@ -201,6 +201,85 @@ public sealed class LowEndPcPerformanceTests : IDisposable
     }
 
     [Fact]
+    public async Task JsonLibraryCache_TransientReadFailure_DoesNotPoisonCacheOrWipeOtherRoots_AndSupportsUtf8Bom()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var paths = new DPlayerDataPaths { Root = _tempDir };
+        var cacheFile = Path.Combine(_tempDir, "library-cache.json");
+        var folderA = Path.Combine(_tempDir, "FolderA");
+        var folderB = Path.Combine(_tempDir, "FolderB");
+
+        var entryA = new LibraryCacheEntry(
+            FilePath: Path.Combine(folderA, "a1.flac"), Title: "Track A", Artist: "Artist A",
+            Album: "Album A", Genre: null, Year: 2024, Duration: TimeSpan.FromMinutes(3),
+            SampleRate: 44100, TrackNumber: 1, DiscNumber: 1);
+        var entryB = new LibraryCacheEntry(
+            FilePath: Path.Combine(folderB, "b1.flac"), Title: "Track B", Artist: "Artist B",
+            Album: "Album B", Genre: null, Year: 2024, Duration: TimeSpan.FromMinutes(4),
+            SampleRate: 48000, TrackNumber: 1, DiscNumber: 2);
+
+        using (var seed = new JsonLibraryCache(paths))
+        {
+            await seed.SaveAsync(folderA, [entryA]);
+            await seed.SaveAsync(folderB, [entryB]);
+        }
+
+        // 1) Transient exclusive lock during cold LoadAsync must NOT latch empty cache onto FileStamp.
+        using (var reader = new JsonLibraryCache(paths))
+        {
+            using (new FileStream(cacheFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Assert.Empty(await reader.LoadAsync(folderA));
+            }
+
+            // Once unlocked, next LoadAsync recovers both roots without any file timestamp change.
+            var recoveredA = await reader.LoadAsync(folderA);
+            var recoveredB = await reader.LoadAsync(folderB);
+            Assert.Single(recoveredA);
+            Assert.Equal("Track A", recoveredA[0].Title);
+            Assert.Single(recoveredB);
+            Assert.Equal("Track B", recoveredB[0].Title);
+        }
+
+        // 2) After transient LoadAsync failure, immediate SaveAsync(folderA) must reload disk and preserve folderB.
+        using (var writer = new JsonLibraryCache(paths))
+        {
+            using (new FileStream(cacheFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Assert.Empty(await writer.LoadAsync(folderA));
+                await Assert.ThrowsAsync<IOException>(() =>
+                    writer.SaveAsync(folderA, [entryA with { Title = "Blocked A" }]));
+            }
+
+            await writer.SaveAsync(folderA, [entryA with { Title = "Updated A" }]);
+        }
+
+        using (var verifier = new JsonLibraryCache(paths))
+        {
+            var verifiedA = await verifier.LoadAsync(folderA);
+            var verifiedB = await verifier.LoadAsync(folderB);
+            Assert.Single(verifiedA);
+            Assert.Equal("Updated A", verifiedA[0].Title);
+            Assert.Single(verifiedB);
+            Assert.Equal("Track B", verifiedB[0].Title);
+            Assert.Equal(2, verifiedB[0].DiscNumber);
+
+            // 3) UTF-8 BOM prefixed file written externally remains 100% readable.
+            byte[] rawJson = await File.ReadAllBytesAsync(cacheFile, ct);
+            byte[] withBom = [0xEF, 0xBB, 0xBF, .. rawJson];
+            await File.WriteAllBytesAsync(cacheFile, withBom, ct);
+            File.SetLastWriteTimeUtc(cacheFile, File.GetLastWriteTimeUtc(cacheFile).AddSeconds(2));
+
+            var bomA = await verifier.LoadAsync(folderA);
+            var bomB = await verifier.LoadAsync(folderB);
+            Assert.Single(bomA);
+            Assert.Equal("Updated A", bomA[0].Title);
+            Assert.Single(bomB);
+            Assert.Equal("Track B", bomB[0].Title);
+        }
+    }
+
+    [Fact]
     public void BatchObservableCollection_ReplaceAllAndAddRange_EmitSingleResetNotification()
     {
         var collection = new BatchObservableCollection<string>(["old-1", "old-2"]);

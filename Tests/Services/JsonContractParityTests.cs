@@ -74,6 +74,8 @@ public sealed class JsonContractParityTests
             ReplayGainPreampWithRgDb = -2.5,
             ReplayGainPreampWithoutRgDb = 3.0,
             ReplayGainPreventClipping = false,
+            ThemeMode = "System",
+            EnableAcrylicBackdrop = false,
         };
 
         Assert.Equal(

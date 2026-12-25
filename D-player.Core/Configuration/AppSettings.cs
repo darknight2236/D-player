@@ -103,4 +103,12 @@ public sealed record AppSettings
 
     /// <summary>是否根据 Peak 值限制增益以防削波（默认开启）。</summary>
     public bool ReplayGainPreventClipping { get; init; } = true;
+
+    // ====== Phase 41: 外观主题与窗口亚克力 ======
+
+    /// <summary>应用主题模式：Dark / Light / System。</summary>
+    public string ThemeMode { get; init; } = "Dark";
+
+    /// <summary>是否启用窗口亚克力半透明材质。</summary>
+    public bool EnableAcrylicBackdrop { get; init; } = true;
 }

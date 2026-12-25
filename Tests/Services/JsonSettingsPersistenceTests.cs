@@ -212,4 +212,36 @@ public sealed class JsonSettingsPersistenceTests : IDisposable
         Assert.Equal(2.5, roundTripped.ReplayGainPreampWithoutRgDb);
         Assert.False(roundTripped.ReplayGainPreventClipping);
     }
+
+    [Fact]
+    public async Task LoadAndUpdate_ThemeModeAndAcrylicBackdrop_DefaultsOnLegacyJson_AndRoundTrips()
+    {
+        Directory.CreateDirectory(_dir);
+        var path = Path.Combine(_dir, "settings.json");
+        await File.WriteAllTextAsync(
+            path,
+            """
+            {
+              "DefaultVolume": 0.75,
+              "OutputMode": "WasapiShared"
+            }
+            """,
+            TestContext.Current.CancellationToken);
+
+        var persistence = new JsonSettingsPersistence(new DPlayerDataPaths { Root = _dir });
+
+        var legacy = await persistence.LoadAsync();
+        Assert.Equal("Dark", legacy.ThemeMode);
+        Assert.True(legacy.EnableAcrylicBackdrop);
+
+        await persistence.UpdateAsync(s => s with
+        {
+            ThemeMode = "System",
+            EnableAcrylicBackdrop = false,
+        });
+
+        var roundTripped = await persistence.LoadAsync();
+        Assert.Equal("System", roundTripped.ThemeMode);
+        Assert.False(roundTripped.EnableAcrylicBackdrop);
+    }
 }

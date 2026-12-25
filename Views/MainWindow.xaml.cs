@@ -487,13 +487,5 @@ public partial class MainWindow : Window
     }
 
     private void OpenSettingsDialog()
-    {
-        var playbackService = App.GetService<IPlaybackService>();
-        var fileDialog = App.GetService<IFileDialogService>();
-        var replayGainService = App.GetService<IReplayGainService>();
-        if (SettingsDialog.Show(
-                this, _persistence, playbackService, _vm.Player,
-                fileDialog, replayGainService, _vm.Library))
-            _ = _vm.Library.RefreshIfRootsChangedAsync();
-    }
+        => SettingsDialogLauncher.Show(this);
 }

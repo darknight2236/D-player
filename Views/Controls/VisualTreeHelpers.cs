@@ -42,6 +42,33 @@ internal static class VisualTreeHelpers
         return null;
     }
 
+    internal static T? FindVisualChild<T>(DependencyObject? parent) where T : DependencyObject
+    {
+        if (parent is null) return null;
+
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T match)
+                return match;
+
+            if (FindVisualChild<T>(child) is { } nested)
+                return nested;
+        }
+
+        return null;
+    }
+
+    internal static void PreserveMultiSelectionOnRightClick(ListBox listBox, ListBoxItem item)
+    {
+        // 未选中项右键时自动单选该行；已处于多选集合内则保留多选不塌选
+        if (!item.IsSelected)
+        {
+            listBox.SelectedItems.Clear();
+            item.IsSelected = true;
+        }
+    }
+
     internal static int ComputeInsertIndex(ListBox listBox, Point posInListBox)
     {
         for (int i = 0; i < listBox.Items.Count; i++)

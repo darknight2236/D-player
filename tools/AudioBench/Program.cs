@@ -1,5 +1,11 @@
 using AudioBench;
 
+if (args.Contains("--phase40", StringComparer.Ordinal))
+{
+    Phase40Bench.Run(args);
+    return;
+}
+
 if (args.Contains("--self-test", StringComparer.Ordinal))
 {
     Bench.SelfTest();

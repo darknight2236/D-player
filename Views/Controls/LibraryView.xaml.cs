@@ -91,6 +91,7 @@ public partial class LibraryView : UserControl
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        EndDragSelect();
         DetachShell();
         if (_trackGeneratorHooked)
         {
@@ -180,6 +181,7 @@ public partial class LibraryView : UserControl
 
     private void RebuildAlbumTrackRows()
     {
+        EndDragSelect();
         _albumTrackRows.Clear();
         if (_vm?.SelectedAlbum is not { } album)
         {

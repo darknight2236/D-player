@@ -595,7 +595,10 @@
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              MouseDoubleClick="AlbumTracksList_MouseDoubleClick"
                              KeyDown="AlbumTracksList_KeyDown"
-                             PreviewMouseLeftButtonDown="LibraryList_PreviewMouseLeftButtonDown">
+                             PreviewMouseLeftButtonDown="AlbumTracksList_PreviewMouseLeftButtonDown"
+                             PreviewMouseMove="AlbumTracksList_PreviewMouseMove"
+                             PreviewMouseLeftButtonUp="AlbumTracksList_PreviewMouseLeftButtonUp"
+                             LostMouseCapture="AlbumTracksList_LostMouseCapture">
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem" BasedOn="{StaticResource LibraryRowItemStyle}">
                                 <EventSetter Event="PreviewMouseRightButtonDown" Handler="AlbumTrackItem_PreviewMouseRightButtonDown"/>

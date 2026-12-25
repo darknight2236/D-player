@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using NAudio.Wave;
-using NAudio.Wave.SampleProviders;
 using DPlayer.Models;
 
 namespace DPlayer.Services;
@@ -26,6 +25,8 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
     private readonly IAudioSourceFactory _sourceFactory;
     private readonly IAudioOutputFactory _outputFactory;
     private readonly IReplayGainService? _replayGainService;
+    private readonly PlaybackChainFactory _chainFactory;
+    private readonly PlaybackReplayGainBridge _replayGainBridge;
 
     /// <summary>
     /// 链发布闸门：只保护 _current 引用与随链配置快照的交接，持锁时间是几次字段读写。
@@ -79,6 +80,7 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
         "当前音频输出设备已断开连接，播放已暂停。\n请检查设备电源或在底部播放栏切换其他输出设备。";
 
     internal Task PendingAttachTask => Volatile.Read(ref _pendingAttachTask);
+    internal Task PendingReplayGainRefreshTask => _replayGainBridge.PendingRefreshTask;
 
     public PlayState State => _state;
     public Track? CurrentTrack => Volatile.Read(ref _current)?.Gapless.ActiveTrack;
@@ -190,8 +192,13 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
         _outputFactory = outputFactory ?? throw new ArgumentNullException(nameof(outputFactory));
         _syncContext = syncContext ?? throw new ArgumentNullException(nameof(syncContext));
         _replayGainService = replayGainService;
-        InitializeReplayGainConfigSnapshot();
-        SubscribeReplayGainEvents();
+        _replayGainBridge = new PlaybackReplayGainBridge(
+            _replayGainService, _syncContext, () => Volatile.Read(ref _current),
+            () => _disposed, UpdateDesiredNextReplayGainContext);
+        _chainFactory = new PlaybackChainFactory(
+            _sourceFactory, _outputFactory, OnChainGaplessTransitioned,
+            (chain, data) => { if (ReferenceEquals(Volatile.Read(ref _current), chain)) RaiseOnUIThread(SpectrumDataAvailable, data); },
+            OnPlaybackStopped);
     }
 
     /// <summary>
@@ -234,7 +241,7 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
                 {
                     old?.Dispose();
                     var rgData = ResolveReplayGainData(track.FilePath);
-                    return BuildChain(
+                    return _chainFactory.BuildChain(
                         track,
                         null,
                         attachOutput: attachOutput,
@@ -421,7 +428,7 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
         }
 
         old?.Dispose();
-        ClearActiveReplayGainStateOnUiThread();
+        _replayGainBridge.ClearActiveStateOnUiThread();
         RaiseOnUIThread(TrackChanged, (Track?)null);
         RaiseOnUIThread(DurationChanged, TimeSpan.Zero);
         RaiseOnUIThread(PositionChanged, TimeSpan.Zero);
@@ -507,14 +514,6 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
         }
     }
 
-    /// <summary>把位置截断到 [0, TotalTime]，防止解码器尾部浮点越界（如 245.012s 上报到时长 245.000s 的曲）。</summary>
-    private static TimeSpan ClampToDuration(TimeSpan pos, TimeSpan total)
-    {
-        if (pos < TimeSpan.Zero) return TimeSpan.Zero;
-        if (total > TimeSpan.Zero && pos > total) return total;
-        return pos;
-    }
-
     /// <summary>将事件回调封送到 UI 线程；VM 中所有 handler 可直接更新绑定属性。</summary>
     private void RaiseOnUIThread<T>(Action<T>? handler, T value)
     {
@@ -543,8 +542,8 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
             _current = null;
             if (old != null) old.StopRequested = true;
         }
-        UnsubscribeReplayGainEvents();
+        _replayGainBridge.Unsubscribe();
         old?.Dispose();
-        ClearActiveReplayGainStateImmediate();
+        _replayGainBridge.ClearActiveStateImmediate();
     }
 }

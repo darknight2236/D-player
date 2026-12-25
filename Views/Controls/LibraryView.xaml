@@ -568,20 +568,10 @@
                                        TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                     </Grid>
-                    <WrapPanel Margin="0,10,0,0">
-                        <Button Content="播放全部"
-                                Style="{StaticResource LibraryActionButton}"
-                                Margin="0,0,8,0"
-                                Command="{Binding PlayAlbumCommand}"
-                                CommandParameter="{Binding SelectedAlbum}"/>
-                        <Button x:Name="ScanAlbumReplayGainButton"
-                                Content="扫描专辑响度"
-                                Style="{StaticResource DialogSecondaryButton}"
-                                VerticalAlignment="Center"
-                                Focusable="False"
-                                AutomationProperties.Name="扫描专辑响度"
-                                Click="ScanCurrentAlbumReplayGain_Click"/>
-                    </WrapPanel>
+                    <Button Content="播放全部"
+                            Style="{StaticResource LibraryActionButton}"
+                            Command="{Binding PlayAlbumCommand}"
+                            CommandParameter="{Binding SelectedAlbum}"/>
                 </StackPanel>
                 <Border Grid.Row="1"
                         Background="{StaticResource BackgroundSecondary}"

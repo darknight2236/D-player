@@ -102,7 +102,6 @@ all requested steps passed.
 
 - **Core**：`ReplayGainContextHelper` 新增 `IsFullNamedAlbumSelection` / `IsFullAlbumTrackSelection` / `BuildForAlbumSelection`（具名多曲专辑全选时自动按完整专辑计算单曲+专辑增益，部分多选或未知专辑保持仅算单曲增益且不覆盖/污染已有专辑增益，允许重试失败项）；`ReplayGainContextHelperTests` 新增 1 条覆盖 5 种选区场景的单元测试（默认测试总数 **733**，含 9 条真实音频合计 **742**）。
 - **WPF（`LibraryView`）**：
-  - 专辑详情页头部「播放全部」旁新增次级按钮「扫描专辑响度」（`ScanAlbumReplayGainButton`，`Focusable="False"` 防焦点陷阱）；
   - `AlbumTracksList` 开启 `SelectionMode="Extended"`（支持 `Ctrl` / `Shift` / `Ctrl+A` 多选与全选），并新增 `LibraryView.DragSelect.cs` 支持左键按住拖动框选多选（半透明主题紫选框 `Adorner`、支持跨多碟分组与 24px 边缘自动滚动、按住 `Ctrl` 叠加选区、不干扰单击/双击播放/滚动条）；同步补齐右键不塌选（`AlbumTrackItem_PreviewMouseRightButtonDown`）、空白处按模式取消全选，以及「下一首播放 / 加入队列末尾 / 加入歌单… / 扫描响度」全菜单按专辑顺序多选联动；
-  - 曲目右键菜单按当前选区动态切换文案（`扫描曲目响度` / `扫描所选曲目响度 (N 首)` / `扫描所选专辑响度 (全部 N 首)`），非全选态同时提供 `扫描整张专辑响度` 快捷项。
-- **专项实测**：BAML 全量右键菜单探针 **13 / 13 PASS**；独立隔离临时数据目录的真实 WPF STA 端到端走查全项通过（`ALBUM_DETAIL_WPF_E2E_ALL_PASSED=True`、`DRAG_SELECT_WPF_ALL_PASSED=True`），完整覆盖单选/多选 2 首/全选 3 首、左键拖动跨多碟框选/回缩/反拖/Ctrl 叠加/空白区与分碟头起拖、多选插队、子集防专辑增益污染、全选写一致专辑增益、空白处取消选中、顶部按钮扫描以及未知专辑全选防误算专辑增益。
+  - 曲目右键菜单按当前选区动态切换文案（`扫描曲目响度` / `扫描所选曲目响度 (N 首)` / `扫描所选专辑响度 (全部 N 首)`），非全选态同时提供 `扫描整张专辑响度` 快捷项（头部保持仅保留「播放全部」主按钮与专辑区右键菜单，视觉更清爽）。
+- **专项实测**：BAML 全量右键菜单探针 **13 / 13 PASS**；独立隔离临时数据目录的真实 WPF STA 端到端走查全项通过（`ALBUM_DETAIL_WPF_E2E_ALL_PASSED=True`、`DRAG_SELECT_WPF_ALL_PASSED=True`），完整覆盖单选/多选 2 首/全选 3 首、左键拖动跨多碟框选/回缩/反拖/Ctrl 叠加/空白区与分碟头起拖、多选插队、子集防专辑增益污染、全选写一致专辑增益、空白处取消选中、曲目右键「扫描整张专辑响度」以及未知专辑全选防误算专辑增益。

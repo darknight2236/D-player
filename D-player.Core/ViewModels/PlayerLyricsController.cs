@@ -23,7 +23,7 @@ internal sealed class PlayerLyricsController : IDisposable
     private string? _loadedTrackPath;
     private IReadOnlyList<LyricLineItem> _lyricItems = Array.Empty<LyricLineItem>();
     private int _activeLyricIndex = -1;
-    private bool _hasLyrics;
+    private volatile bool _hasLyrics;
     private bool _isSyncedLyrics;
     private LyricsSource _lyricsSource = LyricsSource.None;
     private bool _isCoverCollapsed;
@@ -168,7 +168,7 @@ internal sealed class PlayerLyricsController : IDisposable
         if (_lyricsService is null || _disposed)
             return;
 
-        var version = _loadVersion;
+        var version = Volatile.Read(ref _loadVersion);
         var cts = new CancellationTokenSource();
         _loadCts = cts;
         var captureCtx = SynchronizationContext.Current ?? _syncContext;
@@ -212,7 +212,7 @@ internal sealed class PlayerLyricsController : IDisposable
         try
         {
             var document = await _lyricsService!.LoadAsync(filePath, cts.Token).ConfigureAwait(false);
-            if (_disposed || cts.IsCancellationRequested || version != _loadVersion)
+            if (_disposed || cts.IsCancellationRequested || version != Volatile.Read(ref _loadVersion))
                 return;
 
             if (captureCtx is not null && SynchronizationContext.Current != captureCtx)
@@ -241,7 +241,7 @@ internal sealed class PlayerLyricsController : IDisposable
     private void ApplyLoadedLyrics(string filePath, long version, LyricsDocument document)
     {
         if (_disposed
-            || version != _loadVersion
+            || version != Volatile.Read(ref _loadVersion)
             || !string.Equals(_getCurrentTrack()?.FilePath, filePath, StringComparison.OrdinalIgnoreCase))
         {
             return;
@@ -261,13 +261,18 @@ internal sealed class PlayerLyricsController : IDisposable
             items[i] = new LyricLineItem(i, line.Timestamp, line.PrimaryText, line.SecondaryText);
         }
 
-        ActiveLyricIndex = -1;
-        LyricsSource = _currentLyrics.Source;
-        IsSyncedLyrics = _currentLyrics.Kind == LyricsKind.Synced;
-        LyricItems = items;
-        HasLyrics = true;
+        var isSynced = _currentLyrics.Kind == LyricsKind.Synced;
+        var initialActiveIndex = isSynced && items.Length > 0
+            ? _currentLyrics.FindActiveLineIndex(_getPosition())
+            : -1;
+        if (initialActiveIndex >= 0 && initialActiveIndex < items.Length)
+            items[initialActiveIndex].IsActive = true;
 
-        UpdateActiveLine(_getPosition());
+        LyricsSource = _currentLyrics.Source;
+        IsSyncedLyrics = isSynced;
+        LyricItems = items;
+        ActiveLyricIndex = initialActiveIndex;
+        HasLyrics = true;
     }
 
     private void ClearState()
@@ -285,7 +290,7 @@ internal sealed class PlayerLyricsController : IDisposable
 
     private void CancelPendingLoad()
     {
-        _loadVersion++;
+        Interlocked.Increment(ref _loadVersion);
         var cts = Interlocked.Exchange(ref _loadCts, null);
         if (cts is null)
             return;

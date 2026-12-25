@@ -204,14 +204,27 @@ public sealed class PlayerControllersTests
         lyricsService.LoadAsync(trackB.FilePath, Arg.Any<CancellationToken>())
             .Returns(tcsB.Task);
 
-        using var controller = new PlayerLyricsController(
+        int activeIndexWhenHasLyricsPublished = int.MinValue;
+        bool activeLineFlagWhenHasLyricsPublished = false;
+        PlayerLyricsController? controller = null;
+        controller = new PlayerLyricsController(
             lyricsService,
             persistence,
             getCurrentTrack: () => currentTrack,
             getPosition: () => position,
             isPersistenceSuppressed: () => false,
             syncContext: null,
-            notifyPropertyChanged: _ => { });
+            notifyPropertyChanged: prop =>
+            {
+                if (prop == nameof(PlayerLyricsController.HasLyrics) && controller!.HasLyrics)
+                {
+                    activeIndexWhenHasLyricsPublished = controller.ActiveLyricIndex;
+                    activeLineFlagWhenHasLyricsPublished = controller.ActiveLyricIndex >= 0
+                        && controller.ActiveLyricIndex < controller.LyricItems.Count
+                        && controller.LyricItems[controller.ActiveLyricIndex].IsActive;
+                }
+            });
+        using var controllerDisposable = controller;
 
         currentTrack = trackA;
         controller.OnTrackChanged(trackA);
@@ -224,6 +237,8 @@ public sealed class PlayerControllersTests
         tcsB.SetResult(MakeSyncedLyrics((0, "B0"), (10, "B1"), (20, "B2")));
         await WaitUntilAsync(() => controller.HasLyrics, ct);
 
+        Assert.Equal(1, activeIndexWhenHasLyricsPublished);
+        Assert.True(activeLineFlagWhenHasLyricsPublished);
         Assert.Equal("B0", controller.LyricItems[0].PrimaryText);
         Assert.Equal(1, controller.ActiveLyricIndex);
         Assert.True(controller.LyricItems[1].IsActive);

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -33,6 +34,8 @@ internal static class WindowBackdropHelper
 
     private static readonly Version Win11RtmVersion = new(10, 0, 22000);
     private static readonly Version Win11BackdropVersion = new(10, 0, 22621);
+    private static readonly ConditionalWeakTable<Window, object> SysMenuStrippedWindows = new();
+    private static readonly object SysMenuSentinel = new();
 
     /// <summary>当前系统是否支持 Windows 11 原生圆角与 DWM 边框着色。</summary>
     internal static bool IsWin11RoundedCornersSupported =>
@@ -49,7 +52,7 @@ internal static class WindowBackdropHelper
     /// 为目标窗口应用主题色 DWM 属性与亚克力/纯色背景。
     /// 返回 <c>true</c> 表示本次已实际启用原生 DWM Acrylic；否则表示已安全回落到不透明背景。
     /// </summary>
-    internal static bool Apply(Window window, bool isDarkTheme, bool enableAcrylic)
+    internal static bool Apply(Window window, bool isDarkTheme, bool enableAcrylic, bool isDialog = false)
     {
         ArgumentNullException.ThrowIfNull(window);
 
@@ -59,14 +62,14 @@ internal static class WindowBackdropHelper
 
         var borderColorRef = TryGetWindowBorderColorRef();
 
-        if (enableAcrylic && IsWin11AcrylicSupported && TryApplyAcrylic(window, hwnd, isDarkTheme, borderColorRef))
+        if (enableAcrylic && IsWin11AcrylicSupported && TryApplyAcrylic(window, hwnd, isDarkTheme, borderColorRef, isDialog))
             return true;
 
         ApplySolidFallback(window, hwnd, isDarkTheme, borderColorRef);
         return false;
     }
 
-    private static bool TryApplyAcrylic(Window window, nint hwnd, bool isDarkTheme, int? borderColorRef)
+    private static bool TryApplyAcrylic(Window window, nint hwnd, bool isDarkTheme, int? borderColorRef, bool isDialog)
     {
         try
         {
@@ -74,11 +77,18 @@ internal static class WindowBackdropHelper
             window.Background = Brushes.Transparent;
             SetHwndTargetBackgroundColor(hwnd, Colors.Transparent);
 
-            TryHideNativeCaptionButtons(window, hwnd);
             TrySetCommonDwmAttributes(hwnd, isDarkTheme, borderColorRef);
 
             var acrylicType = DwmsbtTransientWindow;
-            return DwmSetWindowAttribute(hwnd, DwmwaSystemBackdropType, ref acrylicType, sizeof(int)) == SOk;
+            if (DwmSetWindowAttribute(hwnd, DwmwaSystemBackdropType, ref acrylicType, sizeof(int)) != SOk)
+                return false;
+
+            if (isDialog)
+                TryRestoreNativeCaptionButtons(window, hwnd);
+            else
+                TryHideNativeCaptionButtons(window, hwnd);
+
+            return true;
         }
         catch
         {
@@ -88,6 +98,8 @@ internal static class WindowBackdropHelper
 
     private static void ApplySolidFallback(Window window, nint hwnd, bool isDarkTheme, int? borderColorRef)
     {
+        TryRestoreNativeCaptionButtons(window, hwnd);
+
         if (IsWin11BackdropApiSupported)
         {
             var noneType = DwmsbtNone;
@@ -120,9 +132,10 @@ internal static class WindowBackdropHelper
 
     private static void TryHideNativeCaptionButtons(Window window, nint hwnd)
     {
-        // Win11 在 SingleBorderWindow + GlassFrameThickness(-1) + DWM Acrylic 下即使
-        // WindowChrome.UseAeroCaptionButtons=false 仍会在亚克力层绘制原生 — □ × 字形并透过半透标题栏；
-        // 移除 WS_SYSMENU 可彻底消除幽灵按钮，同时保留 WS_CAPTION/圆角/缩放/Snap。
+        // Win11 build 26300 实测：SingleBorderWindow + GlassFrameThickness(-1) + DWM Acrylic 下
+        // 即使 WindowChrome.UseAeroCaptionButtons=false 且 SetWindowThemeAttribute(WTA_NONCLIENT) 返回 S_OK，
+        // DWM 仍会在亚克力层绘制原生 — □ × 字形并透过半透主窗口标题栏；
+        // 仅在亚克力成功启用后对非弹窗清除 WS_SYSMENU，并在回落纯色时对称恢复（ConditionalWeakTable 跟踪无泄漏）。
         var chrome = WindowChrome.GetWindowChrome(window);
         if (chrome is null || chrome.UseAeroCaptionButtons)
             return;
@@ -134,11 +147,32 @@ internal static class WindowBackdropHelper
             {
                 _ = SetWindowLong(hwnd, GwlStyle, style & ~WsSysMenu);
                 _ = SetWindowPos(hwnd, 0, 0, 0, 0, 0, SwpFrameChangedFlags);
+                SysMenuStrippedWindows.AddOrUpdate(window, SysMenuSentinel);
             }
         }
         catch
         {
             // 非致命样式清理兜底。
+        }
+    }
+
+    private static void TryRestoreNativeCaptionButtons(Window window, nint hwnd)
+    {
+        if (!SysMenuStrippedWindows.Remove(window))
+            return;
+
+        try
+        {
+            var style = GetWindowLong(hwnd, GwlStyle);
+            if ((style & WsSysMenu) == 0)
+            {
+                _ = SetWindowLong(hwnd, GwlStyle, style | WsSysMenu);
+                _ = SetWindowPos(hwnd, 0, 0, 0, 0, 0, SwpFrameChangedFlags);
+            }
+        }
+        catch
+        {
+            // 非致命样式恢复兜底。
         }
     }
 

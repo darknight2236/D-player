@@ -7,7 +7,7 @@
   - **主题令牌与双色板**：建立 `Themes/Tokens.xaml`、`Themes/Palettes/DarkTwilight.xaml`（暮紫琉璃）与 `Themes/Palettes/LightFrost.xaml`（霜紫晴璃），同步更新 `Fonts.xaml`、`Controls.xaml`、`ListStyles.xaml` 与 `Icons.xaml`；全部色板引用走 `DynamicResource` 以支持运行时原地热替换，剔除全部半透模板内的 `ClearTypeHint="Enabled"`。
   - **运行时材质与氛围采样**：新增 `DPlayer.Views.Theming`（`ThemeManager`、`WindowBackdropHelper`、`AlbumAccentSampler`），支持 Win11 原生 `DWMSBT_TRANSIENTWINDOW` 亚克力透窗、原生圆角/边框着色、系统暗/浅跟随、不透明分层渐变回落、封面 24px 解码氛围光 + 32 项 LRU 缓存。
   - **全视图与弹窗焕新**：重做 `TitleBar`、`MainWindow`、`PlayerBar`（通栏吸底玻璃底座 + 46px 紫罗兰宝石球 + 中央胶囊播控坞 + 600/715/850 三档零碰撞）、`PlaylistsSidebarView`、`PlaylistView`、`PlayQueueDrawer`、`LibraryView`（圆角封面 + 快捷播放球 + 完整高度可命中 `SearchBox`）、`LibraryAlbumDetailView`（一体化 Hero 头部氛围光 + 分碟列表）、`TrackInfoView`（专辑氛围光 + 半透歌词渐隐）、自适应双色 `SpectrumView`、`ReplayGainScanBanner` 及 5 个模态弹窗（`SettingsDialog` 新增顶部实时预览「外观」区块与取消回滚，`EqualizerDialog` / `PromptDialog` / `ConfirmDialog` / `AddToPlaylistDialog` 统一玻璃化）。
-  - **Wave 4 实机走查修复**：在 `WindowBackdropHelper.TryApplyAcrylic` 中新增 `TryHideNativeCaptionButtons`，针对 `WindowChrome` 且 `UseAeroCaptionButtons=false` 的 Win11 亚克力窗口清除 `WS_SYSMENU` 并触发 `SWP_FRAMECHANGED`，彻底消除透过半透标题栏的原生 `— □ ×` 幽灵字形，同时保留 `WS_CAPTION`、圆角、缩放、Aero Snap 与无顶白线特性。
+  - **Wave 4 实机走查修复（含 Round 1 审查收敛）**：在 `WindowBackdropHelper.TryApplyAcrylic` 中针对 `isDialog == false` 且 `WindowChrome.UseAeroCaptionButtons == false` 的 Win11 亚克力主窗口，**仅在 `DwmSetWindowAttribute(DwmwaSystemBackdropType, DWMSBT_TRANSIENTWINDOW)` 返回 `S_OK` 之后**清除 `WS_SYSMENU` 并以 `ConditionalWeakTable<Window, object>` 无泄漏跟踪；回落 `ApplySolidFallback`（或 `isDialog == true`）时对称恢复 `WS_SYSMENU`，既彻底消除透过半透标题栏的原生 `— □ ×` 幽灵字形，又保证亚克力开关切换/取消回滚与冷启动状态 100% 一致且 5 个弹窗保留完整 `WS_SYSMENU`（Win11 `build 26300` 实测 `SetWindowThemeAttribute(WTA_NONCLIENT)` 无法抑制原生字形，详见 §4）。
 - **严格 0 diff 与零新增包**：`D-player.WinUI/`（0 文件改动）、0 新增 NuGet `<PackageReference>`、0 新增 `#pragma warning disable` / `<NoWarn>` 抑制。
 
 ---
@@ -16,10 +16,10 @@
 
 | 项 | 方法 / 命令 | 实测结果（2026-12-25，最终代码） |
 |---|---|---|
-| 门禁 1 | `pwsh -NoProfile -ExecutionPolicy Bypass -File tools/verify-gates.ps1 -Full`（Gate 1） | **0 警告 / 0 错误**（1.81 s） |
-| 门禁 2（默认） | `dotnet test D-player.slnf -c Debug -v q --filter "Category!=AudioDevice"` | **817 通过 / 0 失败 / 0 跳过**（3 s 837 ms） |
-| 真实音频 | `dotnet test D-player.slnf -c Debug --no-build -v q --filter "Category=AudioDevice"` | **9 通过 / 0 失败 / 0 跳过**（13 s 286 ms） |
-| 门禁 3（WinUI） | `verify-gates.ps1 -Full`（Gate 3） | **0 警告 / 0 错误**（10.17 s）；`git diff master..HEAD -- D-player.WinUI/` = **0 文件** |
+| 门禁 1 | `pwsh -NoProfile -ExecutionPolicy Bypass -File tools/verify-gates.ps1 -Full`（Gate 1） | **0 警告 / 0 错误**（2.18 s） |
+| 门禁 2（默认） | `dotnet test D-player.slnf -c Debug -v q --filter "Category!=AudioDevice"` | **817 通过 / 0 失败 / 0 跳过**（3 s 739 ms） |
+| 真实音频 | `dotnet test D-player.slnf -c Debug --no-build -v q --filter "Category=AudioDevice"` | **9 通过 / 0 失败 / 0 跳过**（13 s 241 ms） |
+| 门禁 3（WinUI） | `verify-gates.ps1 -Full`（Gate 3） | **0 警告 / 0 错误**（10.32 s）；`git diff master..HEAD -- D-player.WinUI/` = **0 文件** |
 | Release 发布 | `dotnet publish D-player.csproj -c Release -r win-x64 --self-contained false /p:PublishSingleFile=true --nologo -v q` | **0 警告 / 0 错误**；产物 `bin\Release\net11.0-windows10.0.19041.0\win-x64\publish\D-player.exe`（`29,558,769 B`） |
 | 零新包 / 零新抑制 | `git diff master..HEAD` 扫描 `<PackageReference`、`#pragma warning disable`、`<NoWarn>` | **0 / 0** |
 
@@ -41,7 +41,7 @@
 | `M5` 全仓 `> 600 LOC` | `1 个`（冻结 `D-player.WinUI\Views\PlayerBar.xaml.cs` `665`） | **`1 个`**（仅冻结 `D-player.WinUI\Views\PlayerBar.xaml.cs` `665`） |
 | `M6` 未消费注册服务 | `none` | **`none`** |
 
-新增命名空间 `DPlayer.Views.Theming` 仅依赖 `DPlayer.Models`（`in=3 out=1`），`M5 top-10 LOC` 最高 Core/WPF 文件仍为 `GaplessSampleProvider.cs`（`563 LOC`），`WindowBackdropHelper.cs` 修复后为 `246 LOC`。
+新增命名空间 `DPlayer.Views.Theming` 仅依赖 `DPlayer.Models`（`in=3 out=1`），`M5 top-10 LOC` 最高 Core/WPF 文件仍为 `GaplessSampleProvider.cs`（`563 LOC`），`WindowBackdropHelper.cs` Round 1 修复后为 `280 LOC`。
 
 ---
 
@@ -56,6 +56,7 @@
 | 3 | `PlayerBar` `600 / 715 / 850px` 三档零碰撞几何断言（`TransportDockBorder` 右边界与 `MuteButton` 左边界间距） | `STA_CHECK_3_PLAYERBAR_GEOMETRY=PASS (600px:dockR=423.0,muteL=450.0,gap=27.0px \| 715px:dockR=497.5,muteL=509.0,gap=11.5px \| 850px:dockR=577.0,muteL=582.0,gap=5.0px)` |
 | 4 | `AlbumAccentSampler`（彩色 PNG / 纯白 PNG / 损坏字节 / `null` 及 LRU 命中同一实例） | `STA_CHECK_4_ALBUM_ACCENT_SAMPLER=PASS (colored=RadialGradient+cached, white/corrupt/null=DefaultAmbientGlowBrush, all frozen)` |
 | 5 | `SettingsDialog` 实时预览与取消关闭回滚 | `STA_CHECK_5_SETTINGS_ROLLBACK=PASS (Dark/Acrylic=true -> preview Light/Acrylic=false -> cancel close -> rolled back to Dark/Acrylic=true)` |
+| 6 | `WindowBackdropHelper` `WS_SYSMENU` 对称恢复与弹窗豁免 | `STA_CHECK_6_SYSMENU_SYMMETRY=PASS (startFb=True, mainAcrylicOn=False, restoredOnFb=True, dialogAcrylicOn=True)` |
 | 总结 | 最终代码复跑 | **`PHASE41_STA_ALL_PASSED=True`** |
 
 ---
@@ -83,8 +84,15 @@
 | `15-dark-fallback.png` | 深色 · 关闭亚克力纯色回落 | `1180×760` | 通过 |
 | `16-light-fallback.png` | 浅色 · 关闭亚克力纯色回落 | `1180×760` | 通过 |
 
-### 走查发现与就地修复
-- **已修复 — Win11 亚克力标题栏透出原生幽灵 `— □ ×` 按钮**：初轮 4× 放大检查在 `01` / `08` / `10` 右上角发现 Win11 `build 26300` 在 `SingleBorderWindow` + `GlassFrameThickness=-1` + `DWMSBT_TRANSIENTWINDOW` 下仍绘制原生标题栏字形，穿透半透标题栏形成重影。已在 [WindowBackdropHelper.cs](../Views/Theming/WindowBackdropHelper.cs) 中为 `UseAeroCaptionButtons=false` 的亚克力窗口清除 `WS_SYSMENU` 并触发 `SWP_FRAMECHANGED`，重编发布并经 4× 放大复验确认幽灵字形彻底清零。
+### 走查发现与就地修复（含 Round 1 探针与权衡说明）
+- **已修复 — Win11 亚克力标题栏透出原生幽灵 `— □ ×` 按钮**：初轮 4× 放大检查在 `01` / `08` / `10` 右上角发现 Win11 `build 26300` 在 `SingleBorderWindow` + `GlassFrameThickness=-1` + `DWMSBT_TRANSIENTWINDOW` 下仍绘制原生标题栏字形，穿透半透标题栏形成重影。
+  - **非破坏探针结果（Win11 `build 26300`）**：实测 `uxtheme.dll` `SetWindowThemeAttribute(WTA_NONCLIENT)`（包括 `NODRAWCAPTION|NODRAWICON|NOSYSMENU`、`WTNCA_VALIDBITS`、仅 `NOSYSMENU` 以及置于 `DwmSetWindowAttribute` 前/后）全部返回 `S_OK` 且保持 `hasSysMenu=True`，但**均无法抑制原生幽灵 `— □ ×` 字形**；`GlassFrameThickness=(0,0,0,1)` 则会直接关闭 DWM 亚克力使底色变死黑。
+  - **最终机制（Round 1 对称 + 最小作用域）**：在 [WindowBackdropHelper.cs](../Views/Theming/WindowBackdropHelper.cs) 中增加 `bool isDialog = false`（[ThemeManager.cs](../Views/Theming/ThemeManager.cs) 传入 `isDialog`），**仅在 `DwmSetWindowAttribute(DwmwaSystemBackdropType, DWMSBT_TRANSIENTWINDOW)` 返回 `S_OK` 之后**、且 `!isDialog` 且 `UseAeroCaptionButtons=false` 时清除 `WS_SYSMENU`，并以 `ConditionalWeakTable<Window, object>` 记录；回落 `ApplySolidFallback`（或 `isDialog=true`）时对称恢复 `WS_SYSMENU`。
+  - **实机验证与透明权衡**：
+    - `MAIN_ACRYLIC_ON_SYSMENU=False`、`MAIN_FALLBACK_SYSMENU=True`；`SettingsDialog`（深/浅）与 `EqualizerDialog` 均为 `hasSysMenu=True`；
+    - 最小化/还原（`minimized=True restored=True`）与 `Alt+F4`（`exited=True exitCode=0`）均正常；4× 放大复查主窗 `01` / `08` / `10` 确认幽灵按钮 100% 清零；
+    - **已知权衡**：主窗在启用亚克力期间移除 `WS_SYSMENU` 会禁用 `Alt+Space` 系统菜单、自定义标题栏原生右键菜单及任务栏 `Shift+Right-Click` 经典菜单；关闭亚克力回落纯色后自动恢复。
+    - **非阻塞细节（深色弹窗 4× 放大观察）**：因 5 个弹窗保留 `WS_SYSMENU`，在 4× 放大下 `DarkTwilight` 的 `SurfaceElevatedBackground` 顶色 `#F0181A2C`（94.1% 不透明）后方可隐约看到极淡（~5%）原生 `×` 轮廓，1× 正常视距肉眼不可见（浅色 `#F5FAFAFF` 基本不可辨）。若后续希望连 4× 像素级也归零，可考虑将 `SurfaceElevatedBackground` 顶部 alpha 调至 `0xFF`。
 - **非阻塞记录 — 最大化截图底边说明**：`DWMWA_EXTENDED_FRAME_BOUNDS` 在最大化态返回 `B=1056`，而本机 `WorkArea.Bottom=1048`；像素采样确认播放器底栏玻璃铺满至 `y=1047`，初轮截图 `1048..1055` 露出的 8px 为桌面区域而非窗口留白，复验脚本已按 `WorkArea.Bottom` 钳制取样。
 - **非阻塞记录 — `600px` 极限窄窗列宽**：默认固定 `Sidebar=160px` 与 `TrackInfo=220px` 时，中间曲目列表仅余约 `210px`，标题列以省略号收起，用户可通过拖拽分割条或拉宽窗口恢复；本阶段底栏零碰撞达标，未擅自调整主窗默认分栏比例。
 

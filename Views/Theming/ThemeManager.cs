@@ -213,7 +213,7 @@ internal static class ThemeManager
 
     private static void ApplyToWindow(Window window, bool isDialog)
     {
-        var acrylicActive = WindowBackdropHelper.Apply(window, IsDarkEffective, EnableAcrylicBackdrop);
+        var acrylicActive = WindowBackdropHelper.Apply(window, IsDarkEffective, EnableAcrylicBackdrop, isDialog);
 
         if (window.FindName("ShellSurfaceRoot") is Border surfaceRoot)
         {

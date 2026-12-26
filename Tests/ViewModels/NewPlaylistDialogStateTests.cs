@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using DPlayer.Models;
 using DPlayer.ViewModels;
 using Xunit;
@@ -243,5 +244,59 @@ public sealed class NewPlaylistDialogStateTests
         Assert.Equal(
             ("通勤精选", new SmartPlaylistRule(SmartPlaylistPreset.Played, 90)),
             state.BuildResult());
+    }
+
+    [Fact]
+    public void ComboBoxTemplate_BindsItemTemplateSelectorAndStringFormat_ForNewPlaylistDialogDisplayMemberPath()
+    {
+        XNamespace presentationNs = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        XNamespace xamlNs = "http://schemas.microsoft.com/winfx/2006/xaml";
+
+        var repoRoot = FindRepoRoot();
+        var dialogDoc = XDocument.Load(Path.Combine(repoRoot, "Views", "Dialogs", "NewPlaylistDialog.xaml"));
+        var presetCombo = dialogDoc
+            .Descendants(presentationNs + "ComboBox")
+            .Single(e => e.Attribute(xamlNs + "Name")?.Value == "PresetComboBox");
+        var parameterCombo = dialogDoc
+            .Descendants(presentationNs + "ComboBox")
+            .Single(e => e.Attribute(xamlNs + "Name")?.Value == "ParameterComboBox");
+
+        Assert.Equal("DisplayName", presetCombo.Attribute("DisplayMemberPath")?.Value);
+        Assert.Equal("DisplayText", parameterCombo.Attribute("DisplayMemberPath")?.Value);
+
+        var controlsDoc = XDocument.Load(Path.Combine(repoRoot, "Themes", "Controls.xaml"));
+        var comboTemplate = controlsDoc
+            .Descendants(presentationNs + "ControlTemplate")
+            .Single(e => e.Attribute(xamlNs + "Key")?.Value == "ComboBoxTemplate");
+        var selectionPresenter = comboTemplate
+            .Descendants(presentationNs + "ContentPresenter")
+            .Single(e => e.Attribute("Content")?.Value == "{TemplateBinding SelectionBoxItem}");
+
+        Assert.Equal(
+            "{TemplateBinding SelectionBoxItemTemplate}",
+            selectionPresenter.Attribute("ContentTemplate")?.Value);
+        Assert.Equal(
+            "{TemplateBinding ItemTemplateSelector}",
+            selectionPresenter.Attribute("ContentTemplateSelector")?.Value);
+        Assert.Equal(
+            "{TemplateBinding SelectionBoxItemStringFormat}",
+            selectionPresenter.Attribute("ContentStringFormat")?.Value);
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "D-player.slnf")))
+            {
+                return dir.FullName;
+            }
+
+            dir = dir.Parent;
+        }
+
+        throw new DirectoryNotFoundException(
+            $"Could not locate repository root containing D-player.slnf starting from {AppContext.BaseDirectory}");
     }
 }

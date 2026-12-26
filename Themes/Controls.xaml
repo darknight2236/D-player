@@ -400,7 +400,9 @@
                               Margin="10,4,26,4"
                               VerticalAlignment="Center"
                               Content="{TemplateBinding SelectionBoxItem}"
-                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"/>
+                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                              ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                              ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"/>
             <Popup x:Name="PART_Popup"
                    Placement="Bottom"
                    AllowsTransparency="True"

@@ -248,6 +248,7 @@ internal sealed class ReplayGainScanWorkerPool
             if (!group.ComputeAlbumGain)
             {
                 var singlePreSkipped = 0;
+                CueSegmentGroupBuilder? cueBuilder = null;
                 foreach (var path in group.FilePaths)
                 {
                     if (_ct.IsCancellationRequested) return;
@@ -259,49 +260,58 @@ internal sealed class ReplayGainScanWorkerPool
                         || (!group.ForceRetryFailed && validEntry is { IsScanFailed: true }))
                     { singlePreSkipped++; continue; }
 
+                    if (TrackLocator.IsCueTrack(path))
+                    {
+                        cueBuilder ??= new CueSegmentGroupBuilder();
+                        if (!cueBuilder.TryAdd(path, fileSize, lastWriteTicks, validEntry, resultIndex: -1))
+                            singlePreSkipped++;
+                        continue;
+                    }
+
                     produced ??= new List<ScanWorkItem>(group.FilePaths.Count);
                     produced.Add(ScanWorkItem.Single(path, fileSize, lastWriteTicks, validEntry));
                 }
+
+                if (cueBuilder?.Build(albumBatch: null) is { } cueItems)
+                    foreach (var cueItem in cueItems) (produced ??= new(cueItems.Count)).Add(ScanWorkItem.Cue(cueItem));
 
                 if (singlePreSkipped > 0) _recordOutcome(0, singlePreSkipped, 0);
                 return;
             }
 
-            var activeFiles = new List<AlbumFileItem>(group.FilePaths.Count);
+            var activeFiles = new List<CueBatchFileItem>(group.FilePaths.Count);
             var preSkipped = 0;
 
             foreach (var path in group.FilePaths)
             {
                 if (_ct.IsCancellationRequested) return;
-                if (!ReplayGainOfflineDecoder.TryGetFileStamp(path, out var fileSize, out var lastWriteTicks))
-                {
-                    preSkipped++;
-                    continue;
-                }
-
+                if (!ReplayGainOfflineDecoder.TryGetFileStamp(path, out var fileSize, out var lastWriteTicks)) { preSkipped++; continue; }
                 var validEntry = _getValidCacheEntry(path, fileSize, lastWriteTicks);
-                if (!group.ForceRetryFailed && validEntry is { IsScanFailed: true })
-                {
-                    preSkipped++;
-                    continue;
-                }
-
-                activeFiles.Add(new AlbumFileItem(path, fileSize, lastWriteTicks, validEntry));
+                if (!group.ForceRetryFailed && validEntry is { IsScanFailed: true }) { preSkipped++; continue; }
+                activeFiles.Add(new CueBatchFileItem(path, fileSize, lastWriteTicks, validEntry));
             }
 
             if (preSkipped > 0) _recordOutcome(0, preSkipped, 0);
             if (_ct.IsCancellationRequested || activeFiles.Count == 0) return;
-
-            if (AreAllAlbumFilesComplete(activeFiles))
-            {
-                _recordOutcome(0, activeFiles.Count, 0);
-                return;
-            }
+            if (AreAllAlbumFilesComplete(activeFiles)) { _recordOutcome(0, activeFiles.Count, 0); return; }
 
             albumBatch = new AlbumBatch(activeFiles.ToArray());
             produced = new List<ScanWorkItem>(activeFiles.Count);
+            CueSegmentGroupBuilder? albumCueBuilder = null;
+            var unresolvedCueCount = 0;
             for (var i = 0; i < activeFiles.Count; i++)
-                produced.Add(ScanWorkItem.Album(albumBatch, i));
+            {
+                var item = activeFiles[i];
+                if (!TrackLocator.IsCueTrack(item.Path)) { produced.Add(ScanWorkItem.Album(albumBatch, i)); continue; }
+                albumCueBuilder ??= new CueSegmentGroupBuilder();
+                if (!albumCueBuilder.TryAdd(item.Path, item.FileSizeBytes, item.LastWriteTimeUtcTicks, item.ValidEntry, i))
+                { unresolvedCueCount++; Interlocked.Decrement(ref albumBatch.Remaining); }
+            }
+
+            if (unresolvedCueCount > 0) _recordOutcome(0, unresolvedCueCount, 0);
+            if (albumCueBuilder?.Build(albumBatch) is { } albumCueItems)
+                foreach (var cueItem in albumCueItems) produced.Add(ScanWorkItem.Cue(cueItem));
+            if (produced.Count == 0) albumBatch = null;
         }
         finally
         {
@@ -338,10 +348,56 @@ internal sealed class ReplayGainScanWorkerPool
 
     private void ProcessWorkItem(ScanWorkItem workItem)
     {
-        if (workItem.AlbumBatch is null)
+        if (workItem.CueWork is not null)
+            ProcessCueSegmentBatch(workItem.CueWork);
+        else if (workItem.AlbumBatch is null)
             ProcessSingleTrack(workItem.FilePath!, workItem.FileSizeBytes, workItem.LastWriteTimeUtcTicks, workItem.ValidEntry);
         else
             ProcessAlbumTrack(workItem.AlbumBatch, workItem.AlbumTrackIndex);
+    }
+
+    private void ProcessCueSegmentBatch(CueBatchWorkItem cueWork)
+    {
+        var batch = cueWork.AlbumBatch as AlbumBatch;
+        var segments = cueWork.Segments;
+        CueBatchFileItem ItemAt(int i) => batch is not null ? batch.Items[segments[i].Index] : cueWork.SingleItems![i];
+        try
+        {
+            if (_ct.IsCancellationRequested || segments.Length == 0) return;
+            _setCurrentTrack(segments[0].VirtualPath);
+            var results = ReplayGainCueBatchAnalyzer.AnalyzeSegments(_decoder, cueWork.PhysicalAudioPath, segments, _ct);
+            if (_ct.IsCancellationRequested) return;
+
+            for (var i = 0; i < segments.Length; i++)
+            {
+                var item = ItemAt(i);
+                if (results[i] is not { } analysis) { RecordFailedSentinel(item.Path, item.FileSizeBytes, item.LastWriteTimeUtcTicks); continue; }
+                if (batch is not null) { batch.Results[segments[i].Index] = analysis; continue; }
+
+                var (albumGain, albumPeak) = ReplayGainOfflineDecoder.ExtractPreservedAlbumLevel(item.ValidEntry);
+                var entry = new ReplayGainCacheEntry(
+                    item.FileSizeBytes, item.LastWriteTimeUtcTicks, ReplayGainOfflineDecoder.SanitizeGain(analysis.ReplayGain2Db),
+                    ReplayGainOfflineDecoder.SanitizePeak(analysis.TruePeak), albumGain, albumPeak, IsScanFailed: false);
+                if (_trySetCacheEntry(item.Path, entry, _runEpoch)) { _markDirty(item.Path, _runEpoch); _recordOutcome(1, 0, 0); }
+            }
+        }
+        catch (OperationCanceledException) when (_ct.IsCancellationRequested) { }
+        catch
+        {
+            if (!_ct.IsCancellationRequested)
+                for (var i = 0; i < segments.Length; i++) { var item = ItemAt(i); RecordFailedSentinel(item.Path, item.FileSizeBytes, item.LastWriteTimeUtcTicks); }
+        }
+        finally
+        {
+            if (batch is not null && Interlocked.Add(ref batch.Remaining, -segments.Length) == 0)
+                FinalizeAlbumBatch(batch, canceled: _ct.IsCancellationRequested);
+        }
+    }
+
+    private void RecordFailedSentinel(string path, long fileSize, long lastWriteTicks)
+    {
+        var sentinel = ReplayGainOfflineDecoder.CreateFailedSentinel(fileSize, lastWriteTicks);
+        if (_trySetCacheEntry(path, sentinel, _runEpoch)) { _markDirty(path, _runEpoch); _recordOutcome(0, 0, 1); }
     }
 
     private void ProcessSingleTrack(string path, long fileSize, long lastWriteTicks, ReplayGainCacheEntry? validEntry)
@@ -382,12 +438,7 @@ internal sealed class ReplayGainScanWorkerPool
         catch
         {
             if (_ct.IsCancellationRequested) return;
-            var sentinel = ReplayGainOfflineDecoder.CreateFailedSentinel(fileSize, lastWriteTicks);
-            if (_trySetCacheEntry(path, sentinel, _runEpoch))
-            {
-                _markDirty(path, _runEpoch);
-                _recordOutcome(0, 0, 1);
-            }
+            RecordFailedSentinel(path, fileSize, lastWriteTicks);
         }
     }
 
@@ -409,12 +460,7 @@ internal sealed class ReplayGainScanWorkerPool
         catch
         {
             if (_ct.IsCancellationRequested) return;
-            var sentinel = ReplayGainOfflineDecoder.CreateFailedSentinel(item.FileSizeBytes, item.LastWriteTimeUtcTicks);
-            if (_trySetCacheEntry(item.Path, sentinel, _runEpoch))
-            {
-                _markDirty(item.Path, _runEpoch);
-                _recordOutcome(0, 0, 1);
-            }
+            RecordFailedSentinel(item.Path, item.FileSizeBytes, item.LastWriteTimeUtcTicks);
         }
         finally
         {
@@ -443,7 +489,7 @@ internal sealed class ReplayGainScanWorkerPool
         lock (_queueLock) _activeAlbums.Remove(batch);
 
         // Collect succeeded analyses strictly in original track order for deterministic energy merging.
-        var ordered = new List<(AlbumFileItem Item, EbuR128TrackAnalysis Analysis)>(batch.Items.Length);
+        var ordered = new List<(CueBatchFileItem Item, EbuR128TrackAnalysis Analysis)>(batch.Items.Length);
         for (var i = 0; i < batch.Items.Length; i++)
         {
             if (batch.Results[i] is { } analysis)
@@ -486,7 +532,7 @@ internal sealed class ReplayGainScanWorkerPool
         if (committed > 0) _recordOutcome(committed, 0, 0);
     }
 
-    private bool AreAllAlbumFilesComplete(List<AlbumFileItem> activeFiles)
+    private bool AreAllAlbumFilesComplete(List<CueBatchFileItem> activeFiles)
     {
         foreach (var item in activeFiles)
         {
@@ -494,6 +540,7 @@ internal sealed class ReplayGainScanWorkerPool
                 && ReplayGainOfflineDecoder.HasValidGain(entry.TrackGainDb, isFailed: false)
                 && ReplayGainOfflineDecoder.HasValidGain(entry.AlbumGainDb, isFailed: false);
             if (hasCachePair) continue;
+            if (TrackLocator.IsCueTrack(item.Path)) return false;
 
             var fileTags = ReplayGainOfflineDecoder.SafeReadTags(_fileTagReader, item.Path);
             if (!fileTags.HasTrackGain || !fileTags.HasAlbumGain) return false;
@@ -511,17 +558,16 @@ internal sealed class ReplayGainScanWorkerPool
         public static WorkerStep ForItem(ScanWorkItem item) => new(StepKind.ProcessItem, null, item);
     }
 
-    private sealed record ScanWorkItem(string? FilePath, long FileSizeBytes, long LastWriteTimeUtcTicks, ReplayGainCacheEntry? ValidEntry, AlbumBatch? AlbumBatch, int AlbumTrackIndex)
+    private sealed record ScanWorkItem(string? FilePath, long FileSizeBytes, long LastWriteTimeUtcTicks, ReplayGainCacheEntry? ValidEntry, AlbumBatch? AlbumBatch, int AlbumTrackIndex, CueBatchWorkItem? CueWork = null)
     {
         public static ScanWorkItem Single(string filePath, long fileSizeBytes, long lastWriteTicks, ReplayGainCacheEntry? validEntry) => new(filePath, fileSizeBytes, lastWriteTicks, validEntry, null, -1);
         public static ScanWorkItem Album(AlbumBatch batch, int index) => new(null, 0, 0, null, batch, index);
+        public static ScanWorkItem Cue(CueBatchWorkItem cueWork) => new(null, 0, 0, null, null, -1, cueWork);
     }
 
-    private sealed record AlbumFileItem(string Path, long FileSizeBytes, long LastWriteTimeUtcTicks, ReplayGainCacheEntry? ValidEntry);
-
-    private sealed class AlbumBatch(AlbumFileItem[] items)
+    private sealed class AlbumBatch(CueBatchFileItem[] items)
     {
-        public AlbumFileItem[] Items { get; } = items;
+        public CueBatchFileItem[] Items { get; } = items;
         public EbuR128TrackAnalysis?[] Results { get; } = new EbuR128TrackAnalysis?[items.Length];
         public int Remaining = items.Length;
         public int Finalized;

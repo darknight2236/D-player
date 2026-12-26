@@ -38,7 +38,7 @@ public sealed class JsonReplayGainCache : IReplayGainCache
     public string NormalizeKey(string filePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
-        return Path.GetFullPath(filePath).ToUpperInvariant();
+        return TrackLocator.NormalizeUpperKey(filePath);
     }
 
     public async Task<ReplayGainCacheDocument> LoadAsync(CancellationToken ct = default)
@@ -162,15 +162,31 @@ public sealed class JsonReplayGainCache : IReplayGainCache
         if (key.Length == 3)
             return true;
 
-        var last = key[^1];
+        var pathEnd = key.Length;
+        var sepIndex = key.LastIndexOf(TrackLocator.Separator);
+        if (sepIndex >= 0)
+        {
+            if (key.Length - sepIndex != 3
+                || !char.IsAsciiDigit(key[sepIndex + 1])
+                || !char.IsAsciiDigit(key[sepIndex + 2])
+                || (key[sepIndex + 1] == '0' && key[sepIndex + 2] == '0'))
+                return false;
+
+            pathEnd = sepIndex;
+            if (pathEnd <= 3 + AudioConstants.CueExtension.Length
+                || !key.AsSpan(0, pathEnd).EndsWith(".CUE".AsSpan(), StringComparison.Ordinal))
+                return false;
+        }
+
+        var last = key[pathEnd - 1];
         if (last is '\\' or '.' or ' ')
             return false;
 
         var segmentStart = 3;
-        for (var i = 3; i < key.Length; i++)
+        for (var i = 3; i < pathEnd; i++)
         {
             var c = key[i];
-            if (c < 32 || c is '/' or ':' or '~' || char.IsLower(c))
+            if (c < 32 || c is '/' or ':' or '~' or TrackLocator.Separator || char.IsLower(c))
                 return false;
 
             if (c == '\\')
@@ -181,7 +197,7 @@ public sealed class JsonReplayGainCache : IReplayGainCache
             }
         }
 
-        return !IsDotSegment(key, segmentStart, key.Length);
+        return !IsDotSegment(key, segmentStart, pathEnd);
     }
 
     private static bool IsDotSegment(string key, int start, int end)
@@ -193,21 +209,13 @@ public sealed class JsonReplayGainCache : IReplayGainCache
 
     private static bool TryNormalizeKey(string? filePath, out string normalized)
     {
-        if (string.IsNullOrWhiteSpace(filePath))
+        if (TrackLocator.TryNormalizeKey(filePath, out var key))
         {
-            normalized = string.Empty;
-            return false;
-        }
-
-        try
-        {
-            normalized = Path.GetFullPath(filePath).ToUpperInvariant();
+            normalized = key.ToUpperInvariant();
             return true;
         }
-        catch
-        {
-            normalized = string.Empty;
-            return false;
-        }
+
+        normalized = string.Empty;
+        return false;
     }
 }

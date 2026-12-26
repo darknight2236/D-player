@@ -487,7 +487,9 @@ internal sealed class ReplayGainScanCoordinator
         ReplayGainScanSnapshot? snapshot = null;
         lock (_stateLock)
         {
-            _currentTrackName = Path.GetFileName(filePath);
+            _currentTrackName = TrackLocator.IsCueTrack(filePath)
+                ? TrackLocator.GetDisplayFileName(filePath)
+                : Path.GetFileName(filePath);
             if (ShouldEmitRunningLocked())
                 snapshot = BuildSnapshotLocked();
         }

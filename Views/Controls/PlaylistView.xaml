@@ -10,6 +10,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:converters="clr-namespace:DPlayer.Converters"
+             xmlns:theming="clr-namespace:DPlayer.Views.Theming"
              xmlns:local="clr-namespace:DPlayer.Views.Controls">
     <UserControl.Resources>
         <converters:TimeSpanToStringConverter x:Key="TimeSpanToString"/>
@@ -267,14 +268,17 @@
                         <Setter Property="Template">
                             <Setter.Value>
                                 <ControlTemplate TargetType="ListBoxItem">
-                                    <Border x:Name="bd"
-                                            Background="{TemplateBinding Background}"
-                                            BorderBrush="{TemplateBinding BorderBrush}"
-                                            BorderThickness="{TemplateBinding BorderThickness}"
-                                            CornerRadius="6"
-                                            SnapsToDevicePixels="True">
-                                        <ContentPresenter HorizontalAlignment="Stretch"/>
-                                    </Border>
+                                    <Grid>
+                                        <Border x:Name="bd"
+                                                Background="{TemplateBinding Background}"
+                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                CornerRadius="6"
+                                                SnapsToDevicePixels="True">
+                                            <ContentPresenter HorizontalAlignment="Stretch"/>
+                                        </Border>
+                                        <theming:PointerRevealOverlay CornerRadius="6"/>
+                                    </Grid>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="Tag" Value="Playing">
                                             <Setter TargetName="bd" Property="Background"

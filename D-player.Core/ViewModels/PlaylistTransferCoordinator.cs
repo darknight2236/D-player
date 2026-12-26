@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using DPlayer.Models;
 using DPlayer.Services;
+using DPlayer.Services.Cue;
 using DPlayer.Services.PlaylistFiles;
 
 namespace DPlayer.ViewModels;
@@ -73,7 +74,7 @@ internal sealed class PlaylistTransferCoordinator
         if (files.Count == 0)
             return;
 
-        foreach (var path in files)
+        foreach (var path in ExpandManualInputPaths(files))
         {
             var track = await _metadataReader.ReadAsync(path);
             queue.Add(track);
@@ -90,10 +91,11 @@ internal sealed class PlaylistTransferCoordinator
         try { files = Directory.GetFiles(folder, "*.*", SearchOption.AllDirectories); }
         catch { return; }
 
-        foreach (var path in files)
+        var expanded = CueDirectoryExpander.Expand(
+            files.Where(AudioConstants.IsSupportedInputFile));
+
+        foreach (var path in expanded)
         {
-            if (!AudioConstants.IsAudioFile(path))
-                continue;
             try
             {
                 var track = await _metadataReader.ReadAsync(path);
@@ -103,16 +105,31 @@ internal sealed class PlaylistTransferCoordinator
         }
     }
 
-    /// <summary>外部拖入或播放列表导入的已过滤路径入队（不再二次过滤后缀）。</summary>
+    /// <summary>外部拖入或播放列表导入的已过滤路径入队（不再二次过滤音频后缀，但会展开 .cue）。</summary>
     internal async Task DropExternalFilesAsync(IList<Track> queue, IReadOnlyList<string> paths)
     {
         if (paths is null || paths.Count == 0)
             return;
 
-        foreach (var path in paths)
+        foreach (var path in ExpandManualInputPaths(paths))
         {
             var track = await _metadataReader.ReadAsync(path);
             queue.Add(track);
+        }
+    }
+
+    private static IEnumerable<string> ExpandManualInputPaths(IEnumerable<string> paths)
+    {
+        foreach (var path in paths)
+        {
+            if (AudioConstants.IsCueFile(path))
+            {
+                foreach (var expanded in CueSheetCache.Default.ExpandCueFileForManualInput(path))
+                    yield return expanded;
+                continue;
+            }
+
+            yield return path;
         }
     }
 

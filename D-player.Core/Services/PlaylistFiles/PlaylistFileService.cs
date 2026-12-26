@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using DPlayer.Models;
+using DPlayer.Services.Cue;
 
 namespace DPlayer.Services.PlaylistFiles;
 
@@ -63,6 +64,27 @@ public sealed class PlaylistFileService : IPlaylistFileService
         {
             if (IsUrl(entry)) { unsupported++; continue; }
 
+            if (TrackLocator.TryParseCueTrack(entry, out var rawCue, out var trackNum))
+            {
+                string virtualPath;
+                try
+                {
+                    var fullCuePath = Path.IsPathRooted(rawCue)
+                        ? Path.GetFullPath(rawCue)
+                        : Path.GetFullPath(Path.Combine(baseDir, rawCue));
+                    virtualPath = TrackLocator.FormatCueTrack(fullCuePath, trackNum);
+                }
+                catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException)
+                {
+                    unsupported++;
+                    continue;
+                }
+
+                if (CueSheetCache.Exists(virtualPath)) accepted.Add(virtualPath);
+                else missing++;
+                continue;
+            }
+
             string full;
             try
             {
@@ -73,6 +95,16 @@ public sealed class PlaylistFileService : IPlaylistFileService
             catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException)
             {
                 unsupported++; continue;      // 非法字符 / 无效路径形态
+            }
+
+            if (AudioConstants.IsCueFile(full))
+            {
+                if (!File.Exists(full)) { missing++; continue; }
+
+                var expanded = CueSheetCache.Default.ExpandCueFileForManualInput(full);
+                if (expanded.Count > 0) accepted.AddRange(expanded);
+                else unsupported++;
+                continue;
             }
 
             if (!AudioConstants.IsAudioFile(full))

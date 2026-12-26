@@ -281,7 +281,7 @@ public partial class PlaylistView
         var paths = data.GetData(DataFormats.FileDrop) as string[];
         var cached = new CachedExternalDrop(
             data,
-            DragDropExtensions.FilterAudioPaths(paths),
+            DragDropExtensions.FilterAudioAndCuePaths(paths),
             DragDropExtensions.FilterPlaylistPaths(paths));
         _cachedExternalDrop = cached;
         return cached;

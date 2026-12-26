@@ -1,8 +1,8 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
-using System.IO;
 using DPlayer.Models;
 using DPlayer.Services;
+using DPlayer.Services.Cue;
 
 namespace DPlayer.ViewModels;
 
@@ -351,7 +351,7 @@ internal sealed class UpNextPlaybackCoordinator
             UpNextTracks.Clear();
             ActiveUpNextTrack = null;
             _pendingActiveUpNextPath =
-                !string.IsNullOrWhiteSpace(snapshot.ActiveUpNextPath) && File.Exists(snapshot.ActiveUpNextPath)
+                !string.IsNullOrWhiteSpace(snapshot.ActiveUpNextPath) && CueSheetCache.Exists(snapshot.ActiveUpNextPath)
                     ? snapshot.ActiveUpNextPath
                     : null;
 
@@ -359,7 +359,7 @@ internal sealed class UpNextPlaybackCoordinator
             {
                 foreach (var path in items)
                 {
-                    if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+                    if (!string.IsNullOrWhiteSpace(path) && CueSheetCache.Exists(path))
                         UpNextTracks.Add(_metadataReader.CreateFallback(path));
                 }
             }

@@ -1,11 +1,11 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.IO;
 using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DPlayer.Models;
 using DPlayer.Services;
+using DPlayer.Services.Cue;
 using DPlayer.Services.PlaylistFiles;
 
 namespace DPlayer.ViewModels;
@@ -153,7 +153,7 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
         };
 
         var seedItems = seed.Items ?? Array.Empty<string>();
-        var existing = seedItems.Where(File.Exists).ToList();
+        var existing = seedItems.Where(CueSheetCache.Exists).ToList();
         _queue.AddRange(existing.Select(_metadataReader.CreateFallback));
 
         CurrentIndex = PlaylistQueueEditor.MapCurrentIndexAfterFilter(seedItems, existing, seed.CurrentIndex);

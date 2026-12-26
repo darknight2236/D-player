@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using DPlayer.Configuration;
 using DPlayer.Models;
 using DPlayer.Services;
+using DPlayer.Services.Cue;
 
 namespace DPlayer.ViewModels;
 
@@ -312,7 +313,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
             return null;
         }
 
-        if (!File.Exists(path))
+        if (!CueSheetCache.Exists(path))
         {
             Playlists.RestoreActiveUpNextTrack(null);
             return $"上次播放的文件已不存在，未恢复播放位置：\n{path}";

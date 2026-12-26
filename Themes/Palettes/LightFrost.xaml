@@ -62,8 +62,7 @@
     </LinearGradientBrush>
 
     <LinearGradientBrush x:Key="PlayerBarBackground" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#D6FFFFFF" Offset="0.0"/>
-        <GradientStop Color="#D1F4F4FD" Offset="0.45"/>
+        <GradientStop Color="#D8F7F7FE" Offset="0.0"/>
         <GradientStop Color="#E6EBECF9" Offset="1.0"/>
     </LinearGradientBrush>
 

@@ -192,23 +192,31 @@ public static partial class CueSheetParser
     private static List<string> LoadDirectoryAudioFiles(string cueDir)
     {
         if (string.IsNullOrEmpty(cueDir) || !Directory.Exists(cueDir)) return [];
-        try { return Directory.EnumerateFiles(cueDir).Where(AudioConstants.IsAudioFile).Select(Path.GetFullPath).ToList(); }
+        var fullCueDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(cueDir));
+        try { return Directory.EnumerateFiles(fullCueDir).Where(AudioConstants.IsAudioFile).Select(Path.GetFullPath).ToList(); }
         catch { return []; }
     }
 
-    private static string? ResolveAudioFile(string cueDir, string declaredFileName, List<string> dirAudioFiles)
+    internal static string? ResolveAudioFile(string cueDir, string declaredFileName, IReadOnlyList<string> dirAudioFiles)
     {
         if (string.IsNullOrEmpty(cueDir) || dirAudioFiles.Count == 0) return null;
         var fileName = Path.GetFileName(declaredFileName);
         if (string.IsNullOrWhiteSpace(fileName)) return null;
 
-        var fullCueDir = Path.GetFullPath(cueDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var fullCueDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(cueDir));
         var exactCandidate = Path.GetFullPath(Path.Combine(fullCueDir, fileName));
-        var candidateDir = (Path.GetDirectoryName(exactCandidate) ?? string.Empty)
-            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var candidateDir = Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(exactCandidate) ?? string.Empty);
         if (!string.Equals(candidateDir, fullCueDir, StringComparison.OrdinalIgnoreCase)) return null;
 
-        if (AudioConstants.IsAudioFile(exactCandidate) && File.Exists(exactCandidate)) return exactCandidate;
+        if (AudioConstants.IsAudioFile(exactCandidate))
+        {
+            foreach (var file in dirAudioFiles)
+            {
+                if (string.Equals(file, exactCandidate, StringComparison.OrdinalIgnoreCase))
+                    return file;
+            }
+            if (File.Exists(exactCandidate)) return exactCandidate;
+        }
 
         var stem = Path.GetFileNameWithoutExtension(fileName);
         if (string.IsNullOrEmpty(stem)) return null;

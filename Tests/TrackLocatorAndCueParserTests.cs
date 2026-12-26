@@ -346,4 +346,14 @@ public sealed class TrackLocatorAndCueParserTests : IDisposable
         Assert.DoesNotContain(TrackLocator.FormatCueTrack(cueB, 2), expanded);
         Assert.Equal(6, expanded.Count);
     }
+
+    [Fact]
+    public void CueSheetParser_ResolveAudioFile_PreservesDriveRootSeparator()
+    {
+        var exact = CueSheetParser.ResolveAudioFile(@"D:\", "Album.wav", [@"D:\Album.wav", @"D:\Album.flac"]);
+        var fallback = CueSheetParser.ResolveAudioFile(@"D:\", "Album.wav", [@"D:\Album.flac"]);
+
+        Assert.Equal(@"D:\Album.wav", exact);
+        Assert.Equal(@"D:\Album.flac", fallback);
+    }
 }

@@ -1,5 +1,6 @@
 using System.IO;
 using DPlayer.Models;
+using DPlayer.Services.Cue;
 
 namespace DPlayer.Services;
 
@@ -13,11 +14,19 @@ namespace DPlayer.Services;
 public sealed class LibraryScannerService : ILibraryScannerService
 {
     private readonly ITrackMetadataReader _metadataReader;
+    private readonly CueSheetCache _cueCache;
 
     public LibraryScannerService(ITrackMetadataReader metadataReader)
+        : this(metadataReader, CueSheetCache.Default)
+    {
+    }
+
+    internal LibraryScannerService(ITrackMetadataReader metadataReader, CueSheetCache cueCache)
     {
         ArgumentNullException.ThrowIfNull(metadataReader);
+        ArgumentNullException.ThrowIfNull(cueCache);
         _metadataReader = metadataReader;
+        _cueCache = cueCache;
     }
 
     /// <inheritdoc />
@@ -47,10 +56,10 @@ public sealed class LibraryScannerService : ILibraryScannerService
                 folderPath, "*", SearchOption.AllDirectories))
             {
                 ct.ThrowIfCancellationRequested();
-                if (AudioConstants.IsAudioFile(file))
+                if (AudioConstants.IsSupportedInputFile(file))
                     files.Add(file);
             }
-            return new ScanAvailable(files);
+            return new ScanAvailable(CueDirectoryExpander.Expand(files, _cueCache));
         }
         catch (OperationCanceledException)
         {
@@ -123,11 +132,11 @@ public sealed class LibraryScannerService : ILibraryScannerService
     /// <inheritdoc />
     public LibraryDiff ComputeDiff(IReadOnlyList<string> currentFiles, IReadOnlyList<LibraryCacheEntry> cached)
     {
-        // 规范化磁盘文件路径
+        // 规范化磁盘文件路径（兼容 CUE 虚拟路径）
         var currentSet = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var f in currentFiles)
         {
-            var normalized = Path.GetFullPath(f);
+            var normalized = TrackLocator.NormalizeKey(f);
             currentSet[normalized] = normalized;
         }
 
@@ -135,13 +144,14 @@ public sealed class LibraryScannerService : ILibraryScannerService
         var cacheMap = new Dictionary<string, LibraryCacheEntry>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in cached)
         {
-            var normalized = Path.GetFullPath(entry.FilePath);
+            var normalized = TrackLocator.NormalizeKey(entry.FilePath);
             cacheMap[normalized] = entry with { FilePath = normalized };
         }
 
         List<string> added = [];
         List<string> removed = [];
         List<LibraryCacheEntry> unchanged = [];
+        var cueStampCache = new Dictionary<string, long?>(StringComparer.OrdinalIgnoreCase);
 
         // 磁盘上有但缓存没有的 → 新增
         foreach (var path in currentSet.Keys)
@@ -159,11 +169,25 @@ public sealed class LibraryScannerService : ILibraryScannerService
             }
             else
             {
-                // 磁盘上存在且缓存中有 → 检查元数据质量
+                // 磁盘上存在且缓存中有 → 检查元数据质量与 CUE 源文件修改时间
                 bool hasInvalidMetadata = entry.Duration == TimeSpan.Zero
                     && (entry.SampleRate is null or 0);
 
-                if (hasInvalidMetadata)
+                bool cueStampChanged = false;
+                if (TrackLocator.TryParseCueTrack(path, out var cuePath, out _))
+                {
+                    if (!cueStampCache.TryGetValue(cuePath, out var currentTicks))
+                    {
+                        currentTicks = TryGetFileLastWriteTicks(cuePath);
+                        cueStampCache[cuePath] = currentTicks;
+                    }
+
+                    cueStampChanged = entry.SourceStampTicks is null
+                        || currentTicks is null
+                        || entry.SourceStampTicks.Value != currentTicks.Value;
+                }
+
+                if (hasInvalidMetadata || cueStampChanged)
                     added.Add(path); // 视为需要重新读取
                 else
                     unchanged.Add(entry);
@@ -171,5 +195,23 @@ public sealed class LibraryScannerService : ILibraryScannerService
         }
 
         return new LibraryDiff(added, removed, unchanged);
+    }
+
+    internal static long? TryGetSourceStampTicks(string path)
+        => TrackLocator.TryParseCueTrack(path, out var cuePath, out _)
+            ? TryGetFileLastWriteTicks(cuePath)
+            : null;
+
+    private static long? TryGetFileLastWriteTicks(string filePath)
+    {
+        try
+        {
+            var info = new FileInfo(filePath);
+            return info.Exists ? info.LastWriteTimeUtc.Ticks : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 }

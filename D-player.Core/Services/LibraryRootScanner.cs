@@ -79,11 +79,11 @@ public sealed class LibraryRootScanner : ILibraryRootScanner
         foreach (var track in fresh)
         {
             if (string.IsNullOrWhiteSpace(track.FilePath)) continue;
-            freshByPath[Path.GetFullPath(track.FilePath)] = track;
+            freshByPath[TrackLocator.NormalizeKey(track.FilePath)] = track;
         }
 
         var cachedPaths = new HashSet<string>(
-            cached.Select(entry => Path.GetFullPath(entry.FilePath)),
+            cached.Select(entry => TrackLocator.NormalizeKey(entry.FilePath)),
             StringComparer.OrdinalIgnoreCase);
 
         var entries = new List<LibraryCacheEntry>(diff.Unchanged.Count + diff.AddedPaths.Count);
@@ -91,7 +91,7 @@ public sealed class LibraryRootScanner : ILibraryRootScanner
         var newInvalid = new List<string>();
         foreach (var addedPath in diff.AddedPaths)
         {
-            var path = Path.GetFullPath(addedPath);
+            var path = TrackLocator.NormalizeKey(addedPath);
             var track = freshByPath.TryGetValue(path, out var read)
                 ? read
                 : _metadata.CreateFallback(path);
@@ -136,7 +136,8 @@ public sealed class LibraryRootScanner : ILibraryRootScanner
 
     private static LibraryCacheEntry ToEntry(Track track, string filePath) => new(
         filePath, track.Title, track.Artist, track.Album, track.Genre, track.Year,
-        track.Duration, track.SampleRate, track.TrackNumber, track.DiscNumber);
+        track.Duration, track.SampleRate, track.TrackNumber, track.DiscNumber,
+        LibraryScannerService.TryGetSourceStampTicks(filePath));
 
     private static bool IsInvalid(LibraryCacheEntry entry) =>
         entry.Duration == TimeSpan.Zero && (entry.SampleRate is null or 0);

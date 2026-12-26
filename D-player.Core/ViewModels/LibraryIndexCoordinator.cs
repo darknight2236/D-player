@@ -1,4 +1,3 @@
-using System.IO;
 using DPlayer.Configuration;
 using DPlayer.Models;
 using DPlayer.Services;
@@ -382,7 +381,7 @@ internal sealed class LibraryIndexCoordinator
     {
         ReplaceDictionary(_cachedEntries, merged);
         _tracksByPath.Clear();
-        foreach (var track in tracks) _tracksByPath[Path.GetFullPath(track.FilePath)] = track;
+        foreach (var track in tracks) _tracksByPath[TrackLocator.NormalizeKey(track.FilePath)] = track;
         _libraryVersion++;
     }
 
@@ -440,8 +439,8 @@ internal sealed class LibraryIndexCoordinator
             if (!rootEntries.TryGetValue(root, out var entries)) continue;
             foreach (var entry in entries)
             {
-                try { merged.TryAdd(Path.GetFullPath(entry.FilePath), entry); }
-                catch { /* skip invalid cached path */ }
+                if (TrackLocator.TryNormalizeKey(entry.FilePath, out var key))
+                    merged.TryAdd(key, entry);
             }
         }
         var tracks = merged.Values.Select(TrackFromEntry).ToArray();

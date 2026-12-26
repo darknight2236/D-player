@@ -1,4 +1,3 @@
-using System.IO;
 using DPlayer.Models;
 
 namespace DPlayer.ViewModels;
@@ -26,7 +25,7 @@ internal static class LibraryGrouping
         // 同一路径在多个根目录重复出现时保留先到者，保证结果与输入顺序确定。
         var unique = tracks
             .Where(track => !string.IsNullOrWhiteSpace(track.FilePath))
-            .Select(track => (Track: track, FullPath: TryGetFullPath(track.FilePath)))
+            .Select(track => (Track: track, FullPath: TryNormalizeKey(track.FilePath)))
             .Where(item => item.FullPath is not null)
             .DistinctBy(item => item.FullPath!, StringComparer.OrdinalIgnoreCase)
             .Select(item => item.Track);
@@ -131,9 +130,6 @@ internal static class LibraryGrouping
     private static string Normalize(string? value) =>
         string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim();
 
-    private static string? TryGetFullPath(string path)
-    {
-        try { return Path.GetFullPath(path); }
-        catch { return null; }
-    }
+    private static string? TryNormalizeKey(string path)
+        => TrackLocator.TryNormalizeKey(path, out var normalized) ? normalized : null;
 }

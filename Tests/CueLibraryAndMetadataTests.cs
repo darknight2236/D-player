@@ -164,18 +164,45 @@ public sealed class CueLibraryAndMetadataTests : IDisposable
                 INDEX 01 00:00:00
             """);
 
+        var onlyApe = Path.Combine(dir, "OnlyApe.ape");
+        File.WriteAllBytes(onlyApe, [6]);
+
         var corruptCue = Path.Combine(dir, "corrupt.cue");
         File.WriteAllText(corruptCue, """
-            FILE "Safe.ape" WAVE
+            NOT_A_VALID_CUE_HEADER
+            FILE
               TRACK 01 AUDIO
+                TITLE "Broken Without Index"
+            """);
+
+        var apeCue = Path.Combine(dir, "only-ape.cue");
+        File.WriteAllText(apeCue, """
+            FILE "OnlyApe.ape" WAVE
+              TRACK 01 AUDIO
+                TITLE "Ape One"
                 INDEX 01 00:00:00
+              TRACK 02 AUDIO
+                TITLE "Ape Two"
+                INDEX 01 02:00:00
             """);
 
         var scanner = new LibraryScannerService(new AtlMetadataReader());
         var result = scanner.ScanFolderWithStatus(dir, TestContext.Current.CancellationToken);
         var available = Assert.IsType<ScanAvailable>(result);
 
+        Assert.True(CueSheetCache.Default.TryGetSheet(corruptCue, out var corruptSheet));
+        Assert.NotNull(corruptSheet);
+        Assert.False(corruptSheet!.IsMultiFileMirrorCue);
+        Assert.Empty(corruptSheet.Tracks);
+
+        Assert.True(CueSheetCache.Default.TryGetSheet(apeCue, out var apeSheet));
+        Assert.NotNull(apeSheet);
+        Assert.False(apeSheet!.IsMultiFileMirrorCue);
+        Assert.Empty(apeSheet.Tracks);
+        Assert.Empty(apeSheet.CoveredAudioPaths);
+
         Assert.DoesNotContain(albumFlac, available.Files, StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain(onlyApe, available.Files, StringComparer.OrdinalIgnoreCase);
         Assert.Contains(looseOpus, available.Files, StringComparer.OrdinalIgnoreCase);
         Assert.Contains(mirror1, available.Files, StringComparer.OrdinalIgnoreCase);
         Assert.Contains(mirror2, available.Files, StringComparer.OrdinalIgnoreCase);
@@ -184,6 +211,10 @@ public sealed class CueLibraryAndMetadataTests : IDisposable
         Assert.Contains(TrackLocator.FormatCueTrack(cueA, 2), available.Files, StringComparer.OrdinalIgnoreCase);
         Assert.DoesNotContain(TrackLocator.FormatCueTrack(cueB, 1), available.Files, StringComparer.OrdinalIgnoreCase);
         Assert.DoesNotContain(TrackLocator.FormatCueTrack(cueB, 2), available.Files, StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain(available.Files, f => f.StartsWith(corruptCue + TrackLocator.Separator, StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(available.Files, f => f.StartsWith(apeCue + TrackLocator.Separator, StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(available.Files, f => f.StartsWith(mirrorCue + TrackLocator.Separator, StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(6, available.Files.Count);
     }
 
     [Fact]

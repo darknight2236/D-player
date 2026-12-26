@@ -1,8 +1,11 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Shapes;
 using DPlayer.Models;
+using ButtonBase = System.Windows.Controls.Primitives.ButtonBase;
+using ScrollBar = System.Windows.Controls.Primitives.ScrollBar;
 using DPlayer.ViewModels;
 using DPlayer.Views.Dialogs;
 using DPlayer;
@@ -35,6 +38,7 @@ public partial class PlaylistView : UserControl
     private const double CompactIconSize = 14.0;
     private const double CompactSingleRowThreshold = 156.0; // 5 * 28 + 4 * 4
 
+    private readonly MarqueeDragSelector _dragSelector;
     private PlaylistViewModel? _vm;
 
     /// <summary>首次可见完整态测算出的单行展开阈值（缓存后不再受收缩态影响）。</summary>
@@ -47,8 +51,20 @@ public partial class PlaylistView : UserControl
     public PlaylistView()
     {
         InitializeComponent();
+        _dragSelector = new MarqueeDragSelector(
+            QueueList,
+            () => _vm?.Queue.Count ?? 0,
+            i => _vm!.Queue[i],
+            ResolveQueueRowIndex,
+            CanStartMarqueeDrag);
+
         DataContextChanged += OnDataContextChanged;
-        IsVisibleChanged += (_, _) => { if (IsVisible) ScheduleRefreshCurrentIndicator(); };
+        Unloaded += (_, _) => _dragSelector.Cancel();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible) ScheduleRefreshCurrentIndicator();
+            else _dragSelector.Cancel();
+        };
         Loaded += (_, _) =>
         {
             if (!_queueGeneratorHooked)
@@ -67,6 +83,8 @@ public partial class PlaylistView : UserControl
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
+        _dragSelector.Cancel();
+
         // 取消旧订阅
         if (_vm != null)
         {
@@ -206,6 +224,69 @@ public partial class PlaylistView : UserControl
             title.SetResourceReference(TextBlock.ForegroundProperty, isCurrent ? "AccentPrimary" : "ForegroundPrimary");
             container.Tag = isCurrent ? "Playing" : null;
         }
+    }
+
+    private int? ResolveQueueRowIndex(object? item)
+    {
+        if (_vm is null || item is null) return null;
+        var queue = _vm.Queue;
+        for (var i = 0; i < queue.Count; i++)
+        {
+            if (ReferenceEquals(queue[i], item))
+                return i;
+        }
+        return null;
+    }
+
+    private bool CanStartMarqueeDrag(MouseButtonEventArgs e, ListBoxItem? item)
+    {
+        if (_vm is null) return false;
+        var source = e.OriginalSource as DependencyObject;
+        if (IsInsideHeaderRow(source))
+        {
+            // 点表头排序列时保持排序；点表头空白处且无修饰键时顺手反选
+            var isSortColumn = source is FrameworkElement { Tag: string };
+            if (!isSortColumn && (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) == 0)
+                QueueList.UnselectAll();
+            return false;
+        }
+
+        // 无修饰键按在已选中曲目行上 → 礼让给 PlaylistView.DragDrop 触发拖拽重排；
+        // 未选中行、空白处或 Ctrl 增量 → 走 MarqueeDragSelector 框选与空白反选。
+        var hasModifier = (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 0;
+        if (item is { IsSelected: true } && !hasModifier)
+            return false;
+
+        return true;
+    }
+
+    private bool IsInsideHeaderRow(DependencyObject? source)
+    {
+        for (var cur = source; cur is not null && !ReferenceEquals(cur, QueueList);)
+        {
+            if (cur is FrameworkElement { Name: "PART_HeaderRow" })
+                return true;
+
+            cur = cur is Visual ? VisualTreeHelper.GetParent(cur) : LogicalTreeHelper.GetParent(cur);
+        }
+        return false;
+    }
+
+    private void Root_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (QueueList.SelectedItems.Count == 0) return;
+        if ((Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 0) return;
+
+        var source = e.OriginalSource as DependencyObject;
+        // QueueList 内部空白由 MarqueeDragSelector 接管；工具栏按钮与滚动条不触发反选
+        if (source is not null && (
+                VisualTreeHelpers.FindAncestor<ButtonBase>(source) is not null ||
+                VisualTreeHelpers.FindAncestor<ScrollBar>(source) is not null ||
+                ReferenceEquals(source, QueueList) ||
+                (source is Visual v && v.IsDescendantOf(QueueList))))
+            return;
+
+        QueueList.UnselectAll();
     }
 
     /// <summary>表头点击 → 按列排序（再次点击切换升/降序）。</summary>

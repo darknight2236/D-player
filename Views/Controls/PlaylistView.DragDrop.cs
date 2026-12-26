@@ -4,6 +4,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using DPlayer.Models;
+using ButtonBase = System.Windows.Controls.Primitives.ButtonBase;
+using ScrollBar = System.Windows.Controls.Primitives.ScrollBar;
 using DPlayer.Views.Dialogs;
 
 namespace DPlayer.Views.Controls;
@@ -42,22 +44,29 @@ public partial class PlaylistView
 
     private void QueueList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        // 记录起点；实际启动在 MouseMove 阈值后。
-        _dragStartPoint = e.GetPosition(QueueList);
+        _dragStartPoint = null;
         _pendingSingleSelectItem = null;
 
-        // 多选塌选拦截：用户 Ctrl+多选后，再不带修饰键点击其中任一已选项，
-        // ListBox 默认会立刻把选中塌成只剩这一项 —— 这会让 MouseMove 启动拖拽时
-        // SelectedItems.Count == 1，多选拖拽失效。
-        // 处理：若按下点是"已选 & 属于 ≥2 项的多选 & 无 Ctrl/Shift"，
-        // Handled=true 拦掉塌选；MouseUp 时若没真正拖起来，再手动塌成单选模拟原行为。
-        var item = VisualTreeHelpers.FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
-        if (item is null) return;
-        if (!item.IsSelected) return;
-        if (QueueList.SelectedItems.Count < 2) return;
+        if (e.ClickCount >= 2) return;
+
+        var source = e.OriginalSource as DependencyObject;
+        if (VisualTreeHelpers.FindAncestor<ScrollBar>(source) is not null
+            || VisualTreeHelpers.FindAncestor<ButtonBase>(source) is not null)
+            return;
+
+        // 仅当无修饰键按在"已选中"的曲目行上时才准备拖拽重排；
+        // 未选中行与空白处统一让给 MarqueeDragSelector 触发框选与反选。
+        var item = VisualTreeHelpers.FindAncestor<ListBoxItem>(source);
+        if (item is null || !item.IsSelected) return;
 
         var mods = Keyboard.Modifiers;
         if ((mods & (ModifierKeys.Control | ModifierKeys.Shift)) != 0) return;
+
+        _dragStartPoint = e.GetPosition(QueueList);
+
+        // 多选塌选拦截：若按下点属于 ≥2 项的多选且无 Ctrl/Shift，
+        // Handled=true 拦掉塌选，确保拖动时带走全部选中项；未拖起时 MouseUp 还原单选。
+        if (QueueList.SelectedItems.Count < 2) return;
 
         _pendingSingleSelectItem = item;
         e.Handled = true;
@@ -114,6 +123,7 @@ public partial class PlaylistView
 
         _dragStartPoint = null; // 启动拖拽即消费起点
         _pendingSingleSelectItem = null; // 真的拖起来了，不再补单选
+        _dragSelector.Cancel();
         var data = new DataObject(QueueItemsFormat, indices);
         try
         {

@@ -23,6 +23,7 @@ internal sealed class MarqueeDragSelector : IDisposable
     private readonly Func<int> _getItemCount;
     private readonly Func<int, object> _getItemAt;
     private readonly Func<object?, int?> _getRowIndex;
+    private readonly Func<MouseButtonEventArgs, ListBoxItem?, bool>? _canStartDrag;
 
     private bool _attached;
     private bool _dragPending;
@@ -42,12 +43,14 @@ internal sealed class MarqueeDragSelector : IDisposable
         ListBox listBox,
         Func<int> getItemCount,
         Func<int, object> getItemAt,
-        Func<object?, int?> getRowIndex)
+        Func<object?, int?> getRowIndex,
+        Func<MouseButtonEventArgs, ListBoxItem?, bool>? canStartDrag = null)
     {
         _listBox = listBox ?? throw new ArgumentNullException(nameof(listBox));
         _getItemCount = getItemCount ?? throw new ArgumentNullException(nameof(getItemCount));
         _getItemAt = getItemAt ?? throw new ArgumentNullException(nameof(getItemAt));
         _getRowIndex = getRowIndex ?? throw new ArgumentNullException(nameof(getRowIndex));
+        _canStartDrag = canStartDrag;
         Attach();
     }
 
@@ -97,15 +100,20 @@ internal sealed class MarqueeDragSelector : IDisposable
     {
         Cancel();
         var source = e.OriginalSource as DependencyObject;
-        if (VisualTreeHelpers.FindAncestor<ScrollBar>(source) is not null || e.ClickCount >= 2)
+        if (VisualTreeHelpers.FindAncestor<ScrollBar>(source) is not null
+            || VisualTreeHelpers.FindAncestor<ButtonBase>(source) is not null
+            || e.ClickCount >= 2)
             return;
 
         var item = VisualTreeHelpers.FindAncestor<ListBoxItem>(source);
+        if (_canStartDrag is not null && !_canStartDrag(e, item))
+            return;
+
         var modifiers = Keyboard.Modifiers;
         var isCtrl = (modifiers & ModifierKeys.Control) != 0;
         var isShift = (modifiers & ModifierKeys.Shift) != 0;
 
-        // 点击列表空白处（非曲目行、非滚动条）时，非 Ctrl 态清空当前选区，同时仍允许从此按住拖入曲目
+        // 点击列表空白处（非曲目行、非滚动条、非按钮）时，非 Ctrl/Shift 态清空当前选区，同时仍允许从此按住拖入曲目
         if (item is null && !isCtrl && !isShift) _listBox.UnselectAll();
         // Shift+单击沿用 WPF 原生连续范围选区
         if (isShift || _getItemCount() == 0) return;
@@ -202,17 +210,17 @@ internal sealed class MarqueeDragSelector : IDisposable
         var sv = _scrollViewer ??= VisualTreeHelpers.FindVisualChild<ScrollViewer>(_listBox);
         if (sv is null) return;
 
-        var (_, viewportHeight) = GetViewportSize();
-        if (viewportHeight <= 0) return;
+        var (viewportTop, _, viewportBottom) = GetViewportBounds();
+        if (viewportBottom <= viewportTop) return;
 
         var scrolled = false;
-        if (_dragCurrentPoint.Y < DragAutoScrollZonePx && sv.VerticalOffset > 0)
+        if (_dragCurrentPoint.Y < viewportTop + DragAutoScrollZonePx && sv.VerticalOffset > 0)
         {
             if (sv.CanContentScroll) sv.LineUp();
             else sv.ScrollToVerticalOffset(Math.Max(0, sv.VerticalOffset - DragAutoScrollPixelStep));
             scrolled = true;
         }
-        else if (_dragCurrentPoint.Y > viewportHeight - DragAutoScrollZonePx && sv.VerticalOffset < sv.ScrollableHeight)
+        else if (_dragCurrentPoint.Y > viewportBottom - DragAutoScrollZonePx && sv.VerticalOffset < sv.ScrollableHeight)
         {
             if (sv.CanContentScroll) sv.LineDown();
             else sv.ScrollToVerticalOffset(Math.Min(sv.ScrollableHeight, sv.VerticalOffset + DragAutoScrollPixelStep));
@@ -228,29 +236,38 @@ internal sealed class MarqueeDragSelector : IDisposable
 
     private void UpdateDragSelectionAndAdorner()
     {
-        var (viewportWidth, viewportHeight) = GetViewportSize();
-        if (viewportWidth <= 0 || viewportHeight <= 0) return;
+        var (viewportTop, viewportWidth, viewportBottom) = GetViewportBounds();
+        if (viewportWidth <= 0 || viewportBottom <= viewportTop) return;
 
-        var visibleRows = CollectVisibleRowBounds(viewportHeight);
-        var startY = ResolveDragStartY(visibleRows, viewportHeight);
+        var visibleRows = CollectVisibleRowBounds(viewportTop, viewportBottom);
+        var startY = ResolveDragStartY(visibleRows, viewportTop, viewportBottom);
 
         var left = Math.Clamp(Math.Min(_dragStartPoint.X, _dragCurrentPoint.X), 0, viewportWidth);
         var right = Math.Clamp(Math.Max(_dragStartPoint.X, _dragCurrentPoint.X), 0, viewportWidth);
-        var top = Math.Clamp(Math.Min(startY, _dragCurrentPoint.Y), 0, viewportHeight);
-        var bottom = Math.Clamp(Math.Max(startY, _dragCurrentPoint.Y), 0, viewportHeight);
+        var top = Math.Clamp(Math.Min(startY, _dragCurrentPoint.Y), viewportTop, viewportBottom);
+        var bottom = Math.Clamp(Math.Max(startY, _dragCurrentPoint.Y), viewportTop, viewportBottom);
         var marquee = new Rect(left, top, Math.Max(1.0, right - left), Math.Max(1.0, bottom - top));
 
         ShowDragSelectionAdorner(marquee);
         ApplySelection(ComputeDragTargetIndices(visibleRows, startY, marquee));
     }
 
-    private (double Width, double Height) GetViewportSize()
+    private (double Top, double Width, double Bottom) GetViewportBounds()
     {
-        // 全局 ScrollViewer 采用悬浮叠层滚动条，不再占用内容区宽度，框选直接对齐列表可见宽度。
-        return (_listBox.ActualWidth, _listBox.ActualHeight);
+        // 全局 ScrollViewer 采用悬浮叠层滚动条，不再占用内容区宽度；
+        // 对含表头行的自定义 ListBox（如歌单 QueueList），按内部 ScrollViewer 实际纵向区间裁剪选框与自动滚动区。
+        var sv = _scrollViewer ??= VisualTreeHelpers.FindVisualChild<ScrollViewer>(_listBox);
+        if (sv is not null && sv.ActualHeight > 0 && sv.IsDescendantOf(_listBox))
+        {
+            var top = Math.Max(0.0, sv.TransformToAncestor(_listBox).Transform(new Point(0, 0)).Y);
+            var bottom = Math.Min(_listBox.ActualHeight, top + sv.ActualHeight);
+            if (bottom > top)
+                return (top, _listBox.ActualWidth, bottom);
+        }
+        return (0.0, _listBox.ActualWidth, _listBox.ActualHeight);
     }
 
-    private List<(int Index, double Top, double Bottom)> CollectVisibleRowBounds(double viewportHeight)
+    private List<(int Index, double Top, double Bottom)> CollectVisibleRowBounds(double viewportTop, double viewportBottom)
     {
         var count = _getItemCount();
         var rows = new List<(int Index, double Top, double Bottom)>(Math.Min(count, 64));
@@ -264,7 +281,7 @@ internal sealed class MarqueeDragSelector : IDisposable
 
             var top = container.TransformToAncestor(_listBox).Transform(new Point(0, 0)).Y;
             var bottom = top + container.ActualHeight;
-            if (bottom > 0 && top < viewportHeight)
+            if (bottom > viewportTop && top < viewportBottom)
                 rows.Add((rowIndex, top, bottom));
         }
 
@@ -272,7 +289,8 @@ internal sealed class MarqueeDragSelector : IDisposable
         return rows;
     }
 
-    private double ResolveDragStartY(List<(int Index, double Top, double Bottom)> visibleRows, double viewportHeight)
+    private double ResolveDragStartY(
+        List<(int Index, double Top, double Bottom)> visibleRows, double viewportTop, double viewportBottom)
     {
         if (_dragAnchorIndex >= 0)
         {
@@ -281,14 +299,14 @@ internal sealed class MarqueeDragSelector : IDisposable
                     return row.Top + Math.Clamp(_dragAnchorLocalY, 0, Math.Max(0, row.Bottom - row.Top));
 
             return visibleRows.Count > 0
-                ? (_dragAnchorIndex < visibleRows[0].Index ? 0.0 : viewportHeight)
+                ? (_dragAnchorIndex < visibleRows[0].Index ? viewportTop : viewportBottom)
                 : _dragStartPoint.Y;
         }
 
         if (_dragBlankAnchorIndex >= 0 && visibleRows.Count > 0)
         {
-            if (_dragBlankAnchorIndex < visibleRows[0].Index) return 0.0;
-            if (_dragBlankAnchorIndex > visibleRows[^1].Index) return viewportHeight;
+            if (_dragBlankAnchorIndex < visibleRows[0].Index) return viewportTop;
+            if (_dragBlankAnchorIndex > visibleRows[^1].Index) return viewportBottom;
         }
         return _dragStartPoint.Y;
     }

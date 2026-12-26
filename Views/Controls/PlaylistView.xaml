@@ -19,6 +19,7 @@
 
     <Border AllowDrop="True"
             Background="Transparent"
+            PreviewMouseLeftButtonDown="Root_PreviewMouseLeftButtonDown"
             DragEnter="Root_DragEnter"
             DragOver="Root_DragOver"
             DragLeave="Root_DragLeave"
@@ -200,16 +201,18 @@
                      DragOver="QueueList_DragOver"
                      DragLeave="QueueList_DragLeave"
                      Drop="QueueList_Drop">
-                <!-- 覆盖模板：表头行 + ScrollViewer 共享同一容器宽度，保证列对齐 -->
+                <!-- 覆盖模板：表头行 + ScrollViewer 共享同一容器宽度，保证列对齐；透明背景确保空白处可命中反选与拉框 -->
                 <ListBox.Template>
                     <ControlTemplate TargetType="ListBox">
-                        <Grid>
+                        <Grid Background="Transparent">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
                             <!-- 表头行：列定义与 DataTemplate 一致，底部极细分隔线 -->
-                            <Border Grid.Row="0"
+                            <Border x:Name="PART_HeaderRow"
+                                    Grid.Row="0"
+                                    Background="Transparent"
                                     Margin="4,0"
                                     Padding="8,8,8,6"
                                     BorderBrush="{DynamicResource BorderSubtleBrush}"
@@ -245,6 +248,7 @@
                                 </Grid>
                             </Border>
                             <ScrollViewer Grid.Row="1"
+                                          Background="Transparent"
                                           Padding="0,2,0,4"
                                           HorizontalScrollBarVisibility="Disabled"
                                           VerticalScrollBarVisibility="Auto"

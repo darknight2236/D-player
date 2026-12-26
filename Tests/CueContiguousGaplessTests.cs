@@ -478,8 +478,9 @@ public sealed class CueContiguousGaplessTests : IDisposable
         Assert.True(t1Slice.IsAtSliceEnd);
 
         spy.ForbidSeeks = true;
+        Assert.True(t1Slot.TrySealForContiguousHandoff());
         var handoff = GaplessSlot.CreateContiguousHandoff(t2, t1Slice.SharedHandle, trackFrames, null, version: 1, gainState);
-        using var t2Slot = handoff.TryPromoteContiguous(t1Slot, isActiveCurrent: true);
+        using var t2Slot = handoff.PromoteContiguousFromSealedActive(t1Slot, isActiveCurrent: true);
         Assert.NotNull(t2Slot);
 
         // Window A: promoted Track 01 slot is permanently sealed so a late TrySeek cannot disturb the shared handle
@@ -542,13 +543,73 @@ public sealed class CueContiguousGaplessTests : IDisposable
         var (seekPos, clearedContiguousNext) = await seekTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         Assert.Equal(0.5, seekPos.TotalSeconds, precision: 3);
         Assert.True(clearedContiguousNext);
+        // Peek-then-seal leaves Track 02 intact instead of silently dropping it during seek
+        Assert.Equal(t2.FilePath, provider.SnapshotSlotFilePaths().NextFilePath);
 
-        // After seek finishes, reading returns the second half of Track 01 cleanly with no Track 02 transition
+        // After seek finishes, reading returns the second half of Track 01 first, then transitions cleanly to Track 02
         var remaining = ReadAllSamples(provider, 2048);
-        Assert.Equal((trackFrames / 2) * Channels, remaining.Length);
-        Assert.Empty(transitioned);
+        Assert.Equal((trackFrames / 2) * Channels + trackFrames * Channels, remaining.Length);
+        Assert.Equal([t2.FilePath], transitioned.Select(t => t.FilePath).ToArray());
         for (int i = 0; i < remaining.Length; i++)
             Assert.Equal(expected[(trackFrames / 2) * Channels + i], remaining[i]);
+    }
+
+    [Fact]
+    public async Task GaplessSampleProvider_SeekAtSliceEndWithContiguousSlotArmed_NeverSilentlyDropsHandoff()
+    {
+        const int trackFrames = SampleRate;
+        var expected = BuildRampSamples(trackFrames * 2, Channels);
+        var t1 = MakeTrack(@"C:\cue\album.cue|01", TimeSpan.FromSeconds(1));
+        var t2 = MakeTrack(@"C:\cue\album.cue|02", TimeSpan.FromSeconds(1));
+
+        // Deterministic case: Track 01 already at EOF with Track 02 armed; TrySeek must report clearedContiguousNext = true
+        {
+            var spy = new SeekRejectingAudioSource(expected, SampleRate, Channels);
+            var t1Slice = new SlicedAudioSource(spy, @"C:\cue\album.wav", startCueFrames: 0, endCueFrames: 75);
+            using var provider = new GaplessSampleProvider(t1, t1Slice);
+            Assert.Equal(trackFrames * Channels, provider.Read(new float[trackFrames * Channels]));
+            Assert.True(t1Slice.IsAtSliceEnd);
+            Assert.True(provider.TryArmContiguousNext(t2, t1Slice.SharedHandle, trackFrames, null));
+
+            var pos = provider.TrySeek(TimeSpan.FromSeconds(0.5), out bool cleared);
+            Assert.Equal(0.5, pos.TotalSeconds, precision: 3);
+            Assert.True(cleared);
+            Assert.Null(provider.SnapshotSlotFilePaths().NextFilePath);
+        }
+
+        // Concurrent race across 200 iterations: either TrySeek reports cleared == true, or Track 02 remains armed, or it promoted cleanly
+        for (int iter = 0; iter < 200; iter++)
+        {
+            var spy = new SeekRejectingAudioSource(expected, SampleRate, Channels);
+            var t1Slice = new SlicedAudioSource(spy, @"C:\cue\album.wav", startCueFrames: 0, endCueFrames: 75);
+            using var provider = new GaplessSampleProvider(t1, t1Slice);
+            Assert.Equal(trackFrames * Channels, provider.Read(new float[trackFrames * Channels]));
+            Assert.True(t1Slice.IsAtSliceEnd);
+            Assert.True(provider.TryArmContiguousNext(t2, t1Slice.SharedHandle, trackFrames, null));
+
+            using var startGate = new ManualResetEventSlim(false);
+            var readTask = Task.Run(() =>
+            {
+                startGate.Wait();
+                _ = provider.Read(new float[64]);
+            }, TestContext.Current.CancellationToken);
+
+            var seekTask = Task.Run(() =>
+            {
+                startGate.Wait();
+                _ = provider.TrySeek(TimeSpan.FromSeconds(0.5), out bool cleared);
+                return cleared;
+            }, TestContext.Current.CancellationToken);
+
+            startGate.Set();
+            bool cleared = await seekTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await readTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+            bool stillArmed = provider.SnapshotSlotFilePaths().NextFilePath == t2.FilePath;
+            bool promoted = provider.ActiveTrack.FilePath == t2.FilePath;
+            Assert.True(cleared || stillArmed || promoted,
+                $"Iteration {iter}: contiguous handoff was silently dropped (cleared=false, next=null, active=T1).");
+        }
     }
 
     [Fact]

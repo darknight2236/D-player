@@ -262,20 +262,15 @@ internal sealed class GaplessSlot : IDisposable
     public void UnsealContiguousHandoff() =>
         Interlocked.CompareExchange(ref _seekOrHandoffState, 0, SealedState);
 
-    public GaplessSlot? TryPromoteContiguous(GaplessSlot active, bool isActiveCurrent)
+    public GaplessSlot? PromoteContiguousFromSealedActive(GaplessSlot active, bool isActiveCurrent)
     {
         var h = ContiguousHandoff;
         if (h is null
             || !isActiveCurrent
+            || !active.IsSealedForContiguousHandoff
             || active.Source is not SlicedAudioSource activeSlice
             || !ReferenceEquals(activeSlice.SharedHandle, h.ExpectedHandle)
-            || !active.TrySealForContiguousHandoff())
-        {
-            ReleasePin();
-            return null;
-        }
-
-        if (!activeSlice.IsAtSliceEnd
+            || !activeSlice.IsAtSliceEnd
             || !activeSlice.SliceMetadata.EndFrame.HasValue
             || h.NextStartFrame != activeSlice.SliceMetadata.EndFrame.Value)
         {

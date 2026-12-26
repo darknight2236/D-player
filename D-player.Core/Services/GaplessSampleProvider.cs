@@ -387,20 +387,10 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
                     continue;
                 }
 
-                var next = Interlocked.Exchange(ref _nextSlot, null);
-                if (next is null)
-                    break;
-
-                if (Volatile.Read(ref _disposed) != 0)
-                {
-                    next.ReleasePin();
-                    break;
-                }
-
-                var promoted = next.IsContiguousHandoff
-                    ? next.TryPromoteContiguous(active, ReferenceEquals(Volatile.Read(ref _activeSlot), active))
-                    : next;
-                if (promoted is null)
+                var claimStatus = TryClaimNextForTransition(active, out var promoted);
+                if (claimStatus == ClaimStatus.Retry)
+                    continue;
+                if (claimStatus == ClaimStatus.Stop || promoted is null)
                     break;
 
                 long transitionSeq = Interlocked.Increment(ref s_transitionSeq);
@@ -461,6 +451,72 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
 
         slot = null!;
         return false;
+    }
+
+    private enum ClaimStatus { Claimed, Retry, Stop }
+
+    private ClaimStatus TryClaimNextForTransition(GaplessSlot active, out GaplessSlot? promoted)
+    {
+        promoted = null;
+        var candidate = Volatile.Read(ref _nextSlot);
+        if (candidate is null)
+            return ClaimStatus.Stop;
+
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            Interlocked.Exchange(ref _nextSlot, null)?.ReleasePin();
+            return ClaimStatus.Stop;
+        }
+
+        if (!candidate.IsContiguousHandoff)
+        {
+            var claimed = Interlocked.CompareExchange(ref _nextSlot, null, candidate);
+            if (!ReferenceEquals(claimed, candidate))
+                return claimed is not null ? ClaimStatus.Retry : ClaimStatus.Stop;
+
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                candidate.ReleasePin();
+                return ClaimStatus.Stop;
+            }
+
+            promoted = candidate;
+            return ClaimStatus.Claimed;
+        }
+
+        if (!active.TrySealForContiguousHandoff())
+            return ClaimStatus.Stop;
+
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            active.UnsealContiguousHandoff();
+            Interlocked.Exchange(ref _nextSlot, null)?.ReleasePin();
+            return ClaimStatus.Stop;
+        }
+
+        bool isActiveCurrent = ReferenceEquals(Volatile.Read(ref _activeSlot), active);
+        if (!isActiveCurrent || active.Source is not SlicedAudioSource activeSlice || !activeSlice.IsAtSliceEnd)
+        {
+            active.UnsealContiguousHandoff();
+            return ClaimStatus.Stop;
+        }
+
+        var claimedContiguous = Interlocked.CompareExchange(ref _nextSlot, null, candidate);
+        if (!ReferenceEquals(claimedContiguous, candidate))
+        {
+            active.UnsealContiguousHandoff();
+            return claimedContiguous is not null ? ClaimStatus.Retry : ClaimStatus.Stop;
+        }
+
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            active.UnsealContiguousHandoff();
+            candidate.ReleasePin();
+            return ClaimStatus.Stop;
+        }
+
+        promoted = candidate.PromoteContiguousFromSealedActive(active, isActiveCurrent);
+        return promoted is not null ? ClaimStatus.Claimed : ClaimStatus.Stop;
     }
 
     private void ArmSlot(GaplessSlot slot)

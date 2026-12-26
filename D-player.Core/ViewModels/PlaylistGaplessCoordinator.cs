@@ -77,6 +77,13 @@ internal sealed class PlaylistGaplessCoordinator
     internal Track? ArmedQueueTrack => _armedQueueTrack;
     internal bool NeedsRearmOnPlay => _needsRearmOnPlay;
 
+    private bool HasEvictedActivePlayback =>
+        _host.IsActivePlaylist
+        && !_host.HasCurrentTrack
+        && !_host.IsPlayingUpNext
+        && _player.CurrentTrack is not null
+        && _player.State is PlayState.Playing or PlayState.Paused;
+
     /// <summary>外部播放接管或切歌前推进独立会话代际并撤回旧预装，阻断迟到过渡事件。</summary>
     internal void CancelForExternalPlay(bool clearPlayer)
     {
@@ -129,7 +136,7 @@ internal sealed class PlaylistGaplessCoordinator
         if (!_host.IsActivePlaylist || _queueBatchDepth > 0 || _player.State == PlayState.Stopped)
             return;
 
-        if (!_host.HasCurrentTrack && !_host.IsPlayingUpNext)
+        if (!_host.HasCurrentTrack && !_host.IsPlayingUpNext && !HasEvictedActivePlayback)
         {
             if (_armedFilePath is not null)
                 CancelArmedPlan(clearPlayer: true);
@@ -224,7 +231,7 @@ internal sealed class PlaylistGaplessCoordinator
     {
         if (state == PlayState.Playing)
         {
-            bool hasPlayableContext = _host.HasCurrentTrack || _host.IsPlayingUpNext;
+            bool hasPlayableContext = _host.HasCurrentTrack || _host.IsPlayingUpNext || HasEvictedActivePlayback;
             if (_host.IsActivePlaylist && hasPlayableContext && (_armedQueueTrack is null || _needsRearmOnPlay))
             {
                 if (_needsRearmOnPlay)
@@ -285,6 +292,7 @@ internal sealed class PlaylistGaplessCoordinator
 
     private GaplessCandidate? PeekNextCandidate()
     {
+        bool evictedActive = HasEvictedActivePlayback;
         if (_host.RepeatMode == RepeatMode.One)
         {
             _playbackOrder.ClearPlannedShuffleTrack();
@@ -308,7 +316,8 @@ internal sealed class PlaylistGaplessCoordinator
                     PreferAlbumGain: _host.ComputePreferAlbumGainForIndex(_host.CurrentIndex));
             }
 
-            return null;
+            if (!evictedActive)
+                return null;
         }
 
         if (_host.UpNextTracks is { Count: > 0 } upNext)
@@ -328,7 +337,8 @@ internal sealed class PlaylistGaplessCoordinator
             _host.HasCurrentTrack,
             _host.IsPlayingUpNext,
             _host.ShuffleEnabled,
-            _host.RepeatMode);
+            _host.RepeatMode,
+            allowEvictedCurrent: evictedActive);
 
         if (nextIndex < 0 || nextIndex >= queue.Count)
             return null;

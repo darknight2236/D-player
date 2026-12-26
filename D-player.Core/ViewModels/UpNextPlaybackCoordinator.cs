@@ -30,6 +30,7 @@ internal sealed class UpNextPlaybackCoordinator
     private readonly IReplayGainService? _replayGainService;
 
     private int _playbackEpoch;
+    private int _activeUpNextLoadDepth;
     private string? _pendingActiveUpNextPath;
     private bool _suppressUpNextRefresh;
     private bool _eventsHooked;
@@ -72,6 +73,7 @@ internal sealed class UpNextPlaybackCoordinator
     }
 
     internal bool IsPlayingUpNext => _activeUpNextTrack is not null;
+    internal bool IsLoadingUpNextTrack => _activeUpNextLoadDepth > 0;
     internal string? PendingActiveUpNextPath => _pendingActiveUpNextPath;
     internal int CurrentPlaybackEpoch => Volatile.Read(ref _playbackEpoch);
 
@@ -80,8 +82,10 @@ internal sealed class UpNextPlaybackCoordinator
         get
         {
             if (UpNextTracks.Count > 0) return true;
-            if (IsPlayingUpNext) return _host.CurrentPlaylist is { Queue.Count: > 0 };
-            return _host.CurrentPlaylist?.HasCurrentTrack == true;
+            if (_host.CurrentPlaylist is not { Queue.Count: > 0 } current) return false;
+            if (IsPlayingUpNext || current.HasCurrentTrack) return true;
+            return _player.CurrentTrack is not null
+                && _player.State is PlayState.Playing or PlayState.Paused;
         }
     }
 
@@ -97,7 +101,8 @@ internal sealed class UpNextPlaybackCoordinator
         UpNextTracks.CollectionChanged += OnUpNextCollectionChanged;
         _player.TrackEnded += HandleIsolatedTrackEnded;
         _player.GaplessTransitioned += _isolatedGapless.HandleGaplessTransitioned;
-        _player.StateChanged += _isolatedGapless.HandleStateChanged;
+        _player.StateChanged += HandlePlayerStateChanged;
+        _player.TrackChanged += HandlePlayerTrackChanged;
         _eventsHooked = true;
     }
 
@@ -107,7 +112,8 @@ internal sealed class UpNextPlaybackCoordinator
         UpNextTracks.CollectionChanged -= OnUpNextCollectionChanged;
         _player.TrackEnded -= HandleIsolatedTrackEnded;
         _player.GaplessTransitioned -= _isolatedGapless.HandleGaplessTransitioned;
-        _player.StateChanged -= _isolatedGapless.HandleStateChanged;
+        _player.StateChanged -= HandlePlayerStateChanged;
+        _player.TrackChanged -= HandlePlayerTrackChanged;
         _eventsHooked = false;
     }
 
@@ -400,6 +406,7 @@ internal sealed class UpNextPlaybackCoordinator
             _isolatedGapless.CancelPlan(clearPlayer: true);
 
         ActiveUpNextTrack = track;
+        _activeUpNextLoadDepth++;
 
         try
         {
@@ -440,6 +447,11 @@ internal sealed class UpNextPlaybackCoordinator
             else
                 _player.Stop();
         }
+        finally
+        {
+            if (--_activeUpNextLoadDepth == 0)
+                ((_host as PlaylistsViewModel)?.SmartPlaylistController as SmartPlaylistCoordinator)?.NotifyActiveTrackLoadFinished();
+        }
     }
 
     private void OnUpNextCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -473,6 +485,14 @@ internal sealed class UpNextPlaybackCoordinator
         _host.RaiseStateChanged();
         _isolatedGapless.RefreshActiveNextTrack();
     }
+
+    private void HandlePlayerStateChanged(PlayState state)
+    {
+        _isolatedGapless.HandleStateChanged(state);
+        _host.RefreshCommandStates();
+    }
+
+    private void HandlePlayerTrackChanged(Track? _) => _host.RefreshCommandStates();
 
     private async void HandleIsolatedTrackEnded()
     {

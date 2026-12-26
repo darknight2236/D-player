@@ -25,6 +25,9 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
 
     private string? _sortColumn;
     private ListSortDirection _sortDirection = ListSortDirection.Ascending;
+    private SmartPlaylistRule? _smartRule;
+    private bool _libraryHasRoots = true;
+    private int _activePlayLoadDepth;
 
     /// <summary>
     /// PlayTrackAtAsync / 队列结构编辑重入哨兵：与无缝会话令牌 _gaplessSessionToken 严格解耦，
@@ -38,6 +41,9 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
     /// <summary>供单测与上层 await 在途无缝预装任务。</summary>
     internal Task PendingGaplessPreloadTask => _gapless.PendingPreloadTask;
 
+    /// <summary>当前是否正处于 PlayTrackAtAsync 异步读标签/装载切换窗口（防止切歌瞬态 Stopped 误解冻智能歌单）。</summary>
+    internal bool IsLoadingTrack => _activePlayLoadDepth > 0;
+
     /// <summary>歌单主键(GUID); 创建时一次性确定, 不可变。</summary>
     public string Id { get; }
 
@@ -46,6 +52,63 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
 
     /// <summary>是否为文件夹绑定歌单。sidebar DataTemplate 用。</summary>
     public bool HasSourceFolder => SourceFolder is not null;
+
+    /// <summary>Phase 43 智能歌单规则；非 null 表示智能歌单。</summary>
+    public SmartPlaylistRule? SmartRule
+    {
+        get => _smartRule;
+        internal set
+        {
+            var normalized = value is { } r ? SmartPlaylistPresetCatalog.NormalizeRule(r) : null;
+            if (EqualityComparer<SmartPlaylistRule?>.Default.Equals(_smartRule, normalized))
+                return;
+
+            _smartRule = normalized;
+            OnPropertyChanged(nameof(SmartRule));
+            OnPropertyChanged(nameof(IsSmartPlaylist));
+            OnPropertyChanged(nameof(CanManualAppend));
+            OnPropertyChanged(nameof(CanEditTracks));
+            OnPropertyChanged(nameof(ShowSmartEmptyState));
+            OnPropertyChanged(nameof(SmartEmptyStateText));
+            AddToQueueCommand.NotifyCanExecuteChanged();
+            ImportFolderToCurrentCommand.NotifyCanExecuteChanged();
+        }
+    }
+
+    public bool IsSmartPlaylist => SmartRule is not null;
+
+    public bool CanManualAppend => !HasSourceFolder && !IsSmartPlaylist;
+
+    public bool CanEditTracks => !IsSmartPlaylist;
+
+    internal bool LibraryHasRoots
+    {
+        get => _libraryHasRoots;
+        set
+        {
+            if (_libraryHasRoots != value)
+            {
+                _libraryHasRoots = value;
+                OnPropertyChanged(nameof(SmartEmptyStateText));
+            }
+        }
+    }
+
+    public bool ShowSmartEmptyState => IsSmartPlaylist && Queue.Count == 0;
+
+    public string SmartEmptyStateText
+    {
+        get
+        {
+            if (_smartRule is not { } rule)
+                return string.Empty;
+            if (!_libraryHasRoots)
+                return "先在设置中添加音乐库目录";
+            if (rule.Preset is SmartPlaylistPreset.MostPlayed or SmartPlaylistPreset.Played or SmartPlaylistPreset.NotPlayedFor)
+                return "完整听完歌曲后，这里会自动出现";
+            return "暂时没有符合条件的歌曲";
+        }
+    }
 
     /// <summary>歌单显示名; 仅展示, 可重命名, 可重复。</summary>
     [ObservableProperty]
@@ -138,6 +201,7 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
         Id = seed.Id;
         Name = seed.Name;
         SourceFolder = seed.SourceFolder;
+        _smartRule = seed.SmartRule is { } r ? SmartPlaylistPresetCatalog.NormalizeRule(r) : null;
 
         _player.TrackEnded += HandleTrackEnded;
         _player.GaplessTransitioned += _gapless.HandleGaplessTransitioned;
@@ -146,6 +210,7 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
         Queue.CollectionChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(HasCurrentTrack));
+            OnPropertyChanged(nameof(ShowSmartEmptyState));
             NextTrackCommand.NotifyCanExecuteChanged();
             PrevTrackCommand.NotifyCanExecuteChanged();
             PlayCurrentCommand.NotifyCanExecuteChanged();
@@ -184,7 +249,8 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
         CurrentIndex: CurrentIndex,
         ShuffleEnabled: false,
         RepeatMode: RepeatMode.Off,
-        SourceFolder: SourceFolder);
+        SourceFolder: SourceFolder,
+        SmartRule: SmartRule);
 
     /// <summary>断点续播装载前补齐封面，仅合并封面并同步替换队列中的同一项。</summary>
     internal Task<Track> EnsureAlbumArtAsync(Track track)
@@ -193,6 +259,8 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
     /// <summary>按指定列物理重排 Queue。再次点击同列切换升/降序。</summary>
     public void SortBy(string column)
     {
+        if (IsSmartPlaylist) return;
+
         _sortDirection = _sortColumn == column && _sortDirection == ListSortDirection.Ascending
             ? ListSortDirection.Descending
             : ListSortDirection.Ascending;
@@ -204,24 +272,28 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
 
     /// <summary>导入 .m3u/.m3u8/.pls 并追加到本歌单。</summary>
     public Task<PlaylistImportReport?> ImportPlaylistFileAsync(string? presetPath = null)
-        => _transfer.ImportPlaylistFileAsync(Queue, Name, presetPath);
+        => IsSmartPlaylist
+            ? Task.FromResult<PlaylistImportReport?>(null)
+            : _transfer.ImportPlaylistFileAsync(Queue, Name, presetPath);
 
     /// <summary>导出本歌单为 .m3u8。返回 null 表示成功或取消，非 null 表示错误文案。</summary>
     public Task<string?> ExportPlaylistFileAsync()
         => _transfer.ExportPlaylistFileAsync(Queue, Name);
 
-    [RelayCommand]
-    private Task AddToQueue() => _transfer.AddToQueueAsync(Queue);
+    [RelayCommand(CanExecute = nameof(CanEditTracks))]
+    private Task AddToQueue() => IsSmartPlaylist ? Task.CompletedTask : _transfer.AddToQueueAsync(Queue);
+
+    [RelayCommand(CanExecute = nameof(CanEditTracks))]
+    private Task ImportFolderToCurrent() => IsSmartPlaylist ? Task.CompletedTask : _transfer.ImportFolderToCurrentAsync(Queue);
 
     [RelayCommand]
-    private Task ImportFolderToCurrent() => _transfer.ImportFolderToCurrentAsync(Queue);
-
-    [RelayCommand]
-    private Task DropExternalFiles(IReadOnlyList<string> paths) => _transfer.DropExternalFilesAsync(Queue, paths);
+    private Task DropExternalFiles(IReadOnlyList<string> paths)
+        => IsSmartPlaylist ? Task.CompletedTask : _transfer.DropExternalFilesAsync(Queue, paths);
 
     [RelayCommand]
     private void MoveTracks(MoveTracksArgs args)
     {
+        if (IsSmartPlaylist) return;
         if (args?.SourceIndices is not { Count: > 0 } sources) return;
 
         // 仅递增 _playToken 顶替元数据回写，绝不触碰 _gaplessSessionToken
@@ -235,6 +307,7 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
     [RelayCommand]
     private void RemoveTrack(int index)
     {
+        if (IsSmartPlaylist) return;
         if (index < 0 || index >= Queue.Count) return;
 
         // 仅递增 _playToken 顶替元数据回写，绝不触碰 _gaplessSessionToken
@@ -257,6 +330,7 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
     [RelayCommand]
     private void ClearQueue()
     {
+        if (IsSmartPlaylist) return;
         if (IsActivePlaylist && Container?.IsPlayingUpNext == true)
         {
             _playToken++;
@@ -379,6 +453,7 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
 
         CurrentIndex = index;
         _playbackOrder.RecordVisited(index);
+        _activePlayLoadDepth++;
 
         try
         {
@@ -409,6 +484,11 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
                 return;
             }
             await PlayTrackAtAsync(next, skipCount + 1);
+        }
+        finally
+        {
+            if (--_activePlayLoadDepth == 0)
+                (Container?.SmartPlaylistController as SmartPlaylistCoordinator)?.NotifyActiveTrackLoadFinished();
         }
     }
 

@@ -52,6 +52,8 @@ public sealed partial class PlaylistsViewModel : ObservableObject, IUpNextPlayba
     public bool CanPreviousTrack => _upNext.CanPreviousTrack;
 
     // —— 内部测试/协作门面 ——
+    internal ISmartPlaylistController? SmartPlaylistController { get; set; }
+    internal bool IsLoadingUpNextTrack => _upNext.IsLoadingUpNextTrack;
     internal Task PendingIsolatedGaplessPreloadTask => _isolatedGapless.PendingPreloadTask;
     internal int CurrentPlaybackEpoch => _upNext.CurrentPlaybackEpoch;
     internal int AcquirePlaybackEpoch() => _upNext.AcquirePlaybackEpoch();
@@ -138,7 +140,8 @@ public sealed partial class PlaylistsViewModel : ObservableObject, IUpNextPlayba
             foreach (var p in snapshot.Playlists)
             {
                 var vm = _factory(p);
-                if (p.SourceFolder is { } sourceFolder) _folderSync.ApplyCachedMetadataSync(vm, sourceFolder);
+                if (p.SmartRule is not null) SmartPlaylistController?.SyncSmartPlaylistFlags(vm);
+                else if (p.SourceFolder is { } sourceFolder) _folderSync.ApplyCachedMetadataSync(vm, sourceFolder);
                 else _folderSync.LoadMetadataForNormalPlaylistSync(vm);
                 HookPlaylistVm(vm);
                 hydrated.Add(vm);
@@ -228,6 +231,16 @@ public sealed partial class PlaylistsViewModel : ObservableObject, IUpNextPlayba
             FolderPlaylistSyncCoordinator.ApplyCachedMetadataToPlaylist(_libraryPlayback, entries);
     }
 
+    public void ApplyCachedMetadataToSmartPlaylists(IReadOnlyDictionary<string, LibraryCacheEntry> entries)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        foreach (var vm in Playlists)
+        {
+            if (vm.IsSmartPlaylist)
+                FolderPlaylistSyncCoordinator.ApplyCachedMetadataToPlaylist(vm, entries);
+        }
+    }
+
     public QueueState BuildSnapshot() => new()
     {
         Playlists = Playlists.Select(vm => vm.ToRecord()).ToArray(),
@@ -252,9 +265,72 @@ public sealed partial class PlaylistsViewModel : ObservableObject, IUpNextPlayba
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(tracks);
-        if (tracks.Count == 0 || target.HasSourceFolder || !Playlists.Contains(target)) return false;
+        if (tracks.Count == 0 || !target.CanManualAppend || !Playlists.Contains(target)) return false;
         target.AddTracksRange(tracks);
         return true;
+    }
+
+    public PlaylistViewModel CreateSmartPlaylist(string? name, SmartPlaylistRule rule)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        var normalized = SmartPlaylistPresetCatalog.NormalizeRule(rule);
+        var resolvedName = string.IsNullOrWhiteSpace(name)
+            ? SmartPlaylistPresetCatalog.FormatSuggestedName(normalized)
+            : name.Trim();
+
+        PlaylistViewModel vm;
+        _stateChangedSuppressDepth++;
+        try
+        {
+            vm = _factory(new Playlist(
+                Guid.NewGuid().ToString(),
+                resolvedName,
+                Array.Empty<string>(),
+                -1,
+                false,
+                RepeatMode.Off,
+                SmartRule: normalized));
+            vm.SmartRule = normalized;
+            HookPlaylistVm(vm);
+            Playlists.Add(vm);
+            SmartPlaylistController?.SyncSmartPlaylistFlags(vm);
+            SmartPlaylistController?.EvaluateImmediate(vm, keepCurrentTrack: false);
+            ViewedPlaylist = vm;
+        }
+        finally
+        {
+            _stateChangedSuppressDepth--;
+        }
+
+        RaiseStateChanged();
+        return vm;
+    }
+
+    public void UpdateSmartPlaylist(PlaylistViewModel target, string? newName, SmartPlaylistRule newRule)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(newRule);
+        if (!target.IsSmartPlaylist || !Playlists.Contains(target)) return;
+
+        var normalized = SmartPlaylistPresetCatalog.NormalizeRule(newRule);
+        var resolvedName = string.IsNullOrWhiteSpace(newName)
+            ? SmartPlaylistPresetCatalog.FormatSuggestedName(normalized)
+            : newName.Trim();
+
+        _stateChangedSuppressDepth++;
+        try
+        {
+            target.Name = resolvedName;
+            target.SmartRule = normalized;
+            SmartPlaylistController?.SyncSmartPlaylistFlags(target);
+            SmartPlaylistController?.EvaluateImmediate(target, keepCurrentTrack: true);
+        }
+        finally
+        {
+            _stateChangedSuppressDepth--;
+        }
+
+        RaiseStateChanged();
     }
 
     public PlaylistViewModel? CreatePlaylistWithTracks(string? name, IReadOnlyList<Track> tracks)
@@ -284,7 +360,16 @@ public sealed partial class PlaylistsViewModel : ObservableObject, IUpNextPlayba
 
     [RelayCommand] private void AddPlaylist(string? name) => ViewedPlaylist = CreatePlaylistCore(name);
     [RelayCommand] private Task ImportFolderAsync() => _folderSync.ImportFolderAsync(_factory, AttachAndViewPlaylist);
-    [RelayCommand] private Task RefreshPlaylistAsync(PlaylistViewModel? playlist) => _folderSync.RefreshPlaylistAsync(playlist);
+    [RelayCommand]
+    private Task RefreshPlaylistAsync(PlaylistViewModel? playlist)
+    {
+        if (playlist is { IsSmartPlaylist: true })
+        {
+            SmartPlaylistController?.EvaluateImmediate(playlist, keepCurrentTrack: true);
+            return Task.CompletedTask;
+        }
+        return _folderSync.RefreshPlaylistAsync(playlist);
+    }
     [RelayCommand] private void MoveUpNextTracks(MoveTracksArgs? args) => _upNext.MoveUpNextTracks(args);
     [RelayCommand] private void RemoveUpNextTrack(int index) => _upNext.RemoveUpNextTrack(index);
     [RelayCommand] private void ClearUpNext() => _upNext.ClearUpNext();

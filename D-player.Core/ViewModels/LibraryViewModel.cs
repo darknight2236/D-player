@@ -70,6 +70,11 @@ public sealed partial class LibraryViewModel : ObservableObject
     public IReadOnlyDictionary<string, LibraryCacheEntry> CachedEntriesByPath
         => _index.CreateCachedEntriesSnapshot();
 
+    public IReadOnlyList<Track> GetTracksSnapshot() => _index.CreateTracksSnapshot();
+
+    internal event Action? IndexUpdated;
+    internal event Action<bool>? ScanningStateChanged;
+
     public LibraryViewModel(
         ISettingsPersistence settings, ILibraryRootScanner rootScanner, ILibraryCache cache,
         ITrackMetadataReader metadataReader, PlaylistsViewModel playlists,
@@ -266,6 +271,8 @@ public sealed partial class LibraryViewModel : ObservableObject
         if (update.Grouping is { } grouping) PublishGrouping(grouping, update.PreserveSelection);
         if (update.RecomputeSearch) _search.RecomputeAfterLibraryChange();
         if (update.UpdateStatus) StatusText = BuildStatus();
+        if (update.Grouping is not null || update.HasLibraryRoots is not null)
+            IndexUpdated?.Invoke();
     }
 
     private void ClearSearchForNavigation()
@@ -346,7 +353,11 @@ public sealed partial class LibraryViewModel : ObservableObject
         return string.Join(" · ", parts);
     }
 
-    partial void OnIsScanningChanged(bool value) => OnPropertyChanged(nameof(EmptyStateText));
+    partial void OnIsScanningChanged(bool value)
+    {
+        OnPropertyChanged(nameof(EmptyStateText));
+        ScanningStateChanged?.Invoke(value);
+    }
     partial void OnHasLibraryRootsChanged(bool value) => OnPropertyChanged(nameof(EmptyStateText));
 
     private static int FindTrackIndex(IReadOnlyList<Track> tracks, string filePath)

@@ -41,7 +41,9 @@ internal static class M3u8Writer
     private static string DisplayName(Track track)
     {
         var title = string.IsNullOrWhiteSpace(track.Title)
-            ? Path.GetFileName(track.FilePath)
+            ? (TrackLocator.IsCueTrack(track.FilePath)
+                ? TrackLocator.GetDisplayFileName(track.FilePath)
+                : Path.GetFileName(track.FilePath))
             : track.Title;
 
         var name = string.IsNullOrWhiteSpace(track.Artist)

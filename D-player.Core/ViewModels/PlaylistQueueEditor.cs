@@ -1,7 +1,7 @@
 using System.ComponentModel;
-using System.IO;
 using System.Linq;
 using DPlayer.Models;
+using DPlayer.Services.Cue;
 
 namespace DPlayer.ViewModels;
 
@@ -141,7 +141,7 @@ internal static class PlaylistQueueEditor
             return 0;
 
         var originalPath = originalItems[originalIndex];
-        if (File.Exists(originalPath))
+        if (CueSheetCache.Exists(originalPath))
         {
             var idx = IndexOf(survivingPaths, originalPath);
             if (idx >= 0)

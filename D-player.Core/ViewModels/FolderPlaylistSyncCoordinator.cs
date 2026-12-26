@@ -264,14 +264,14 @@ internal sealed class FolderPlaylistSyncCoordinator
     {
         ct.ThrowIfCancellationRequested();
         var byPath = snapshot.Entries.ToDictionary(
-            entry => Path.GetFullPath(entry.FilePath), StringComparer.OrdinalIgnoreCase);
+            entry => TrackLocator.NormalizeKey(entry.FilePath), StringComparer.OrdinalIgnoreCase);
 
         vm.BeginQueueBatch();
         try
         {
             for (var i = vm.Queue.Count - 1; i >= 0; i--)
             {
-                if (byPath.ContainsKey(Path.GetFullPath(vm.Queue[i].FilePath))) continue;
+                if (byPath.ContainsKey(TrackLocator.NormalizeKey(vm.Queue[i].FilePath))) continue;
 
                 vm.Queue.RemoveAt(i);
                 if (i == vm.CurrentIndex)
@@ -282,23 +282,23 @@ internal sealed class FolderPlaylistSyncCoordinator
 
             for (var i = 0; i < vm.Queue.Count; i++)
             {
-                var path = Path.GetFullPath(vm.Queue[i].FilePath);
+                var path = TrackLocator.NormalizeKey(vm.Queue[i].FilePath);
                 if (!byPath.TryGetValue(path, out var entry)) continue;
 
                 var old = vm.Queue[i];
-                var updated = TrackFromEntry(entry) with { AlbumArt = old.AlbumArt };
+                var updated = TrackFromEntry(entry) with { FilePath = path, AlbumArt = old.AlbumArt };
                 if (updated != old)
                     vm.Queue[i] = updated;
             }
 
             var present = new HashSet<string>(
-                vm.Queue.Select(track => Path.GetFullPath(track.FilePath)),
+                vm.Queue.Select(track => TrackLocator.NormalizeKey(track.FilePath)),
                 StringComparer.OrdinalIgnoreCase);
             foreach (var entry in snapshot.Entries)
             {
-                var path = Path.GetFullPath(entry.FilePath);
+                var path = TrackLocator.NormalizeKey(entry.FilePath);
                 if (present.Add(path))
-                    vm.Queue.Add(TrackFromEntry(entry));
+                    vm.Queue.Add(TrackFromEntry(entry) with { FilePath = path });
             }
         }
         finally

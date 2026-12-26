@@ -33,6 +33,20 @@ public static class DragDropExtensions
         return result;
     }
 
+    /// <summary>过滤一组路径，仅保留受支持的实体音频或外部 .cue 文件（大小写不敏感）。</summary>
+    public static IReadOnlyList<string> FilterAudioAndCuePaths(IEnumerable<string>? paths)
+    {
+        if (paths is null) return Array.Empty<string>();
+
+        var result = new List<string>();
+        foreach (var path in paths)
+        {
+            if (AudioConstants.IsSupportedInputFile(path))
+                result.Add(path);
+        }
+        return result;
+    }
+
     /// <summary>支持的播放列表后缀（Phase 18）。代理到 PlaylistFileFormats，单一来源避免漂移。</summary>
     public static readonly IReadOnlyList<string> PlaylistFileExtensions = PlaylistFileFormats.Extensions;
 

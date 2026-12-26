@@ -15,7 +15,7 @@
         <converters:InverseBooleanToVisibilityConverter x:Key="InverseBoolToVisibility"/>
         <converters:BytesToBitmapImageConverter x:Key="BytesToBitmapImage"/>
 
-        <!-- 专辑卡片项：柔和玻璃悬停轻抬起（-3px RenderTransform，外层静止命中盒防边缘抖动）与选中态 -->
+        <!-- 专辑卡片项：柔和玻璃悬停轻抬起（-4px RenderTransform 对齐 100%/125%/150%/175%/200% 整数物理像素，外层静止命中盒防边缘抖动）与选中态 -->
         <Style x:Key="AlbumTileItemStyle" TargetType="ListBoxItem">
             <Setter Property="Margin" Value="3"/>
             <Setter Property="Padding" Value="4"/>
@@ -57,7 +57,7 @@
                                         <Storyboard>
                                             <DoubleAnimation Storyboard.TargetName="cardHost"
                                                              Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
-                                                             To="-3"
+                                                             To="-4"
                                                              Duration="0:0:0.16">
                                                 <DoubleAnimation.EasingFunction>
                                                     <CubicEase EasingMode="EaseOut"/>
@@ -200,6 +200,9 @@
             <StackPanel Width="140"
                         HorizontalAlignment="Center"
                         Background="Transparent"
+                        UseLayoutRounding="True"
+                        TextOptions.TextHintingMode="Fixed"
+                        TextOptions.TextFormattingMode="Display"
                         Loaded="AlbumTile_Loaded"
                         DataContextChanged="AlbumTile_DataContextChanged">
                 <StackPanel.ContextMenu>

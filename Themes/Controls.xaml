@@ -513,15 +513,33 @@
         </Setter>
     </Style>
 
-    <!-- ScrollBar：纤细柔和悬浮圆角滑条（10px 透明抓取热区，默认 4px 细条，悬停/拖拽柔扩至 6px） -->
+    <!-- ScrollBar：纤细柔和悬浮圆角滑条（12px 贴边透明感应区，默认 5px 细条，悬停/拖拽柔扩至 6px，支持轨道翻页） -->
     <Style TargetType="ScrollBar">
         <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="Width" Value="10"/>
+        <Setter Property="Width" Value="12"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ScrollBar">
                     <Grid Background="Transparent">
                         <Track x:Name="PART_Track" IsDirectionReversed="True">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Command="ScrollBar.PageUpCommand" Focusable="False" IsTabStop="False">
+                                    <RepeatButton.Template>
+                                        <ControlTemplate TargetType="RepeatButton">
+                                            <Border Background="Transparent"/>
+                                        </ControlTemplate>
+                                    </RepeatButton.Template>
+                                </RepeatButton>
+                            </Track.DecreaseRepeatButton>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Command="ScrollBar.PageDownCommand" Focusable="False" IsTabStop="False">
+                                    <RepeatButton.Template>
+                                        <ControlTemplate TargetType="RepeatButton">
+                                            <Border Background="Transparent"/>
+                                        </ControlTemplate>
+                                    </RepeatButton.Template>
+                                </RepeatButton>
+                            </Track.IncreaseRepeatButton>
                             <Track.Thumb>
                                 <Thumb Cursor="Hand">
                                     <Thumb.Template>
@@ -529,19 +547,19 @@
                                             <Border Background="Transparent">
                                                 <Border x:Name="thumb"
                                                         Background="{DynamicResource BorderInteractiveBrush}"
-                                                        CornerRadius="2"
-                                                        Margin="3,2"/>
+                                                        CornerRadius="2.5"
+                                                        Margin="5,2,2,2"/>
                                             </Border>
                                             <ControlTemplate.Triggers>
                                                 <Trigger Property="IsMouseOver" Value="True">
                                                     <Setter TargetName="thumb" Property="Background" Value="{DynamicResource ForegroundDisabled}"/>
                                                     <Setter TargetName="thumb" Property="CornerRadius" Value="3"/>
-                                                    <Setter TargetName="thumb" Property="Margin" Value="2,2"/>
+                                                    <Setter TargetName="thumb" Property="Margin" Value="4,2,2,2"/>
                                                 </Trigger>
                                                 <Trigger Property="IsDragging" Value="True">
                                                     <Setter TargetName="thumb" Property="Background" Value="{DynamicResource ForegroundSecondary}"/>
                                                     <Setter TargetName="thumb" Property="CornerRadius" Value="3"/>
-                                                    <Setter TargetName="thumb" Property="Margin" Value="2,2"/>
+                                                    <Setter TargetName="thumb" Property="Margin" Value="4,2,2,2"/>
                                                 </Trigger>
                                             </ControlTemplate.Triggers>
                                         </ControlTemplate>
@@ -556,12 +574,30 @@
         <Style.Triggers>
             <Trigger Property="Orientation" Value="Horizontal">
                 <Setter Property="Width" Value="Auto"/>
-                <Setter Property="Height" Value="10"/>
+                <Setter Property="Height" Value="12"/>
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="ScrollBar">
                             <Grid Background="Transparent">
                                 <Track x:Name="PART_Track" IsDirectionReversed="False">
+                                    <Track.DecreaseRepeatButton>
+                                        <RepeatButton Command="ScrollBar.PageLeftCommand" Focusable="False" IsTabStop="False">
+                                            <RepeatButton.Template>
+                                                <ControlTemplate TargetType="RepeatButton">
+                                                    <Border Background="Transparent"/>
+                                                </ControlTemplate>
+                                            </RepeatButton.Template>
+                                        </RepeatButton>
+                                    </Track.DecreaseRepeatButton>
+                                    <Track.IncreaseRepeatButton>
+                                        <RepeatButton Command="ScrollBar.PageRightCommand" Focusable="False" IsTabStop="False">
+                                            <RepeatButton.Template>
+                                                <ControlTemplate TargetType="RepeatButton">
+                                                    <Border Background="Transparent"/>
+                                                </ControlTemplate>
+                                            </RepeatButton.Template>
+                                        </RepeatButton>
+                                    </Track.IncreaseRepeatButton>
                                     <Track.Thumb>
                                         <Thumb Cursor="Hand">
                                             <Thumb.Template>
@@ -569,19 +605,19 @@
                                                     <Border Background="Transparent">
                                                         <Border x:Name="thumb"
                                                                 Background="{DynamicResource BorderInteractiveBrush}"
-                                                                CornerRadius="2"
-                                                                Margin="2,3"/>
+                                                                CornerRadius="2.5"
+                                                                Margin="2,5,2,2"/>
                                                     </Border>
                                                     <ControlTemplate.Triggers>
                                                         <Trigger Property="IsMouseOver" Value="True">
                                                             <Setter TargetName="thumb" Property="Background" Value="{DynamicResource ForegroundDisabled}"/>
                                                             <Setter TargetName="thumb" Property="CornerRadius" Value="3"/>
-                                                            <Setter TargetName="thumb" Property="Margin" Value="2,2"/>
+                                                            <Setter TargetName="thumb" Property="Margin" Value="2,4,2,2"/>
                                                         </Trigger>
                                                         <Trigger Property="IsDragging" Value="True">
                                                             <Setter TargetName="thumb" Property="Background" Value="{DynamicResource ForegroundSecondary}"/>
                                                             <Setter TargetName="thumb" Property="CornerRadius" Value="3"/>
-                                                            <Setter TargetName="thumb" Property="Margin" Value="2,2"/>
+                                                            <Setter TargetName="thumb" Property="Margin" Value="2,4,2,2"/>
                                                         </Trigger>
                                                     </ControlTemplate.Triggers>
                                                 </ControlTemplate>
@@ -597,7 +633,7 @@
         </Style.Triggers>
     </Style>
 
-    <!-- ScrollViewer 隐式样式：全应用统一悬浮叠层隐藏式滚动条（不占内容区宽度，平时隐藏，悬停或拖拽平滑显现） -->
+    <!-- ScrollViewer 隐式样式：全应用统一悬浮叠层隐藏式滚动条（不占内容区宽度，仅鼠标移入滚动条感应区或拖拽时平滑显现） -->
     <Style TargetType="ScrollViewer">
         <Setter Property="Template">
             <Setter.Value>
@@ -615,11 +651,11 @@
                                    Orientation="Vertical"
                                    HorizontalAlignment="Right"
                                    VerticalAlignment="Stretch"
-                                   Margin="0,4,1,4"
+                                   Margin="0,4,0,4"
                                    Focusable="False"
                                    IsTabStop="False"
                                    Cursor="Arrow"
-                                   Opacity="0.90"
+                                   Opacity="0.92"
                                    Minimum="0"
                                    Maximum="{TemplateBinding ScrollableHeight}"
                                    ViewportSize="{TemplateBinding ViewportHeight}"
@@ -630,11 +666,11 @@
                                    Orientation="Horizontal"
                                    HorizontalAlignment="Stretch"
                                    VerticalAlignment="Bottom"
-                                   Margin="4,0,4,1"
+                                   Margin="4,0,4,0"
                                    Focusable="False"
                                    IsTabStop="False"
                                    Cursor="Arrow"
-                                   Opacity="0.90"
+                                   Opacity="0.92"
                                    Minimum="0"
                                    Maximum="{TemplateBinding ScrollableWidth}"
                                    ViewportSize="{TemplateBinding ViewportWidth}"
@@ -644,7 +680,7 @@
                     <ControlTemplate.Triggers>
                         <MultiTrigger>
                             <MultiTrigger.Conditions>
-                                <Condition Property="IsMouseOver" Value="False"/>
+                                <Condition SourceName="PART_VerticalScrollBar" Property="IsMouseOver" Value="False"/>
                                 <Condition SourceName="PART_VerticalScrollBar" Property="IsMouseCaptureWithin" Value="False"/>
                             </MultiTrigger.Conditions>
                             <Setter TargetName="PART_VerticalScrollBar" Property="Opacity" Value="0"/>
@@ -654,7 +690,7 @@
                                         <DoubleAnimation Storyboard.TargetName="PART_VerticalScrollBar"
                                                          Storyboard.TargetProperty="Opacity"
                                                          To="0"
-                                                         Duration="0:0:0.24"/>
+                                                         Duration="0:0:0.22"/>
                                     </Storyboard>
                                 </BeginStoryboard>
                             </MultiTrigger.EnterActions>
@@ -663,15 +699,15 @@
                                     <Storyboard>
                                         <DoubleAnimation Storyboard.TargetName="PART_VerticalScrollBar"
                                                          Storyboard.TargetProperty="Opacity"
-                                                         To="0.90"
-                                                         Duration="0:0:0.14"/>
+                                                         To="0.92"
+                                                         Duration="0:0:0.12"/>
                                     </Storyboard>
                                 </BeginStoryboard>
                             </MultiTrigger.ExitActions>
                         </MultiTrigger>
                         <MultiTrigger>
                             <MultiTrigger.Conditions>
-                                <Condition Property="IsMouseOver" Value="False"/>
+                                <Condition SourceName="PART_HorizontalScrollBar" Property="IsMouseOver" Value="False"/>
                                 <Condition SourceName="PART_HorizontalScrollBar" Property="IsMouseCaptureWithin" Value="False"/>
                             </MultiTrigger.Conditions>
                             <Setter TargetName="PART_HorizontalScrollBar" Property="Opacity" Value="0"/>
@@ -681,7 +717,7 @@
                                         <DoubleAnimation Storyboard.TargetName="PART_HorizontalScrollBar"
                                                          Storyboard.TargetProperty="Opacity"
                                                          To="0"
-                                                         Duration="0:0:0.24"/>
+                                                         Duration="0:0:0.22"/>
                                     </Storyboard>
                                 </BeginStoryboard>
                             </MultiTrigger.EnterActions>
@@ -690,8 +726,8 @@
                                     <Storyboard>
                                         <DoubleAnimation Storyboard.TargetName="PART_HorizontalScrollBar"
                                                          Storyboard.TargetProperty="Opacity"
-                                                         To="0.90"
-                                                         Duration="0:0:0.14"/>
+                                                         To="0.92"
+                                                         Duration="0:0:0.12"/>
                                     </Storyboard>
                                 </BeginStoryboard>
                             </MultiTrigger.ExitActions>

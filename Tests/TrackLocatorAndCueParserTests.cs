@@ -13,7 +13,6 @@ public sealed class TrackLocatorAndCueParserTests : IDisposable
 
     public TrackLocatorAndCueParserTests()
     {
-        _ = CueSheetCache.Default;
         _tempRoot = Path.Combine(Path.GetTempPath(), $"dplayer-phase42-task1-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_tempRoot);
     }
@@ -103,7 +102,7 @@ public sealed class TrackLocatorAndCueParserTests : IDisposable
     }
 
     [Fact]
-    public void Exists_ChecksPhysicalAndResolvedCueTracks()
+    public void CueSheetCache_TrackExistsAndExists_CheckPhysicalAndResolvedCueTracks()
     {
         var dir = CreateTempDir("exists-album");
         var flacPath = TouchAudio(dir, "Album.flac", [1, 2, 3]);
@@ -122,13 +121,20 @@ public sealed class TrackLocatorAndCueParserTests : IDisposable
                 INDEX 01 00:00:00
             """);
 
-        Assert.True(TrackLocator.Exists(flacPath));
-        Assert.False(TrackLocator.Exists(Path.Combine(dir, "missing.flac")));
-        Assert.True(TrackLocator.Exists(TrackLocator.FormatCueTrack(cuePath, 1)));
-        Assert.True(TrackLocator.Exists(TrackLocator.FormatCueTrack(cuePath, 2)));
-        Assert.False(TrackLocator.Exists(TrackLocator.FormatCueTrack(cuePath, 3)));
-        Assert.False(TrackLocator.Exists(TrackLocator.FormatCueTrack(cuePath, 9)));
-        Assert.False(TrackLocator.Exists(null));
+        var coldCache = new CueSheetCache();
+        Assert.True(coldCache.TrackExists(flacPath));
+        Assert.False(coldCache.TrackExists(Path.Combine(dir, "missing.flac")));
+        Assert.False(coldCache.TrackExists($"{flacPath}|01"));
+        Assert.True(coldCache.TrackExists(TrackLocator.FormatCueTrack(cuePath, 1)));
+        Assert.True(coldCache.TrackExists(TrackLocator.FormatCueTrack(cuePath, 2)));
+        Assert.False(coldCache.TrackExists(TrackLocator.FormatCueTrack(cuePath, 3)));
+        Assert.False(coldCache.TrackExists(TrackLocator.FormatCueTrack(cuePath, 9)));
+        Assert.False(coldCache.TrackExists(null));
+
+        Assert.True(CueSheetCache.Exists(flacPath));
+        Assert.True(CueSheetCache.Exists(TrackLocator.FormatCueTrack(cuePath, 1)));
+        Assert.False(CueSheetCache.Exists(TrackLocator.FormatCueTrack(cuePath, 3)));
+        Assert.False(CueSheetCache.Exists(null));
     }
 
     [Fact]

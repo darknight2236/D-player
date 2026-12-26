@@ -13,15 +13,6 @@ public sealed class CueSheetCache
 
     public static CueSheetCache Default { get; } = new();
 
-    static CueSheetCache()
-    {
-        TrackLocator.CueTrackExistsResolver = static virtualPath =>
-            Default.TryGetTrack(virtualPath, out _, out var entry)
-            && entry is not null
-            && AudioConstants.IsAudioFile(entry.AudioFilePath)
-            && File.Exists(entry.AudioFilePath);
-    }
-
     private readonly Lock _gate = new();
     private readonly Dictionary<string, CachedEntry<CueSheet>> _sheets = new(StringComparer.OrdinalIgnoreCase);
     private readonly LinkedList<string> _sheetOrder = new();
@@ -110,6 +101,24 @@ public sealed class CueSheetCache
 
         return false;
     }
+
+    public bool TrackExists(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+
+        if (TrackLocator.IsCueTrack(path))
+        {
+            return TryGetTrack(path, out _, out var entry)
+                && entry is not null
+                && AudioConstants.IsAudioFile(entry.AudioFilePath)
+                && File.Exists(entry.AudioFilePath);
+        }
+
+        if (path.Contains(TrackLocator.Separator)) return false;
+        return File.Exists(path);
+    }
+
+    public static bool Exists(string? path) => Default.TrackExists(path);
 
     public IReadOnlyList<string> ExpandCueFileForManualInput(string cueFilePath)
     {

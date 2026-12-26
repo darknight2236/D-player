@@ -11,12 +11,6 @@ public static class TrackLocator
 {
     public const char Separator = '|';
 
-    /// <summary>
-    /// 由 Services.Cue 层（<c>CueSheetCache</c>）在程序集初始化时注册，
-    /// 避免 <c>DPlayer.Models</c> 反向引用 <c>DPlayer.Services.Cue</c> 产生循环依赖与分层越界。
-    /// </summary>
-    internal static Func<string, bool>? CueTrackExistsResolver { get; set; }
-
     public static bool IsCueTrack(string? path) => TryParseCueTrack(path, out _, out _);
 
     public static bool TryParseCueTrack(string? path, out string cueFilePath, out int trackNumber)
@@ -96,19 +90,5 @@ public static class TrackLocator
             return $"{Path.GetFileNameWithoutExtension(cueFilePath)} - Track {trackNumber.ToString("D2", CultureInfo.InvariantCulture)}";
 
         return Path.GetFileNameWithoutExtension(path);
-    }
-
-    public static bool Exists(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path)) return false;
-
-        if (IsCueTrack(path))
-        {
-            var resolver = CueTrackExistsResolver;
-            return resolver is not null && resolver(path);
-        }
-
-        if (path.Contains(Separator)) return false;
-        return File.Exists(path);
     }
 }

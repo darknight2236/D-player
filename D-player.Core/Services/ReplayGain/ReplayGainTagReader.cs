@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using DPlayer.Models;
+using DPlayer.Services.Cue;
 
 namespace DPlayer.Services.ReplayGain;
 
@@ -78,13 +79,35 @@ public static class ReplayGainTagReader
 
     public static ReplayGainTrackData ReadFromFile(string filePath)
     {
-        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        if (string.IsNullOrWhiteSpace(filePath))
+            return ReplayGainTrackData.Empty;
+
+        var isCueTrack = TrackLocator.TryParseCueTrack(filePath, out _, out _);
+        var physicalPath = filePath;
+        if (isCueTrack)
+        {
+            if (!CueSheetCache.Default.TryGetTrack(filePath, out _, out var entry) || entry is null)
+                return ReplayGainTrackData.Empty;
+
+            physicalPath = entry.AudioFilePath;
+        }
+
+        if (string.IsNullOrWhiteSpace(physicalPath) || !File.Exists(physicalPath))
             return ReplayGainTrackData.Empty;
 
         try
         {
-            var track = new ATL.Track(filePath);
-            return ParseFields(track.AdditionalFields);
+            var track = new ATL.Track(physicalPath);
+            var parsed = ParseFields(track.AdditionalFields);
+            if (!isCueTrack)
+                return parsed;
+
+            return parsed with
+            {
+                TrackGainDb = null,
+                TrackPeak = null,
+                TrackSource = ReplayGainDataSource.None,
+            };
         }
         catch
         {

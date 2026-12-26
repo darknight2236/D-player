@@ -29,7 +29,7 @@ public sealed class ReplayGainService : IReplayGainService
     private Task? _cleanupTask;
 
     public ReplayGainService(IReplayGainCache cache)
-        : this(cache, new MediaFoundationReplayGainDecoder(), fileTagReader: null, maxScanConcurrency: null)
+        : this(cache, new CompositeReplayGainAudioDecoder(), fileTagReader: null, maxScanConcurrency: null)
     {
     }
 

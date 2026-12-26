@@ -2,6 +2,8 @@ using System.Buffers;
 using System.IO;
 using System.Runtime.InteropServices;
 using DPlayer.Models;
+using DPlayer.Services.Audio;
+using DPlayer.Services.Cue;
 using NAudio.Wave;
 
 namespace DPlayer.Services.ReplayGain;
@@ -92,6 +94,203 @@ internal sealed class MediaFoundationReplayGainDecoder : IReplayGainAudioDecoder
         catch
         {
             return false;
+        }
+    }
+}
+
+/// <summary>
+/// 多格式与 CUE 虚拟分轨离线解码器：.wav/.aiff/.aif 原生直读（异常回退 MF），
+/// .ogg/.opus 经 CompositeAudioSourceFactory 魔数探测并直出 32 位浮点，避免超 0 dBFS 真峰值削波。
+/// </summary>
+internal sealed class CompositeReplayGainAudioDecoder : IReplayGainAudioDecoder, IReplayGainDirectDecoder
+{
+    public ISampleProvider Open(string filePath, out IDisposable owner)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+
+        if (TryCreateAudioSource(filePath, out var source))
+        {
+            owner = source!;
+            try
+            {
+                return source!.ToSampleProvider();
+            }
+            catch
+            {
+                source!.Dispose();
+                throw;
+            }
+        }
+
+        var stream = OpenStream(filePath);
+        owner = stream;
+        try
+        {
+            return stream.ToSampleProvider();
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+    }
+
+    public WaveStream OpenStream(string filePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+
+        if (TryCreateAudioSource(filePath, out var source))
+            return new SampleProviderWaveStream(source!);
+
+        var ext = Path.GetExtension(filePath);
+        if (string.Equals(ext, ".wav", StringComparison.OrdinalIgnoreCase))
+        {
+            if (TryOpenNativeWaveStream(() => new WaveFileReader(filePath), out var wav))
+                return wav!;
+        }
+        else if (string.Equals(ext, ".aiff", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(ext, ".aif", StringComparison.OrdinalIgnoreCase))
+        {
+            if (TryOpenNativeWaveStream(() => new AiffFileReader(filePath), out var aiff))
+                return aiff!;
+        }
+
+        return CreateMediaFoundationReader(filePath);
+    }
+
+    private static bool TryCreateAudioSource(string filePath, out IAudioSource? source)
+    {
+        if (TrackLocator.IsCueTrack(filePath))
+        {
+            source = CompositeAudioSourceFactory.Default.Create(filePath);
+            return true;
+        }
+
+        var ext = Path.GetExtension(filePath);
+        if (string.Equals(ext, ".ogg", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(ext, ".opus", StringComparison.OrdinalIgnoreCase))
+        {
+            source = CompositeAudioSourceFactory.Default.CreatePhysical(filePath, requestFloatOutput: true);
+            return true;
+        }
+
+        source = null;
+        return false;
+    }
+
+    private static bool TryOpenNativeWaveStream(Func<WaveStream> factory, out WaveStream? stream)
+    {
+        WaveStream? candidate = null;
+        try
+        {
+            candidate = factory();
+            if (candidate.WaveFormat.SampleRate > 0
+                && candidate.WaveFormat.Channels > 0
+                && (ReplayGainOfflineDecoder.IsDirectIeeeFloat32(candidate.WaveFormat) || CanConvertToSampleProvider(candidate)))
+            {
+                stream = candidate;
+                return true;
+            }
+
+            candidate.Dispose();
+        }
+        catch
+        {
+            candidate?.Dispose();
+        }
+
+        stream = null;
+        return false;
+    }
+
+    private static MediaFoundationReader CreateMediaFoundationReader(string filePath)
+    {
+        try
+        {
+            return new MediaFoundationReader(
+                filePath,
+                new MediaFoundationReader.MediaFoundationReaderSettings
+                {
+                    RequestFloatOutput = true,
+                });
+        }
+        catch
+        {
+            return new MediaFoundationReader(filePath);
+        }
+    }
+
+    private static bool CanConvertToSampleProvider(WaveStream stream)
+    {
+        try
+        {
+            _ = stream.ToSampleProvider();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private sealed class SampleProviderWaveStream : WaveStream
+    {
+        private readonly IAudioSource _source;
+        private readonly ISampleProvider _provider;
+        private readonly WaveFormat _waveFormat;
+        private readonly int _channels;
+        private readonly int _bytesPerFrame;
+        private long _position;
+
+        public SampleProviderWaveStream(IAudioSource source)
+        {
+            _source = source;
+            try
+            {
+                _provider = source.ToSampleProvider();
+                _channels = Math.Max(1, _provider.WaveFormat.Channels);
+                _bytesPerFrame = _channels * sizeof(float);
+                _waveFormat = WaveFormat.CreateIeeeFloatWaveFormat(_provider.WaveFormat.SampleRate, _channels);
+            }
+            catch
+            {
+                source.Dispose();
+                throw;
+            }
+        }
+
+        public override WaveFormat WaveFormat => _waveFormat;
+        public override long Length => _source is ISampleFrameSeekable seekable
+            ? seekable.TotalSampleFrames * _bytesPerFrame
+            : 0L;
+
+        public override long Position
+        {
+            get => _position;
+            set => throw new NotSupportedException("Offline ReplayGain stream does not support seeking.");
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var maxFloats = (count / _bytesPerFrame) * _channels;
+            if (maxFloats <= 0)
+                return 0;
+
+            var floatSpan = MemoryMarshal.Cast<byte, float>(buffer.AsSpan(offset, maxFloats * sizeof(float)));
+            var readFloats = _provider.Read(floatSpan);
+            if (readFloats <= 0)
+                return 0;
+
+            var readBytes = readFloats * sizeof(float);
+            _position += readBytes;
+            return readBytes;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                _source.Dispose();
+            base.Dispose(disposing);
         }
     }
 }
@@ -223,6 +422,21 @@ internal static class ReplayGainOfflineDecoder
         lastWriteTimeUtcTicks = 0;
         try
         {
+            if (TrackLocator.TryParseCueTrack(filePath, out var cueFilePath, out _))
+            {
+                if (!CueSheetCache.Default.TryGetTrack(filePath, out _, out var entry) || entry is null)
+                    return false;
+
+                var cueInfo = new FileInfo(cueFilePath);
+                var audioInfo = new FileInfo(entry.AudioFilePath);
+                if (!cueInfo.Exists || !audioInfo.Exists)
+                    return false;
+
+                fileSizeBytes = CombineStamp(cueInfo.Length, audioInfo.Length);
+                lastWriteTimeUtcTicks = CombineStamp(cueInfo.LastWriteTimeUtc.Ticks, audioInfo.LastWriteTimeUtc.Ticks);
+                return true;
+            }
+
             var info = new FileInfo(filePath);
             if (!info.Exists) return false;
             fileSizeBytes = info.Length;
@@ -230,6 +444,18 @@ internal static class ReplayGainOfflineDecoder
             return true;
         }
         catch { return false; }
+    }
+
+    private static long CombineStamp(long cueValue, long audioValue)
+    {
+        unchecked
+        {
+            var h = (ulong)cueValue * 0x9E3779B97F4A7C15UL;
+            h = (h ^ (h >> 30)) * 0xBF58476D1CE4E5B9UL;
+            h ^= (ulong)audioValue + 0x517CC1B727220A95UL + (h << 6) + (h >> 2);
+            h = (h ^ (h >> 27)) * 0x94D049BB133111EBUL;
+            return (long)(h ^ (h >> 31));
+        }
     }
 
     public static List<ReplayGainScanGroup> NormalizeGroups(

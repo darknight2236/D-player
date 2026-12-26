@@ -150,15 +150,16 @@ internal sealed class PlaylistPlaybackOrder
         bool hasCurrentTrack,
         bool isPlayingUpNext,
         bool shuffleEnabled,
-        RepeatMode repeatMode)
+        RepeatMode repeatMode,
+        bool allowEvictedCurrent = false)
     {
-        if (queue.Count == 0 || (!hasCurrentTrack && !isPlayingUpNext))
+        if (queue.Count == 0 || (!hasCurrentTrack && !isPlayingUpNext && !allowEvictedCurrent))
         {
             _plannedShuffleTrack = null;
             return -1;
         }
 
-        if (repeatMode == RepeatMode.One)
+        if (repeatMode == RepeatMode.One && hasCurrentTrack)
         {
             _plannedShuffleTrack = null;
             return currentIndex;

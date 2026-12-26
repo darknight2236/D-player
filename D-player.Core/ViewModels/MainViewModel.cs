@@ -5,6 +5,7 @@ using DPlayer.Configuration;
 using DPlayer.Models;
 using DPlayer.Services;
 using DPlayer.Services.Cue;
+using DPlayer.Services.PlayHistory;
 
 namespace DPlayer.ViewModels;
 
@@ -34,6 +35,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
     private readonly IPlaylistService _playlistService;
     private readonly ISettingsPersistence _settings;
     private readonly IReplayGainService? _replayGainService;
+    private readonly SmartPlaylistCoordinator _smartPlaylists;
     private CancellationTokenSource? _saveCts;
     private Task? _saveTask;
     private volatile bool _hydrated;
@@ -62,7 +64,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         IPlaybackService playbackService,
         IPlaylistService playlistService,
         ISettingsPersistence settings,
-        IReplayGainService? replayGainService = null)
+        IReplayGainService? replayGainService = null,
+        IPlayHistoryService? playHistoryService = null,
+        TimeProvider? clock = null)
     {
         ArgumentNullException.ThrowIfNull(player);
         Player = player;
@@ -77,6 +81,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         ArgumentNullException.ThrowIfNull(settings);
         _settings = settings;
         _replayGainService = replayGainService;
+        _smartPlaylists = new SmartPlaylistCoordinator(
+            Playlists, Library, _player, playHistoryService, clock ?? TimeProvider.System);
     }
 
     public void ShowLibrary(LibraryPage page)
@@ -226,6 +232,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         {
             await Library.InitializeAsync().ConfigureAwait(true);
             Playlists.ApplyCachedMetadataToLibraryPlayback(Library.CachedEntriesByPath);
+            Playlists.ApplyCachedMetadataToSmartPlaylists(Library.CachedEntriesByPath);
         }
         catch
         {
@@ -240,6 +247,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
 
         RestoreLibraryView(settings);
         var restoreWarning = await RestoreLastPlayedAsync(settings).ConfigureAwait(true);
+        await _smartPlaylists.InitializeAfterResumeAsync(
+            hasResumedStandbyTrack: _player.CurrentTrack is not null && _player.State == PlayState.Stopped)
+            .ConfigureAwait(true);
 
         // Phase 10/24: 后台扫描文件夹歌单与音乐库，不阻塞 UI。
         _ = Playlists.RescanFolderBoundPlaylistsAsync();
@@ -411,10 +421,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         var libraryViewActive = IsLibraryViewActive;
         var navigation = Library.CaptureNavigation();
 
-        // 先封闭库、歌单与 ReplayGain 服务入口并等待内部收尾，再写最终快照。
+        // 先封闭库、歌单、智能歌单与 ReplayGain 服务入口并等待内部收尾，再写最终快照。
         var libraryCleanup = Library.CleanupAsync();
         var playlistsCleanup = Playlists.CleanupAsync();
         var replayGainCleanup = _replayGainService?.CleanupAsync() ?? Task.CompletedTask;
+        var smartPlaylistsCleanup = _smartPlaylists.CleanupAsync();
 
         Playlists.StateChanged -= OnPlaylistsStateChanged;
         _saveCts?.Cancel();
@@ -430,7 +441,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         _saveCts = null;
         _saveTask = null;
 
-        await Task.WhenAll(libraryCleanup, playlistsCleanup, replayGainCleanup).ConfigureAwait(true);
+        await Task.WhenAll(libraryCleanup, playlistsCleanup, replayGainCleanup, smartPlaylistsCleanup)
+            .ConfigureAwait(true);
 
         if (_hydrated)
         {

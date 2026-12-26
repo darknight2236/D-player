@@ -126,8 +126,13 @@ internal sealed class GaplessReplayGainTracker
 
 internal sealed class GaplessSlot : IDisposable
 {
+    private const int SealedState = -1;
+    private const int CountMask = 0x3FFF_FFFF;
+    private const int AbortedBit = 0x4000_0000;
+
     private readonly Track _sourceTrack;
     private int _pinCount = 1;
+    private int _seekOrHandoffState;
     private SlotReplayGainState _gainState;
 
     public GaplessSlot(
@@ -173,6 +178,7 @@ internal sealed class GaplessSlot : IDisposable
     public ISampleProvider? SampleProvider { get; }
     public ContiguousSliceHandoff? ContiguousHandoff { get; }
     public bool IsContiguousHandoff => ContiguousHandoff is not null;
+    public bool IsSealedForContiguousHandoff => Volatile.Read(ref _seekOrHandoffState) == SealedState;
     public long Version { get; }
     public long TransitionSeq { get; private set; }
     public SlotReplayGainState GainState => Volatile.Read(ref _gainState);
@@ -208,6 +214,54 @@ internal sealed class GaplessSlot : IDisposable
         return new SlotReplayGainState(safeData, preferAlbumGain, resolution, resolution.LinearGain, configVersion);
     }
 
+    public bool TryBeginSeek()
+    {
+        while (true)
+        {
+            int current = Volatile.Read(ref _seekOrHandoffState);
+            if (current < 0)
+                return false;
+
+            if (Interlocked.CompareExchange(ref _seekOrHandoffState, current + 1, current) == current)
+                return true;
+        }
+    }
+
+    public bool EndSeek()
+    {
+        while (true)
+        {
+            int current = Volatile.Read(ref _seekOrHandoffState);
+            int nextCount = Math.Max(0, (current & CountMask) - 1);
+            bool aborted = (current & AbortedBit) != 0;
+            if (Interlocked.CompareExchange(ref _seekOrHandoffState, nextCount, current) == current)
+                return aborted;
+        }
+    }
+
+    public bool TrySealForContiguousHandoff()
+    {
+        while (true)
+        {
+            int current = Volatile.Read(ref _seekOrHandoffState);
+            if (current == 0)
+            {
+                if (Interlocked.CompareExchange(ref _seekOrHandoffState, SealedState, 0) == 0)
+                    return true;
+                continue;
+            }
+
+            if (current < 0 || (current & AbortedBit) != 0)
+                return false;
+
+            if (Interlocked.CompareExchange(ref _seekOrHandoffState, current | AbortedBit, current) == current)
+                return false;
+        }
+    }
+
+    public void UnsealContiguousHandoff() =>
+        Interlocked.CompareExchange(ref _seekOrHandoffState, 0, SealedState);
+
     public GaplessSlot? TryPromoteContiguous(GaplessSlot active, bool isActiveCurrent)
     {
         var h = ContiguousHandoff;
@@ -215,10 +269,17 @@ internal sealed class GaplessSlot : IDisposable
             || !isActiveCurrent
             || active.Source is not SlicedAudioSource activeSlice
             || !ReferenceEquals(activeSlice.SharedHandle, h.ExpectedHandle)
-            || !activeSlice.IsAtSliceEnd
+            || !active.TrySealForContiguousHandoff())
+        {
+            ReleasePin();
+            return null;
+        }
+
+        if (!activeSlice.IsAtSliceEnd
             || !activeSlice.SliceMetadata.EndFrame.HasValue
             || h.NextStartFrame != activeSlice.SliceMetadata.EndFrame.Value)
         {
+            active.UnsealContiguousHandoff();
             ReleasePin();
             return null;
         }
@@ -226,6 +287,7 @@ internal sealed class GaplessSlot : IDisposable
         var continuation = activeSlice.TryCreateContiguousContinuation(h.NextStartFrame, h.NextEndFrame);
         if (continuation is null)
         {
+            active.UnsealContiguousHandoff();
             ReleasePin();
             return null;
         }

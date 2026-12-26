@@ -322,18 +322,30 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
             && string.Equals(leftKey, rightKey, StringComparison.OrdinalIgnoreCase);
     }
 
-    public TimeSpan TrySeek(TimeSpan position)
+    public TimeSpan TrySeek(TimeSpan position) => TrySeek(position, out _);
+
+    public TimeSpan TrySeek(TimeSpan position, out bool clearedContiguousNext)
     {
+        clearedContiguousNext = false;
         if (!TryAcquireActivePin(out var slot)) return TimeSpan.Zero;
         try
         {
-            if (slot.Source is null) return TimeSpan.Zero;
-            if (slot.Source is SlicedAudioSource)
-                ClearContiguousNext();
+            if (slot.Source is null || !slot.TryBeginSeek())
+                return TimeSpan.Zero;
 
-            var target = ClampToDuration(position, slot.ActualTrack.Duration);
-            slot.Source.CurrentTime = target;
-            return ClampToDuration(slot.Source.CurrentTime, slot.ActualTrack.Duration);
+            try
+            {
+                if (slot.Source is SlicedAudioSource)
+                    clearedContiguousNext = ClearContiguousNext();
+
+                var target = ClampToDuration(position, slot.ActualTrack.Duration);
+                slot.Source.CurrentTime = target;
+                return ClampToDuration(slot.Source.CurrentTime, slot.ActualTrack.Duration);
+            }
+            finally
+            {
+                clearedContiguousNext |= slot.EndSeek();
+            }
         }
         catch (ObjectDisposedException) { return TimeSpan.Zero; }
         finally { slot.ReleasePin(); }
@@ -458,14 +470,17 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
             Interlocked.Exchange(ref _nextSlot, null)?.ReleasePin();
     }
 
-    private void ClearContiguousNext()
+    private bool ClearContiguousNext()
     {
         var current = Volatile.Read(ref _nextSlot);
         if (current is { IsContiguousHandoff: true }
             && ReferenceEquals(Interlocked.CompareExchange(ref _nextSlot, null, current), current))
         {
             current.ReleasePin();
+            return true;
         }
+
+        return false;
     }
 
     private ReplayGainResolution? TryGetActiveResolution()

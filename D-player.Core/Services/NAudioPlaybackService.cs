@@ -363,12 +363,22 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
     public void Seek(TimeSpan position)
     {
         TimeSpan clamped;
+        PlaybackChain? reArmChain = null;
+        (Track Track, bool PreferAlbumGain, long Version)? pendingReArm = null;
         lock (_chainGate)
         {
             var chain = _current;
             if (chain == null) return;
-            clamped = chain.Gapless.TrySeek(position);
+            clamped = chain.Gapless.TrySeek(position, out bool clearedContiguousNext);
+            if (clearedContiguousNext && !_disposed && !chain.StopRequested)
+            {
+                reArmChain = chain;
+                pendingReArm = ScheduleReArmNextTrackLocked(chain);
+            }
         }
+
+        if (reArmChain != null)
+            StartScheduledReArm(reArmChain, pendingReArm);
 
         // 主动广播一次新位置：暂停态下轮询已退出，否则 VM.Position 不刷新，
         // 进度条会停留在旧位置直到用户按 Play 才被轮询拽回（用户视角看起来像"没跳转"）。

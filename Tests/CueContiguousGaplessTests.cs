@@ -461,6 +461,152 @@ public sealed class CueContiguousGaplessTests : IDisposable
         Assert.Equal(1, factory.CreateCount);
     }
 
+    [Fact]
+    public void GaplessSlot_SealedAfterContiguousPromotion_RejectsLateSeekWithoutDisturbingTrack02()
+    {
+        const int trackFrames = SampleRate;
+        var expected = BuildRampSamples(trackFrames * 2, Channels);
+        var spy = new SeekRejectingAudioSource(expected, SampleRate, Channels);
+        var t1Slice = new SlicedAudioSource(spy, @"C:\cue\album.wav", startCueFrames: 0, endCueFrames: 75);
+        var t1 = MakeTrack(@"C:\cue\album.cue|01", TimeSpan.FromSeconds(1));
+        var t2 = MakeTrack(@"C:\cue\album.cue|02", TimeSpan.FromSeconds(1));
+        var gainState = GaplessSlot.CreateGainState(null, null, false, 0);
+
+        using var t1Slot = new GaplessSlot(t1, t1Slice, t1Slice.ToSampleProvider(), version: 0, transitionSeq: 0, gainState);
+        var t1Samples = new float[trackFrames * Channels];
+        Assert.Equal(t1Samples.Length, t1Slice.ToSampleProvider().Read(t1Samples));
+        Assert.True(t1Slice.IsAtSliceEnd);
+
+        spy.ForbidSeeks = true;
+        var handoff = GaplessSlot.CreateContiguousHandoff(t2, t1Slice.SharedHandle, trackFrames, null, version: 1, gainState);
+        using var t2Slot = handoff.TryPromoteContiguous(t1Slot, isActiveCurrent: true);
+        Assert.NotNull(t2Slot);
+
+        // Window A: promoted Track 01 slot is permanently sealed so a late TrySeek cannot disturb the shared handle
+        Assert.True(t1Slot.IsSealedForContiguousHandoff);
+        Assert.False(t1Slot.TryBeginSeek());
+        Assert.Equal(0, spy.SeekCount);
+
+        var t2Samples = new float[trackFrames * Channels];
+        Assert.Equal(t2Samples.Length, t2Slot!.SampleProvider!.Read(t2Samples));
+        for (int i = 0; i < t2Samples.Length; i++)
+            Assert.Equal(expected[trackFrames * Channels + i], t2Samples[i]);
+        Assert.Equal(0, spy.SeekCount);
+    }
+
+    [Fact]
+    public async Task GaplessSampleProvider_SeekInProgress_BlocksPrematurePromotionAndReportsAbortedHandoff()
+    {
+        const int trackFrames = SampleRate;
+        var expected = BuildRampSamples(trackFrames * 2, Channels);
+        using var seekEntered = new ManualResetEventSlim(false);
+        using var allowSeekFinish = new ManualResetEventSlim(false);
+
+        var spy = new SeekRejectingAudioSource(expected, SampleRate, Channels)
+        {
+            OnSeek = () =>
+            {
+                seekEntered.Set();
+                Assert.True(allowSeekFinish.Wait(TimeSpan.FromSeconds(5)));
+            }
+        };
+        var t1Slice = new SlicedAudioSource(spy, @"C:\cue\album.wav", startCueFrames: 0, endCueFrames: 75);
+        var handle = t1Slice.SharedHandle;
+        var t1 = MakeTrack(@"C:\cue\album.cue|01", TimeSpan.FromSeconds(1));
+        var t2 = MakeTrack(@"C:\cue\album.cue|02", TimeSpan.FromSeconds(1));
+        var transitioned = new List<Track>();
+
+        using var provider = new GaplessSampleProvider(t1, t1Slice, next => transitioned.Add(next));
+        var t1All = new float[trackFrames * Channels];
+        Assert.Equal(t1All.Length, provider.Read(t1All));
+        Assert.True(t1Slice.IsAtSliceEnd);
+
+        // Window B: TrySeek enters CurrentTime setter while _relativeFramesRead is still at slice end
+        var seekTask = Task.Run(() =>
+        {
+            var pos = provider.TrySeek(TimeSpan.FromSeconds(0.5), out bool cleared);
+            return (pos, cleared);
+        }, TestContext.Current.CancellationToken);
+
+        Assert.True(seekEntered.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+
+        // Arm Track 02 and pull on audio thread while seek is still in progress: must NOT promote prematurely
+        Assert.True(provider.TryArmContiguousNext(t2, handle, trackFrames, null));
+        var probe = new float[128];
+        Assert.Equal(0, provider.Read(probe));
+        Assert.Empty(transitioned);
+        Assert.Equal(t1.FilePath, provider.ActiveTrack.FilePath);
+        Assert.Equal(0, spy.DisposeCount);
+
+        allowSeekFinish.Set();
+        var (seekPos, clearedContiguousNext) = await seekTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.Equal(0.5, seekPos.TotalSeconds, precision: 3);
+        Assert.True(clearedContiguousNext);
+
+        // After seek finishes, reading returns the second half of Track 01 cleanly with no Track 02 transition
+        var remaining = ReadAllSamples(provider, 2048);
+        Assert.Equal((trackFrames / 2) * Channels, remaining.Length);
+        Assert.Empty(transitioned);
+        for (int i = 0; i < remaining.Length; i++)
+            Assert.Equal(expected[(trackFrames / 2) * Channels + i], remaining[i]);
+    }
+
+    [Fact]
+    public async Task NAudioPlaybackService_SeekInsideCueTrack01_ReArmsContiguousTrack02WithSingleOpenAndZeroExtraSeeks()
+    {
+        const int trackFrames = SampleRate;
+        var expected = BuildRampSamples(trackFrames * 3, Channels);
+        var (cuePath, wavPath) = CreateThreeTrackCueFixture();
+
+        var t1 = MakeTrack(TrackLocator.FormatCueTrack(cuePath, 1), TimeSpan.FromSeconds(1));
+        var t2 = MakeTrack(TrackLocator.FormatCueTrack(cuePath, 2), TimeSpan.FromSeconds(1));
+        var trackSamples = trackFrames * Channels;
+
+        var factory = new CountingCueSourceFactory(expected, wavPath, SampleRate, Channels, forbidSeeksAfterOpen: false);
+        var output = new FakeWavePlayer();
+        using var sync = new QueuedSynchronizationContext();
+        using var service = new NAudioPlaybackService(factory, new FakeAudioOutputFactory(() => output), sync);
+        service.Volume = 1.0f;
+
+        var gaplessEvents = new List<Track>();
+        int trackEndedCount = 0;
+        service.GaplessTransitioned += t => gaplessEvents.Add(t);
+        service.TrackEnded += () => trackEndedCount++;
+
+        await service.LoadAsync(t1);
+        service.Play();
+        await service.SetNextTrackAsync(t2);
+        DrainQueued(sync);
+
+        Assert.Equal(1, factory.CreateCount);
+        Assert.Equal(trackSamples / 2, PullFloats(output, trackSamples / 2).Length);
+
+        // Seek inside Track 01: must re-arm Track 02 contiguously without opening a second physical source
+        service.Seek(TimeSpan.FromSeconds(0.25));
+        await service.PendingNextTrackTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        DrainQueued(sync);
+
+        Assert.Equal(1, factory.CreateCount);
+        Assert.Equal(1, factory.CreatedSources[0].SeekCount);
+        Assert.Equal(0, factory.CreatedSources[0].DisposeCount);
+
+        var postSeekOffset = (trackFrames / 4) * Channels;
+        var expectedTailAndNext = (trackSamples - postSeekOffset) + 200;
+        var pcm = PullFloats(output, expectedTailAndNext);
+        DrainQueued(sync);
+
+        Assert.Equal(expectedTailAndNext, pcm.Length);
+        var transitioned = Assert.Single(gaplessEvents);
+        Assert.Equal(t2.FilePath, transitioned.FilePath);
+        Assert.Equal(t2.FilePath, service.CurrentTrack?.FilePath);
+        Assert.Equal(0, trackEndedCount);
+        Assert.Equal(1, factory.CreateCount);
+        Assert.Equal(1, factory.CreatedSources[0].SeekCount);
+
+        for (int i = 0; i < pcm.Length; i++)
+            Assert.Equal(expected[postSeekOffset + i], pcm[i]);
+    }
+
     private (string CuePath, string WavPath) CreateThreeTrackCueFixture()
     {
         var wavPath = Path.Combine(_tempRoot, "album.wav");
@@ -589,6 +735,7 @@ public sealed class CueContiguousGaplessTests : IDisposable
         }
 
         public bool ForbidSeeks { get; set; }
+        public Action? OnSeek { get; set; }
         public int SeekCount => Volatile.Read(ref _seekCount);
         public int DisposeCount => Volatile.Read(ref _disposeCount);
         public ManualResetEventSlim DisposedSignal { get; } = new(false);
@@ -606,6 +753,7 @@ public sealed class CueContiguousGaplessTests : IDisposable
 
                 long totalFrames = _samples.Length / _channels;
                 _cursorFrame = Math.Clamp((long)Math.Round(value.TotalSeconds * WaveFormat.SampleRate), 0L, totalFrames);
+                OnSeek?.Invoke();
             }
         }
 

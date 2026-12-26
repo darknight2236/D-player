@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using DPlayer.Configuration;
 using DPlayer.Services;
+using DPlayer.Services.PlayHistory;
 using DPlayer.Services.PlaylistFiles;
 using DPlayer.Services.ReplayGain;
 using DPlayer.ViewModels;
@@ -56,6 +57,10 @@ public static class ServiceCollectionExtensions
         // Phase 39: ReplayGain 响度缓存与运行时/扫描服务
         services.AddSingleton<IReplayGainCache, JsonReplayGainCache>();
         services.AddSingleton<IReplayGainService, ReplayGainService>();
+
+        // Phase 43: 播放历史持久化与完成度/首次入库追踪服务
+        services.AddSingleton<IPlayHistoryStore, JsonPlayHistoryStore>();
+        services.AddSingleton<IPlayHistoryService, PlayHistoryService>();
 
         // Phase 10: 库扫描 + 元数据缓存
         services.AddSingleton<ILibraryScannerService, LibraryScannerService>();

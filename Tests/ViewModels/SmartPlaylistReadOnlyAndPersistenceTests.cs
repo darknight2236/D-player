@@ -360,9 +360,26 @@ public sealed class SmartPlaylistReadOnlyAndPersistenceTests : IDisposable
         Assert.Equal(0, smart.CurrentIndex);
         _player.DidNotReceive().Unload();
 
-        // 6. SortBy 无副作用
+        // 6. SortBy 在智能歌单中支持三态表头排序（升序 -> 降序 -> 恢复规则默认）
+        smart.SortBy("Duration");
+        Assert.Equal(["track2.mp3", "track1.mp3"], smart.Queue.Select(t => t.FilePath));
+        Assert.Equal("Duration", smart.SortColumn);
+        Assert.Equal(System.ComponentModel.ListSortDirection.Ascending, smart.SortDirection);
+        Assert.Equal("Duration", smart.SmartRule!.SortColumn);
+        Assert.False(smart.SmartRule.SortDescending);
+        Assert.Equal(1, smart.CurrentIndex); // 原索引 0 的 track1 移动到了索引 1
+
         smart.SortBy("Duration");
         Assert.Equal(["track1.mp3", "track2.mp3"], smart.Queue.Select(t => t.FilePath));
+        Assert.Equal("Duration", smart.SortColumn);
+        Assert.Equal(System.ComponentModel.ListSortDirection.Descending, smart.SortDirection);
+        Assert.True(smart.SmartRule.SortDescending);
+        Assert.Equal(0, smart.CurrentIndex);
+
+        smart.SortBy("Duration");
+        Assert.Null(smart.SortColumn);
+        Assert.Null(smart.SmartRule.SortColumn);
+        Assert.False(smart.SmartRule.SortDescending);
 
         // 7. ImportPlaylistFileAsync 返回 null 且不读播放列表文件
         var importReport = await smart.ImportPlaylistFileAsync(@"C:\test.m3u8");
@@ -384,6 +401,58 @@ public sealed class SmartPlaylistReadOnlyAndPersistenceTests : IDisposable
         Assert.True(folder.AddToQueueCommand.CanExecute(null));
         folder.SortBy("Duration");
         Assert.Equal(["track2.mp3", "track1.mp3"], folder.Queue.Select(t => t.FilePath));
+    }
+
+    [Fact]
+    public void SmartPlaylist_SortBy_ThirdClick_InvokesControllerToRestoreRuleDefault_AndNormalPlaylistClearsSortOnManualMove()
+    {
+        var controller = new FakeSmartPlaylistController();
+        var container = CreateContainerVm();
+        container.SmartPlaylistController = controller;
+        container.Hydrate(new QueueState());
+
+        var smart = container.CreateSmartPlaylist("常听", new SmartPlaylistRule(SmartPlaylistPreset.MostPlayed, 100));
+        var t1 = MakeTrack("a.mp3", title: "B", durationSeconds: 120);
+        var t2 = MakeTrack("b.mp3", title: "A", durationSeconds: 60);
+        smart.ReplaceQueue([t1, t2]);
+        controller.Clear();
+
+        smart.SortBy("Title");
+        Assert.Equal("Title", smart.SortColumn);
+        Assert.Equal(["b.mp3", "a.mp3"], smart.Queue.Select(t => t.FilePath));
+        Assert.Empty(controller.EvaluateCalls);
+
+        smart.SortBy("Title");
+        Assert.Equal("Title", smart.SortColumn);
+        Assert.Equal(System.ComponentModel.ListSortDirection.Descending, smart.SortDirection);
+        Assert.Equal(["a.mp3", "b.mp3"], smart.Queue.Select(t => t.FilePath));
+        Assert.Empty(controller.EvaluateCalls);
+
+        // 第三次点击同一列 → 清除排序并请协调器按规则默认重算（保留当前曲）
+        smart.SortBy("Title");
+        Assert.Null(smart.SortColumn);
+        Assert.Null(smart.SmartRule!.SortColumn);
+        var restoreCall = Assert.Single(controller.EvaluateCalls);
+        Assert.Same(smart, restoreCall.Playlist);
+        Assert.True(restoreCall.KeepCurrentTrack);
+
+        // 同预设改参数保留表头排序；切换预设重置表头排序
+        smart.SortBy("Duration");
+        Assert.Equal("Duration", smart.SmartRule.SortColumn);
+        container.UpdateSmartPlaylist(smart, "常听 200", new SmartPlaylistRule(SmartPlaylistPreset.MostPlayed, 200));
+        Assert.Equal("Duration", smart.SmartRule.SortColumn);
+        container.UpdateSmartPlaylist(smart, "最近添加", new SmartPlaylistRule(SmartPlaylistPreset.RecentlyAdded, 30));
+        Assert.Null(smart.SmartRule.SortColumn);
+        Assert.Null(smart.SortColumn);
+
+        // 普通歌单：SortBy 暴露 SortColumn/SortDirection，手动拖拽重排后清除指示
+        var normal = CreatePlaylistVm(id: "normal");
+        normal.ReplaceQueue([t1, t2]);
+        normal.SortBy("Title");
+        Assert.Equal("Title", normal.SortColumn);
+        Assert.Equal(System.ComponentModel.ListSortDirection.Ascending, normal.SortDirection);
+        normal.MoveTracksCommand.Execute(new MoveTracksArgs([0], 2));
+        Assert.Null(normal.SortColumn);
     }
 
     [Fact]

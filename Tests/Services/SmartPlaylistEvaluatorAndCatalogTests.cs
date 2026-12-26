@@ -601,6 +601,57 @@ public sealed class SmartPlaylistEvaluatorAndCatalogTests
             actual.ParameterOptions.Select(o => (o.Value, o.DisplayText)).ToArray());
     }
 
+    [Fact]
+    public void NormalizeRule_NormalizesSortColumnAndClearsInvalidColumn()
+    {
+        var valid = SmartPlaylistPresetCatalog.NormalizeRule(
+            new SmartPlaylistRule(SmartPlaylistPreset.MostPlayed, 50, "duration", true));
+        Assert.Equal("Duration", valid.SortColumn);
+        Assert.True(valid.SortDescending);
+
+        var invalid = SmartPlaylistPresetCatalog.NormalizeRule(
+            new SmartPlaylistRule(SmartPlaylistPreset.WholeLibrary, null, "NotAColumn", true));
+        Assert.Null(invalid.SortColumn);
+        Assert.False(invalid.SortDescending);
+
+        var blank = SmartPlaylistPresetCatalog.NormalizeRule(
+            new SmartPlaylistRule(SmartPlaylistPreset.Played, 30, "   ", true));
+        Assert.Null(blank.SortColumn);
+        Assert.False(blank.SortDescending);
+    }
+
+    [Fact]
+    public void Evaluate_MostPlayed_WithSortColumn_TruncatesTopNFirstThenSortsByColumn()
+    {
+        // 26 首曲目中第 26 首播放次数最少但标题和时长都排最前：
+        // 先截断 Top 25（排除 t26），再按 Title 升序或 Duration 降序排列。
+        var twentySix = Enumerable.Range(1, 26)
+            .Select(i => MakeTrack($@"D:\Music\t{i:D2}.flac") with
+            {
+                Title = i == 26 ? "000-LowestPlays" : $"Track-{26 - i:D2}",
+                Duration = TimeSpan.FromSeconds(i == 26 ? 10 : 100 + i),
+            })
+            .ToArray();
+        var manyHistory = new Dictionary<string, PlayHistoryEntry>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 1; i <= 26; i++)
+            manyHistory[$@"D:\MUSIC\T{i:D2}.FLAC"] = new(PlayCount: 100 - i, LastPlayedUtc: NowUtc.AddMinutes(-i), FirstSeenUtc: NowUtc.AddDays(-2));
+
+        var ascRule = new SmartPlaylistRule(SmartPlaylistPreset.MostPlayed, 25, SortColumn: "Title", SortDescending: false);
+        var ascResult = SmartPlaylistEvaluator.Evaluate(ascRule, twentySix, manyHistory, NowUtc);
+
+        Assert.Equal(25, ascResult.Count);
+        Assert.DoesNotContain(ascResult, t => t.FilePath.EndsWith("t26.flac", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("Track-01", ascResult[0].Title);
+        Assert.Equal("Track-25", ascResult[^1].Title);
+
+        var descRule = new SmartPlaylistRule(SmartPlaylistPreset.MostPlayed, 25, SortColumn: "Duration", SortDescending: true);
+        var descResult = SmartPlaylistEvaluator.Evaluate(descRule, twentySix, manyHistory, NowUtc);
+        Assert.Equal(25, descResult.Count);
+        Assert.DoesNotContain(descResult, t => t.FilePath.EndsWith("t26.flac", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(TimeSpan.FromSeconds(125), descResult[0].Duration);
+        Assert.Equal(TimeSpan.FromSeconds(101), descResult[^1].Duration);
+    }
+
     private static Track MakeTrack(
         string filePath,
         string? artist = "Artist",

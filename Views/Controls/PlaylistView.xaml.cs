@@ -64,8 +64,15 @@ public partial class PlaylistView : UserControl
         Unloaded += (_, _) => _dragSelector.Cancel();
         IsVisibleChanged += (_, _) =>
         {
-            if (IsVisible) ScheduleRefreshCurrentIndicator();
-            else _dragSelector.Cancel();
+            if (IsVisible)
+            {
+                ScheduleRefreshCurrentIndicator();
+                RefreshSortIndicators();
+            }
+            else
+            {
+                _dragSelector.Cancel();
+            }
         };
         Loaded += (_, _) =>
         {
@@ -80,6 +87,7 @@ public partial class PlaylistView : UserControl
             }
             if (ToolbarActionsPanel.ActualWidth > 0)
                 ApplyToolbarResponsiveLayout(ToolbarActionsPanel.ActualWidth);
+            RefreshSortIndicators();
         };
     }
 
@@ -104,6 +112,7 @@ public partial class PlaylistView : UserControl
             // 初次绑定时合并刷新一次
             ScheduleRefreshCurrentIndicator();
             ScheduleToolbarResponsiveRefresh();
+            RefreshSortIndicators();
         }
     }
 
@@ -117,6 +126,10 @@ public partial class PlaylistView : UserControl
         {
             _toolbarLayoutMode = ToolbarLayoutMode.Unknown;
             ScheduleToolbarResponsiveRefresh();
+        }
+        else if (e.PropertyName is nameof(PlaylistViewModel.SortColumn) or nameof(PlaylistViewModel.SortDirection))
+        {
+            RefreshSortIndicators();
         }
     }
 
@@ -263,7 +276,7 @@ public partial class PlaylistView : UserControl
         if (IsInsideHeaderRow(source))
         {
             // 点表头排序列时保持排序；点表头空白处且无修饰键时顺手反选
-            var isSortColumn = source is FrameworkElement { Tag: string };
+            var isSortColumn = IsInsideSortHeader(source);
             if (!isSortColumn && (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) == 0)
                 QueueList.UnselectAll();
             return false;
@@ -307,12 +320,54 @@ public partial class PlaylistView : UserControl
         QueueList.UnselectAll();
     }
 
-    /// <summary>表头点击 → 按列排序（再次点击切换升/降序；智能歌单只读禁止排序）。</summary>
+    private bool IsInsideSortHeader(DependencyObject? source)
+    {
+        for (var cur = source; cur is not null && !ReferenceEquals(cur, QueueList);)
+        {
+            if (cur is FrameworkElement { Name: "PART_HeaderRow" })
+                return false;
+            if (cur is FrameworkElement { Tag: string })
+                return true;
+
+            cur = cur is Visual ? VisualTreeHelper.GetParent(cur) : LogicalTreeHelper.GetParent(cur);
+        }
+        return false;
+    }
+
+    private void RefreshSortIndicators()
+    {
+        if (QueueList.Template?.FindName("PART_HeaderRow", QueueList) is not Border headerRow
+            || headerRow.Child is not Grid headerGrid)
+            return;
+
+        var activeColumn = _vm?.SortColumn;
+        var activeGlyph = _vm?.SortDirection == System.ComponentModel.ListSortDirection.Descending ? "▼" : "▲";
+
+        foreach (UIElement child in headerGrid.Children)
+        {
+            if (child is not Border { Tag: string column, Child: StackPanel { Children.Count: >= 2 } stack }) continue;
+            bool isActive = string.Equals(activeColumn, column, StringComparison.Ordinal);
+
+            if (stack.Children[0] is TextBlock label)
+                label.SetResourceReference(TextBlock.ForegroundProperty, isActive ? "AccentPrimary" : "ForegroundSecondary");
+
+            if (stack.Children[1] is TextBlock indicator)
+            {
+                indicator.Text = isActive ? activeGlyph : string.Empty;
+                indicator.Visibility = isActive ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+    }
+
+    /// <summary>表头点击 → 按列排序（普通歌单升/降序切换，智能歌单升序 → 降序 → 恢复规则默认）。</summary>
     private void Header_Click(object sender, MouseButtonEventArgs e)
     {
-        if (_vm is null || _vm.IsSmartPlaylist) return;
+        if (_vm is null) return;
         if (sender is FrameworkElement fe && fe.Tag is string column)
+        {
             _vm.SortBy(column);
+            e.Handled = true;
+        }
     }
 
     private void EditSmartRuleButton_Click(object sender, RoutedEventArgs e)

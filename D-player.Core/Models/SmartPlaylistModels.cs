@@ -16,9 +16,13 @@ public enum SmartPlaylistPreset
 }
 
 /// <summary>
-/// 智能歌单规则（1 个预设 + 至多 1 个可选整型参数）。
+/// 智能歌单规则（1 个预设 + 至多 1 个可选整型参数 + 可选表头排序覆盖）。
 /// </summary>
-public sealed record SmartPlaylistRule(SmartPlaylistPreset Preset, int? Parameter = null);
+public sealed record SmartPlaylistRule(
+    SmartPlaylistPreset Preset,
+    int? Parameter = null,
+    string? SortColumn = null,
+    bool SortDescending = false);
 
 /// <summary>
 /// 智能歌单预设参数的单个固定下拉档位。
@@ -130,23 +134,75 @@ public static class SmartPlaylistPresetCatalog
         return new SmartPlaylistRule(descriptor.Preset, descriptor.DefaultParameter);
     }
 
+    public static bool TryNormalizeSortColumn(string? column, out string normalizedColumn)
+    {
+        if (string.IsNullOrWhiteSpace(column))
+        {
+            normalizedColumn = string.Empty;
+            return false;
+        }
+
+        switch (column.Trim().ToUpperInvariant())
+        {
+            case "TRACKNUMBER":
+                normalizedColumn = "TrackNumber";
+                return true;
+            case "TITLE":
+                normalizedColumn = "Title";
+                return true;
+            case "ARTIST":
+                normalizedColumn = "Artist";
+                return true;
+            case "ALBUM":
+                normalizedColumn = "Album";
+                return true;
+            case "DURATION":
+                normalizedColumn = "Duration";
+                return true;
+            default:
+                normalizedColumn = string.Empty;
+                return false;
+        }
+    }
+
     public static SmartPlaylistRule NormalizeRule(SmartPlaylistRule rule)
     {
         ArgumentNullException.ThrowIfNull(rule);
 
+        string? normalizedSortColumn = TryNormalizeSortColumn(rule.SortColumn, out var canonicalColumn)
+            ? canonicalColumn
+            : null;
+        bool normalizedSortDescending = normalizedSortColumn is not null && rule.SortDescending;
+
         if (!TryGetDescriptor(rule.Preset, out var descriptor))
-            return new SmartPlaylistRule(SmartPlaylistPreset.WholeLibrary, null);
+            return new SmartPlaylistRule(SmartPlaylistPreset.WholeLibrary, null, normalizedSortColumn, normalizedSortDescending);
 
+        int? normalizedParameter;
         if (descriptor.ParameterOptions.Count == 0)
-            return rule.Parameter is null ? rule : rule with { Parameter = null };
-
-        foreach (var option in descriptor.ParameterOptions)
         {
-            if (option.Value == rule.Parameter)
-                return rule;
+            normalizedParameter = null;
+        }
+        else
+        {
+            normalizedParameter = descriptor.DefaultParameter;
+            foreach (var option in descriptor.ParameterOptions)
+            {
+                if (option.Value == rule.Parameter)
+                {
+                    normalizedParameter = rule.Parameter;
+                    break;
+                }
+            }
         }
 
-        return rule with { Parameter = descriptor.DefaultParameter };
+        if (rule.Parameter == normalizedParameter
+            && string.Equals(rule.SortColumn, normalizedSortColumn, StringComparison.Ordinal)
+            && rule.SortDescending == normalizedSortDescending)
+        {
+            return rule;
+        }
+
+        return new SmartPlaylistRule(descriptor.Preset, normalizedParameter, normalizedSortColumn, normalizedSortDescending);
     }
 
     public static string FormatSuggestedName(SmartPlaylistRule rule)

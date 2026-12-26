@@ -3,6 +3,8 @@ using System.Linq;
 using DPlayer.Models;
 using DPlayer.Services.Cue;
 
+using DPlayer.Services.SmartPlaylists;
+
 namespace DPlayer.ViewModels;
 
 /// <summary>
@@ -11,6 +13,43 @@ namespace DPlayer.ViewModels;
 /// </summary>
 internal static class PlaylistQueueEditor
 {
+    private static readonly IReadOnlyDictionary<string, PlayHistoryEntry> EmptyHistory =
+        new Dictionary<string, PlayHistoryEntry>();
+
+    internal static (string? Column, ListSortDirection Direction) ComputeNextSortState(
+        bool isSmartPlaylist,
+        string? currentColumn,
+        ListSortDirection currentDirection,
+        string requestedColumn)
+    {
+        if (!string.Equals(currentColumn, requestedColumn, StringComparison.Ordinal))
+            return (requestedColumn, ListSortDirection.Ascending);
+
+        if (currentDirection == ListSortDirection.Ascending)
+            return (requestedColumn, ListSortDirection.Descending);
+
+        return isSmartPlaylist
+            ? (null, ListSortDirection.Ascending)
+            : (requestedColumn, ListSortDirection.Ascending);
+    }
+
+    internal static int RestoreSmartDefaultOrder(IList<Track> queue, SmartPlaylistRule rule, int currentIndex)
+    {
+        var currentTrack = currentIndex >= 0 && currentIndex < queue.Count ? queue[currentIndex] : null;
+        var restored = SmartPlaylistEvaluator.Evaluate(rule, queue.ToArray(), EmptyHistory, DateTime.UtcNow);
+        if (queue is BatchObservableCollection<Track> batch)
+        {
+            batch.ReplaceAll(restored);
+        }
+        else
+        {
+            queue.Clear();
+            foreach (var item in restored)
+                queue.Add(item);
+        }
+        return currentTrack is null ? -1 : FindTrackIndexByReference(queue, currentTrack);
+    }
+
     internal static int SortQueue(
         IList<Track> queue,
         string column,

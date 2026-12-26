@@ -25,6 +25,12 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
 
     private string? _sortColumn;
     private ListSortDirection _sortDirection = ListSortDirection.Ascending;
+
+    /// <summary>当前生效的表头排序列；null 表示未按表头排序（或智能歌单处于规则默认排序）。</summary>
+    public string? SortColumn => _sortColumn;
+
+    /// <summary>当前表头排序方向。</summary>
+    public ListSortDirection SortDirection => _sortDirection;
     private SmartPlaylistRule? _smartRule;
     private bool _libraryHasRoots = true;
     private int _activePlayLoadDepth;
@@ -64,6 +70,7 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
                 return;
 
             _smartRule = normalized;
+            SyncSortStateFromSmartRule();
             OnPropertyChanged(nameof(SmartRule));
             OnPropertyChanged(nameof(IsSmartPlaylist));
             OnPropertyChanged(nameof(CanManualAppend));
@@ -202,6 +209,8 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
         Name = seed.Name;
         SourceFolder = seed.SourceFolder;
         _smartRule = seed.SmartRule is { } r ? SmartPlaylistPresetCatalog.NormalizeRule(r) : null;
+        _sortColumn = _smartRule?.SortColumn;
+        _sortDirection = _smartRule?.SortDescending == true ? ListSortDirection.Descending : ListSortDirection.Ascending;
 
         _player.TrackEnded += HandleTrackEnded;
         _player.GaplessTransitioned += _gapless.HandleGaplessTransitioned;
@@ -237,7 +246,11 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
     internal void BeginQueueBatch() => _gapless.BeginQueueBatch();
     internal void EndQueueBatch() => _gapless.EndQueueBatch();
     internal void ReplaceQueue(IEnumerable<Track> items) => _queue.ReplaceAll(items);
-    internal void AddTracksRange(IEnumerable<Track> items) => _queue.AddRange(items);
+    internal void AddTracksRange(IEnumerable<Track> items)
+    {
+        if (!IsSmartPlaylist) ClearManualSortState();
+        _queue.AddRange(items);
+    }
     internal void RunWithSuppressedCollectionRefresh(Action action) => _gapless.RunWithSuppressedCollectionRefresh(action);
     internal void RefreshGaplessNextTrack() => _gapless.RefreshNextTrack();
 
@@ -256,39 +269,84 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
     internal Task<Track> EnsureAlbumArtAsync(Track track)
         => _transfer.EnsureAlbumArtAsync(Queue, track, _gapless.RunWithSuppressedCollectionRefresh);
 
-    /// <summary>按指定列物理重排 Queue。再次点击同列切换升/降序。</summary>
+    /// <summary>按指定列物理重排 Queue。普通歌单在升/降序间切换；智能歌单支持升序 → 降序 → 恢复规则默认排序。</summary>
     public void SortBy(string column)
     {
-        if (IsSmartPlaylist) return;
+        if (!SmartPlaylistPresetCatalog.TryNormalizeSortColumn(column, out var normalizedColumn))
+            return;
 
-        _sortDirection = _sortColumn == column && _sortDirection == ListSortDirection.Ascending
-            ? ListSortDirection.Descending
-            : ListSortDirection.Ascending;
+        var (nextColumn, nextDirection) = PlaylistQueueEditor.ComputeNextSortState(
+            IsSmartPlaylist, _sortColumn, _sortDirection, normalizedColumn);
+
+        if (_smartRule is { } rule)
+        {
+            SmartRule = rule with
+            {
+                SortColumn = nextColumn,
+                SortDescending = nextColumn is not null && nextDirection == ListSortDirection.Descending,
+            };
+
+            if (nextColumn is not null)
+                RunInQueueBatch(() => CurrentIndex = PlaylistQueueEditor.SortQueue(Queue, nextColumn, nextDirection, CurrentIndex));
+            else if (Container?.SmartPlaylistController is { } controller)
+                controller.EvaluateImmediate(this, keepCurrentTrack: true);
+            else
+                RunInQueueBatch(() => CurrentIndex = PlaylistQueueEditor.RestoreSmartDefaultOrder(Queue, SmartRule!, CurrentIndex));
+            return;
+        }
+
+        SetSortState(nextColumn, nextDirection);
+        RunInQueueBatch(() => CurrentIndex = PlaylistQueueEditor.SortQueue(Queue, nextColumn!, nextDirection, CurrentIndex));
+    }
+
+    private void SyncSortStateFromSmartRule()
+        => SetSortState(
+            _smartRule?.SortColumn,
+            _smartRule?.SortDescending == true ? ListSortDirection.Descending : ListSortDirection.Ascending);
+
+    private void ClearManualSortState() => SetSortState(null, ListSortDirection.Ascending);
+
+    private void SetSortState(string? column, ListSortDirection direction)
+    {
+        bool colChanged = !string.Equals(_sortColumn, column, StringComparison.Ordinal);
+        bool dirChanged = _sortDirection != direction;
         _sortColumn = column;
-
-        RunInQueueBatch(() =>
-            CurrentIndex = PlaylistQueueEditor.SortQueue(Queue, column, _sortDirection, CurrentIndex));
+        _sortDirection = direction;
+        if (colChanged) OnPropertyChanged(nameof(SortColumn));
+        if (dirChanged) OnPropertyChanged(nameof(SortDirection));
     }
 
     /// <summary>导入 .m3u/.m3u8/.pls 并追加到本歌单。</summary>
-    public Task<PlaylistImportReport?> ImportPlaylistFileAsync(string? presetPath = null)
-        => IsSmartPlaylist
-            ? Task.FromResult<PlaylistImportReport?>(null)
-            : _transfer.ImportPlaylistFileAsync(Queue, Name, presetPath);
+    public async Task<PlaylistImportReport?> ImportPlaylistFileAsync(string? presetPath = null)
+    {
+        if (IsSmartPlaylist) return null;
+        int before = Queue.Count;
+        var report = await _transfer.ImportPlaylistFileAsync(Queue, Name, presetPath).ConfigureAwait(true);
+        if (Queue.Count != before) ClearManualSortState();
+        return report;
+    }
 
     /// <summary>导出本歌单为 .m3u8。返回 null 表示成功或取消，非 null 表示错误文案。</summary>
     public Task<string?> ExportPlaylistFileAsync()
         => _transfer.ExportPlaylistFileAsync(Queue, Name);
 
     [RelayCommand(CanExecute = nameof(CanEditTracks))]
-    private Task AddToQueue() => IsSmartPlaylist ? Task.CompletedTask : _transfer.AddToQueueAsync(Queue);
+    private Task AddToQueue() => RunManualAppendAsync(() => _transfer.AddToQueueAsync(Queue));
 
     [RelayCommand(CanExecute = nameof(CanEditTracks))]
-    private Task ImportFolderToCurrent() => IsSmartPlaylist ? Task.CompletedTask : _transfer.ImportFolderToCurrentAsync(Queue);
+    private Task ImportFolderToCurrent() => RunManualAppendAsync(() => _transfer.ImportFolderToCurrentAsync(Queue));
 
     [RelayCommand]
     private Task DropExternalFiles(IReadOnlyList<string> paths)
-        => IsSmartPlaylist ? Task.CompletedTask : _transfer.DropExternalFilesAsync(Queue, paths);
+        => RunManualAppendAsync(() => _transfer.DropExternalFilesAsync(Queue, paths));
+
+    private async Task RunManualAppendAsync(Func<Task> action)
+    {
+        if (IsSmartPlaylist) return;
+        int before = Queue.Count;
+        await action().ConfigureAwait(true);
+        if (Queue.Count != before) ClearManualSortState();
+    }
 
     [RelayCommand]
     private void MoveTracks(MoveTracksArgs args)
@@ -300,6 +358,7 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
         _playToken++;
         if (!PlaylistQueueEditor.AreIndicesInRange(Queue.Count, sources)) return;
 
+        ClearManualSortState();
         RunInQueueBatch(() =>
             CurrentIndex = PlaylistQueueEditor.MoveTracksByReference(Queue, args, CurrentIndex, _playbackOrder));
     }
@@ -343,6 +402,7 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
             return;
         }
 
+        ClearManualSortState();
         UnloadCurrentTrack();
         Queue.Clear();
         _playbackOrder.ClearHistory();

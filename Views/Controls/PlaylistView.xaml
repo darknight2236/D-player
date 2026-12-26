@@ -15,13 +15,19 @@
     <UserControl.Resources>
         <converters:TimeSpanToStringConverter x:Key="TimeSpanToString"/>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
-        <Style x:Key="SortableHeaderCaptionStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
+        <Style x:Key="SortableHeaderCellStyle" TargetType="Border">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="Padding" Value="4,2"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Style.Triggers>
-                <DataTrigger Binding="{Binding IsSmartPlaylist}" Value="True">
-                    <Setter Property="Cursor" Value="Arrow"/>
-                </DataTrigger>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource HoverFillBrush}"/>
+                </Trigger>
             </Style.Triggers>
+        </Style>
+        <Style x:Key="SortableHeaderCaptionStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
+            <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
         <Style x:Key="SortableHeaderTabularCaptionStyle" TargetType="TextBlock" BasedOn="{StaticResource SortableHeaderCaptionStyle}">
             <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
@@ -280,21 +286,51 @@
                                         <ColumnDefinition Width="22"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Style="{StaticResource CaptionText}"/>
-                                    <TextBlock Grid.Column="1" Text="#" Style="{StaticResource SortableHeaderTabularCaptionStyle}"
-                                               HorizontalAlignment="Right" Margin="0,0,10,0"
-                                               Tag="TrackNumber" MouseLeftButtonDown="Header_Click"/>
-                                    <TextBlock Grid.Column="2" Text="标题" Style="{StaticResource SortableHeaderCaptionStyle}"
-                                               HorizontalAlignment="Left" Margin="0,0,10,0"
-                                               Tag="Title" MouseLeftButtonDown="Header_Click"/>
-                                    <TextBlock Grid.Column="3" Text="艺术家" Style="{StaticResource SortableHeaderCaptionStyle}"
-                                               HorizontalAlignment="Left" Margin="0,0,10,0"
-                                               Tag="Artist" MouseLeftButtonDown="Header_Click"/>
-                                    <TextBlock Grid.Column="4" Text="专辑" Style="{StaticResource SortableHeaderCaptionStyle}"
-                                               HorizontalAlignment="Left" Margin="0,0,10,0"
-                                               Tag="Album" MouseLeftButtonDown="Header_Click"/>
-                                    <TextBlock Grid.Column="5" Text="时长" Style="{StaticResource SortableHeaderTabularCaptionStyle}"
-                                               HorizontalAlignment="Right"
-                                               Tag="Duration" MouseLeftButtonDown="Header_Click"/>
+                                    <Border Grid.Column="1" Style="{StaticResource SortableHeaderCellStyle}"
+                                            Margin="0,0,6,0" Tag="TrackNumber" MouseLeftButtonDown="Header_Click">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <TextBlock Text="#" Style="{StaticResource SortableHeaderTabularCaptionStyle}"/>
+                                            <TextBlock x:Name="PART_SortIndicator_TrackNumber" FontSize="9" Margin="3,0,0,0"
+                                                       Foreground="{DynamicResource AccentPrimary}"
+                                                       VerticalAlignment="Center" Visibility="Collapsed"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="2" Style="{StaticResource SortableHeaderCellStyle}"
+                                            Margin="-4,0,6,0" Tag="Title" MouseLeftButtonDown="Header_Click">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                                            <TextBlock Text="标题" Style="{StaticResource SortableHeaderCaptionStyle}"/>
+                                            <TextBlock x:Name="PART_SortIndicator_Title" FontSize="9" Margin="4,0,0,0"
+                                                       Foreground="{DynamicResource AccentPrimary}"
+                                                       VerticalAlignment="Center" Visibility="Collapsed"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="3" Style="{StaticResource SortableHeaderCellStyle}"
+                                            Margin="-4,0,6,0" Tag="Artist" MouseLeftButtonDown="Header_Click">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                                            <TextBlock Text="艺术家" Style="{StaticResource SortableHeaderCaptionStyle}"/>
+                                            <TextBlock x:Name="PART_SortIndicator_Artist" FontSize="9" Margin="4,0,0,0"
+                                                       Foreground="{DynamicResource AccentPrimary}"
+                                                       VerticalAlignment="Center" Visibility="Collapsed"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="4" Style="{StaticResource SortableHeaderCellStyle}"
+                                            Margin="-4,0,6,0" Tag="Album" MouseLeftButtonDown="Header_Click">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                                            <TextBlock Text="专辑" Style="{StaticResource SortableHeaderCaptionStyle}"/>
+                                            <TextBlock x:Name="PART_SortIndicator_Album" FontSize="9" Margin="4,0,0,0"
+                                                       Foreground="{DynamicResource AccentPrimary}"
+                                                       VerticalAlignment="Center" Visibility="Collapsed"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="5" Style="{StaticResource SortableHeaderCellStyle}"
+                                            Margin="0,0,-4,0" Tag="Duration" MouseLeftButtonDown="Header_Click">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <TextBlock Text="时长" Style="{StaticResource SortableHeaderTabularCaptionStyle}"/>
+                                            <TextBlock x:Name="PART_SortIndicator_Duration" FontSize="9" Margin="3,0,0,0"
+                                                       Foreground="{DynamicResource AccentPrimary}"
+                                                       VerticalAlignment="Center" Visibility="Collapsed"/>
+                                        </StackPanel>
+                                    </Border>
                                     <TextBlock Grid.Column="7" Style="{StaticResource CaptionText}"/>
                                 </Grid>
                             </Border>

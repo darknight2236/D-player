@@ -376,12 +376,20 @@ public sealed class SmartPlaylistEndToEndIntegrationTests : IDisposable
         Assert.Equal("{Binding IsSmartPlaylist, Converter={StaticResource BoolToVisibility}}", (string?)editSmart.Attribute("Visibility"));
         Assert.Equal("EditSmartRuleButton_Click", (string?)editSmart.Attribute("Click"));
 
-        // 表头 5 列禁止本地写死 Cursor="Hand"（否则会压过 Style DataTrigger 导致智能歌单下仍显示手型光标）
-        var headerBlocks = doc.Descendants(p + "TextBlock")
-            .Where(tb => (string?)tb.Attribute("MouseLeftButtonDown") == "Header_Click")
+        // 表头 5 列为整列可点 Border 容器（普通与智能歌单均支持点击排序），且各自包含 PART_SortIndicator 箭头
+        var headerCells = doc.Descendants(p + "Border")
+            .Where(b => (string?)b.Attribute("MouseLeftButtonDown") == "Header_Click")
             .ToList();
-        Assert.Equal(5, headerBlocks.Count);
-        Assert.All(headerBlocks, tb => Assert.Null(tb.Attribute("Cursor")));
+        Assert.Equal(5, headerCells.Count);
+        Assert.Equal(
+            ["TrackNumber", "Title", "Artist", "Album", "Duration"],
+            headerCells.Select(b => (string?)b.Attribute("Tag")).ToArray());
+        Assert.All(headerCells, cell =>
+        {
+            var col = (string?)cell.Attribute("Tag");
+            Assert.Contains(cell.Descendants(p + "TextBlock"),
+                tb => (string?)tb.Attribute(x + "Name") == $"PART_SortIndicator_{col}");
+        });
 
         // 行删除 × 按钮在智能歌单下折叠且不可命中
         var removeBtn = doc.Descendants(p + "Button").Single(e => (string?)e.Attribute("Click") == "RemoveButton_Click");
@@ -435,6 +443,55 @@ public sealed class SmartPlaylistEndToEndIntegrationTests : IDisposable
             dt => (string?)dt.Attribute("Binding") == "{Binding IsSmartPlaylist}"
                 && (string?)dt.Attribute("Value") == "True"
                 && dt.Elements(p + "Setter").Any(s => (string?)s.Attribute("Property") == "Visibility" && (string?)s.Attribute("Value") == "Visible"));
+    }
+
+    [Fact]
+    public async Task EndToEnd_SmartPlaylistHeaderSort_SurvivesRefreshAndRestart_AndThirdClickRestoresRuleDefault()
+    {
+        await SeedLibrarySettingsAndCacheAsync();
+        await using var session1 = CreateSession();
+        await session1.Main.InitializeAsync();
+
+        // track3 播放 2 次，track1 播放 1 次 → MostPlayed 默认顺序为 [track3("Track Three"), track1("Track One")]
+        session1.History.RecordCompletedPlay(_track3Path, _clock.GetUtcNow().UtcDateTime.AddMinutes(-2));
+        session1.History.RecordCompletedPlay(_track3Path, _clock.GetUtcNow().UtcDateTime.AddMinutes(-1));
+        session1.History.RecordCompletedPlay(_track1Path, _clock.GetUtcNow().UtcDateTime);
+
+        var mostPlayed = session1.Main.Playlists.CreateSmartPlaylist(
+            "最常播放",
+            new SmartPlaylistRule(SmartPlaylistPreset.MostPlayed, 25));
+        Assert.Equal([_track3Path, _track1Path], mostPlayed.Queue.Select(t => t.FilePath));
+        Assert.Null(mostPlayed.SortColumn);
+
+        // 第 1 次点击 Title 表头 → 升序 ["Track One", "Track Three"]
+        mostPlayed.SortBy("Title");
+        Assert.Equal([_track1Path, _track3Path], mostPlayed.Queue.Select(t => t.FilePath));
+        Assert.Equal("Title", mostPlayed.SortColumn);
+        Assert.Equal(System.ComponentModel.ListSortDirection.Ascending, mostPlayed.SortDirection);
+
+        // 手动刷新保持 Title 升序
+        await session1.Main.Playlists.RefreshPlaylistCommand.ExecuteAsync(mostPlayed);
+        Assert.Equal([_track1Path, _track3Path], mostPlayed.Queue.Select(t => t.FilePath));
+
+        // 退出并重启后保留 Title 升序
+        await session1.Main.CleanupAsync();
+
+        await using var session2 = CreateSession();
+        await session2.Main.InitializeAsync();
+        var restored = session2.Main.Playlists.Playlists.Single(p => p.Name == "最常播放");
+        Assert.Equal("Title", restored.SortColumn);
+        Assert.Equal([_track1Path, _track3Path], restored.Queue.Select(t => t.FilePath));
+
+        // 第 2 次点击 → 降序 ["Track Three", "Track One"]
+        restored.SortBy("Title");
+        Assert.Equal([_track3Path, _track1Path], restored.Queue.Select(t => t.FilePath));
+        Assert.Equal(System.ComponentModel.ListSortDirection.Descending, restored.SortDirection);
+
+        // 第 3 次点击 → 清除表头排序，恢复 MostPlayed 默认按播放次数降序 [track3, track1]
+        restored.SortBy("Title");
+        Assert.Null(restored.SortColumn);
+        Assert.Null(restored.SmartRule!.SortColumn);
+        Assert.Equal([_track3Path, _track1Path], restored.Queue.Select(t => t.FilePath));
     }
 
     private static XDocument LoadViewXaml(string relativePath)

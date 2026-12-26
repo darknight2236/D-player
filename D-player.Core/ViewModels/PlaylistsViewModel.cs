@@ -313,6 +313,17 @@ public sealed partial class PlaylistsViewModel : ObservableObject, IUpNextPlayba
         if (!target.IsSmartPlaylist || !Playlists.Contains(target)) return;
 
         var normalized = SmartPlaylistPresetCatalog.NormalizeRule(newRule);
+        if (target.SmartRule is { } oldRule
+            && oldRule.Preset == normalized.Preset
+            && normalized.SortColumn is null
+            && oldRule.SortColumn is not null)
+        {
+            normalized = normalized with
+            {
+                SortColumn = oldRule.SortColumn,
+                SortDescending = oldRule.SortDescending,
+            };
+        }
         var resolvedName = string.IsNullOrWhiteSpace(newName)
             ? SmartPlaylistPresetCatalog.FormatSuggestedName(normalized)
             : newName.Trim();
@@ -519,7 +530,10 @@ public sealed partial class PlaylistsViewModel : ObservableObject, IUpNextPlayba
 
     private void OnPlaylistVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(PlaylistViewModel.IsActivePlaylist) or nameof(PlaylistViewModel.IsCurrentTrackHighlighted)) return;
+        if (e.PropertyName is nameof(PlaylistViewModel.IsActivePlaylist)
+            or nameof(PlaylistViewModel.IsCurrentTrackHighlighted)
+            or nameof(PlaylistViewModel.SortColumn)
+            or nameof(PlaylistViewModel.SortDirection)) return;
         if (ReferenceEquals(sender, CurrentPlaylist))
         {
             if (e.PropertyName == nameof(PlaylistViewModel.Name))

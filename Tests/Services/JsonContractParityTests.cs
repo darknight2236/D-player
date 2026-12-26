@@ -41,7 +41,7 @@ public sealed class JsonContractParityTests
                     true, RepeatMode.One),
                 new Playlist("p2", "Smart Most Played", new[] { @"C:\Music\b.flac" }, 0,
                     false, RepeatMode.List,
-                    SmartRule: new SmartPlaylistRule(SmartPlaylistPreset.MostPlayed, 50)),
+                    SmartRule: new SmartPlaylistRule(SmartPlaylistPreset.MostPlayed, 50, SortColumn: "Title", SortDescending: true)),
                 new Playlist("p3", "Smart Played All", Array.Empty<string>(), -1,
                     false, RepeatMode.Off,
                     SmartRule: new SmartPlaylistRule(SmartPlaylistPreset.Played, null)),
@@ -64,8 +64,10 @@ public sealed class JsonContractParityTests
         Assert.NotNull(roundTripped);
         Assert.Equal(3, roundTripped.SchemaVersion);
         Assert.Null(roundTripped.Playlists[0].SmartRule);
-        Assert.Equal(new SmartPlaylistRule(SmartPlaylistPreset.MostPlayed, 50), roundTripped.Playlists[1].SmartRule);
+        Assert.Equal(new SmartPlaylistRule(SmartPlaylistPreset.MostPlayed, 50, "Title", true), roundTripped.Playlists[1].SmartRule);
         Assert.Equal(new SmartPlaylistRule(SmartPlaylistPreset.Played, null), roundTripped.Playlists[2].SmartRule);
+        Assert.Null(roundTripped.Playlists[2].SmartRule!.SortColumn);
+        Assert.False(roundTripped.Playlists[2].SmartRule!.SortDescending);
     }
 
     [Fact]

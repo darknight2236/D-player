@@ -23,7 +23,7 @@ public static class SmartPlaylistEvaluator
 
         var fallbackLookup = BuildCaseInsensitiveFallbackIfNeeded(historyEntries);
 
-        return normalized.Preset switch
+        var evaluated = normalized.Preset switch
         {
             SmartPlaylistPreset.WholeLibrary => EvaluateWholeLibrary(libraryTracks),
             SmartPlaylistPreset.NeverPlayed => EvaluateNeverPlayed(libraryTracks, historyEntries, fallbackLookup),
@@ -33,7 +33,32 @@ public static class SmartPlaylistEvaluator
             SmartPlaylistPreset.NotPlayedFor => EvaluateNotPlayedFor(libraryTracks, historyEntries, fallbackLookup, normalized.Parameter!.Value, nowUtc),
             _ => EvaluateWholeLibrary(libraryTracks),
         };
+
+        if (normalized.SortColumn is { } sortColumn && evaluated.Count > 1)
+            return ApplyColumnSort(evaluated, sortColumn, normalized.SortDescending);
+
+        return evaluated;
     }
+
+    private static IReadOnlyList<Track> ApplyColumnSort(
+        IReadOnlyList<Track> tracks,
+        string column,
+        bool descending)
+    {
+        return descending
+            ? tracks.OrderByDescending(t => GetColumnSortKey(t, column)).ToList()
+            : tracks.OrderBy(t => GetColumnSortKey(t, column)).ToList();
+    }
+
+    private static object? GetColumnSortKey(Track t, string column) => column switch
+    {
+        "TrackNumber" => t.TrackNumber ?? 0,
+        "Title" => t.Title,
+        "Artist" => t.Artist ?? "",
+        "Album" => t.Album ?? "",
+        "Duration" => t.Duration,
+        _ => null,
+    };
 
     private static IReadOnlyList<Track> EvaluateWholeLibrary(IReadOnlyList<Track> libraryTracks)
     {

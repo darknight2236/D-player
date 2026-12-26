@@ -16,24 +16,39 @@ public static class AudioConstants
     /// <summary>支持的音频后缀白名单（小写，含点）。</summary>
     public static readonly IReadOnlyList<string> AudioExtensions = new[]
     {
-        ".mp3", ".wma", ".flac", ".aac", ".wav"
+        ".mp3", ".wma", ".flac", ".aac", ".wav", ".m4a", ".ogg", ".opus", ".aiff", ".aif"
     };
+
+    /// <summary>外部 CUE 分轨索引文件后缀（小写，含点）。</summary>
+    public const string CueExtension = ".cue";
 
     private static readonly FrozenSet<string> AudioExtensionSet =
         AudioExtensions.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>文件对话框过滤器（与 <see cref="AudioExtensions"/> 严格对齐）。</summary>
+    /// <summary>文件对话框过滤器（与 <see cref="AudioExtensions"/> 及 <see cref="CueExtension"/> 严格对齐）。</summary>
     public const string FileDialogFilter =
-        "Audio Files|*.mp3;*.wma;*.flac;*.aac;*.wav";
+        "Audio & CUE Files|*.mp3;*.wma;*.flac;*.aac;*.wav;*.m4a;*.ogg;*.opus;*.aiff;*.aif;*.cue";
 
     /// <summary>
-    /// 路径后缀是否在音频白名单中（大小写不敏感；空/无后缀返回 false）。
+    /// 路径后缀是否在实体音频白名单中（大小写不敏感；空/无后缀、.cue 及含 | 的虚拟路径返回 false）。
     /// 只按后缀判定、不检查文件系统：名为 x.mp3 的目录同样返回 true。
     /// </summary>
     public static bool IsAudioFile(string? path)
     {
-        if (string.IsNullOrWhiteSpace(path)) return false;
+        if (string.IsNullOrWhiteSpace(path) || path.Contains('|')) return false;
         var ext = Path.GetExtension(path);
         return !string.IsNullOrEmpty(ext) && AudioExtensionSet.Contains(ext);
     }
+
+    /// <summary>
+    /// 路径是否为外部 .cue 物理文件（大小写不敏感；空或含 | 的虚拟路径返回 false）。
+    /// </summary>
+    public static bool IsCueFile(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path.Contains('|')) return false;
+        return string.Equals(Path.GetExtension(path), CueExtension, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>路径是否为受支持的外部输入文件（实体音频文件或 .cue 物理文件）。</summary>
+    public static bool IsSupportedInputFile(string? path) => IsAudioFile(path) || IsCueFile(path);
 }

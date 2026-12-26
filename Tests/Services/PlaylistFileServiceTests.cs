@@ -154,9 +154,9 @@ public sealed class PlaylistFileServiceTests : IDisposable
     [Fact]
     public async Task Import_NonWhitelistedExtensionCountsAsUnsupported()
     {
-        var ogg = MakeAudio(@"a.ogg");       // 存在，但后缀不在白名单
+        var ape = MakeAudio(@"a.ape");       // 存在，但后缀不在白名单（Phase 42 起 .ogg 已加入白名单）
         var txt = MissingAudio(@"notes.txt"); // 磁盘上不存在，且后缀不在白名单
-        var list = WriteList("u.m3u", ogg + "\n" + txt + "\n");
+        var list = WriteList("u.m3u", ape + "\n" + txt + "\n");
 
         var result = await _service.ImportAsync(list);
 

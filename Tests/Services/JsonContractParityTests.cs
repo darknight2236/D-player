@@ -39,6 +39,12 @@ public sealed class JsonContractParityTests
             {
                 new Playlist("p1", "P", new[] { @"C:\Music\a.mp3" }, 1,
                     true, RepeatMode.One),
+                new Playlist("p2", "Smart Most Played", new[] { @"C:\Music\b.flac" }, 0,
+                    false, RepeatMode.List,
+                    SmartRule: new SmartPlaylistRule(SmartPlaylistPreset.MostPlayed, 50)),
+                new Playlist("p3", "Smart Played All", Array.Empty<string>(), -1,
+                    false, RepeatMode.Off,
+                    SmartRule: new SmartPlaylistRule(SmartPlaylistPreset.Played, null)),
             },
             CurrentPlaylistId = "p1",
             ShuffleEnabled = true,
@@ -50,9 +56,73 @@ public sealed class JsonContractParityTests
             ActiveUpNextPath = @"C:\Music\active-upnext.flac",
         };
 
+        var reflectionJson = JsonSerializer.Serialize(state, Reflection);
+        var sourceGenJson = JsonSerializer.Serialize(state, SourceGen);
+        Assert.Equal(reflectionJson, sourceGenJson);
+
+        var roundTripped = JsonSerializer.Deserialize<QueueState>(sourceGenJson, SourceGen);
+        Assert.NotNull(roundTripped);
+        Assert.Equal(3, roundTripped.SchemaVersion);
+        Assert.Null(roundTripped.Playlists[0].SmartRule);
+        Assert.Equal(new SmartPlaylistRule(SmartPlaylistPreset.MostPlayed, 50), roundTripped.Playlists[1].SmartRule);
+        Assert.Equal(new SmartPlaylistRule(SmartPlaylistPreset.Played, null), roundTripped.Playlists[2].SmartRule);
+    }
+
+    [Fact]
+    public void QueueState_LegacyJsonWithoutSmartRule_DeserializesSmartRuleAsNull()
+    {
+        const string legacyJson = """
+            {
+              "SchemaVersion": 3,
+              "Playlists": [
+                {
+                  "Id": "p1",
+                  "Name": "普通歌单",
+                  "Items": [ "C:\\Music\\a.mp3" ],
+                  "CurrentIndex": 0,
+                  "ShuffleEnabled": false,
+                  "RepeatMode": "Off",
+                  "SourceFolder": null
+                },
+                {
+                  "Id": "p2",
+                  "Name": "文件夹歌单",
+                  "Items": [],
+                  "CurrentIndex": -1,
+                  "ShuffleEnabled": false,
+                  "RepeatMode": "List",
+                  "SourceFolder": "C:\\Music\\Folder"
+                }
+              ],
+              "CurrentPlaylistId": "p1",
+              "ShuffleEnabled": false,
+              "RepeatMode": "Off",
+              "LibraryPlayback": {
+                "Id": "__library-playback__",
+                "Name": "库",
+                "Items": [],
+                "CurrentIndex": -1,
+                "ShuffleEnabled": false,
+                "RepeatMode": "Off"
+              }
+            }
+            """;
+
+        var fromSourceGen = JsonSerializer.Deserialize<QueueState>(legacyJson, SourceGen);
+        var fromReflection = JsonSerializer.Deserialize<QueueState>(legacyJson, Reflection);
+
+        Assert.NotNull(fromSourceGen);
+        Assert.NotNull(fromReflection);
+        Assert.Equal(3, fromSourceGen.SchemaVersion);
+        Assert.Equal(2, fromSourceGen.Playlists.Count);
+        Assert.Null(fromSourceGen.Playlists[0].SmartRule);
+        Assert.Null(fromSourceGen.Playlists[1].SmartRule);
+        Assert.Equal(@"C:\Music\Folder", fromSourceGen.Playlists[1].SourceFolder);
+        Assert.NotNull(fromSourceGen.LibraryPlayback);
+        Assert.Null(fromSourceGen.LibraryPlayback.SmartRule);
         Assert.Equal(
-            JsonSerializer.Serialize(state, Reflection),
-            JsonSerializer.Serialize(state, SourceGen));
+            JsonSerializer.Serialize(fromReflection, Reflection),
+            JsonSerializer.Serialize(fromSourceGen, SourceGen));
     }
 
     [Fact]
@@ -134,5 +204,38 @@ public sealed class JsonContractParityTests
         Assert.Equal(
             JsonSerializer.Serialize(document, Reflection),
             JsonSerializer.Serialize(document, SourceGen));
+    }
+
+    [Fact]
+    public void PlayHistoryDocument_SourceGenMatchesReflection()
+    {
+        var document = new PlayHistoryDocument
+        {
+            SchemaVersion = 1,
+            BackfillCompleted = true,
+            Entries = new Dictionary<string, PlayHistoryEntry>(StringComparer.OrdinalIgnoreCase)
+            {
+                [@"C:\MUSIC\ALBUM\01.FLAC"] = new PlayHistoryEntry(
+                    PlayCount: 3,
+                    LastPlayedUtc: new System.DateTime(2026, 12, 26, 12, 0, 0, System.DateTimeKind.Utc),
+                    FirstSeenUtc: new System.DateTime(2025, 3, 1, 8, 0, 0, System.DateTimeKind.Utc)),
+                [@"C:\MUSIC\LIVE.CUE|03"] = new PlayHistoryEntry(
+                    PlayCount: 0,
+                    LastPlayedUtc: null,
+                    FirstSeenUtc: new System.DateTime(2026, 12, 20, 10, 0, 0, System.DateTimeKind.Utc)),
+            },
+        };
+
+        var reflectionJson = JsonSerializer.Serialize(document, Reflection);
+        var sourceGenJson = JsonSerializer.Serialize(document, SourceGen);
+        Assert.Equal(reflectionJson, sourceGenJson);
+
+        var roundTripped = JsonSerializer.Deserialize<PlayHistoryDocument>(sourceGenJson, SourceGen);
+        Assert.NotNull(roundTripped);
+        Assert.Equal(1, roundTripped.SchemaVersion);
+        Assert.True(roundTripped.BackfillCompleted);
+        Assert.Equal(2, roundTripped.Entries.Count);
+        Assert.Equal(document.Entries[@"C:\MUSIC\ALBUM\01.FLAC"], roundTripped.Entries[@"C:\MUSIC\ALBUM\01.FLAC"]);
+        Assert.Equal(document.Entries[@"C:\MUSIC\LIVE.CUE|03"], roundTripped.Entries[@"C:\MUSIC\LIVE.CUE|03"]);
     }
 }

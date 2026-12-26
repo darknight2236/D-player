@@ -5,6 +5,7 @@ namespace DPlayer.Models;
 /// Name 仅展示, 可重复可重命名。ShuffleEnabled / RepeatMode / CurrentIndex
 /// 下沉到歌单级别 —— 各歌单独立, 不再共享顶层状态。
 /// SourceFolder (Phase 10): 非 null 表示文件夹绑定歌单, Items 由扫描结果填充。
+/// SmartRule (Phase 43): 非 null 表示智能歌单, Items 由规则求值结果填充。
 /// </summary>
 public sealed record Playlist(
     string Id,
@@ -13,4 +14,5 @@ public sealed record Playlist(
     int CurrentIndex,
     bool ShuffleEnabled,
     RepeatMode RepeatMode,
-    string? SourceFolder = null);
+    string? SourceFolder = null,
+    SmartPlaylistRule? SmartRule = null);

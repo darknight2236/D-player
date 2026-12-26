@@ -5,6 +5,7 @@
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:controls="clr-namespace:DPlayer.Views.Controls"
         xmlns:dialogs="clr-namespace:DPlayer.Views.Dialogs"
+        xmlns:theming="clr-namespace:DPlayer.Views.Theming"
         xmlns:models="clr-namespace:DPlayer.Models;assembly=D-player.Core"
         Title="设置"
         Width="420" Height="660"
@@ -229,11 +230,9 @@
                         Click="Save_Click"/>
             </StackPanel>
 
-            <!-- 顶层微光折射层（不拦截输入） -->
-            <Border Grid.RowSpan="3"
-                    Panel.ZIndex="90"
-                    IsHitTestVisible="False"
-                    Background="{DynamicResource AeroSheenBrush}"/>
+            <!-- 顶层平滑抖动玻璃折射层（不拦截输入，消除 8-bit 阶梯色带） -->
+            <theming:AeroSheenOverlay Grid.RowSpan="3"
+                                      Panel.ZIndex="90"/>
         </Grid>
     </Border>
 </Window>

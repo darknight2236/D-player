@@ -13,6 +13,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:DPlayer.Views.Controls"
         xmlns:converters="clr-namespace:DPlayer.Converters"
+        xmlns:theming="clr-namespace:DPlayer.Views.Theming"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         WindowStyle="SingleBorderWindow"
         Title="D-player"
@@ -114,11 +115,9 @@
 
             <controls:PlayerBar x:Name="MainPlayerBar" Grid.Row="2" DataContext="{Binding Player}"/>
 
-            <!-- 低亮度斜向玻璃折射微光层（不拦截任何输入事件） -->
-            <Border Grid.RowSpan="3"
-                    Panel.ZIndex="90"
-                    IsHitTestVisible="False"
-                    Background="{DynamicResource AeroSheenBrush}"/>
+            <!-- 低亮度平滑抖动玻璃折射层（不拦截任何输入事件，消除 8-bit 阶梯色带） -->
+            <theming:AeroSheenOverlay Grid.RowSpan="3"
+                                      Panel.ZIndex="90"/>
         </Grid>
     </Border>
 </Window>

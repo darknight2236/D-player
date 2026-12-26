@@ -114,25 +114,25 @@
         </Setter>
     </Style>
 
-    <!-- 强调胶囊徽章（采样率 / 无损格式 / 活跃状态） -->
+    <!-- 强调圆角徽章（采样率 / 无损格式 / 活跃状态） -->
     <Style x:Key="GlassPillBadgeStyle" TargetType="Border">
-        <Setter Property="CornerRadius" Value="{StaticResource CornerRadiusPill}"/>
+        <Setter Property="CornerRadius" Value="{StaticResource CornerRadiusControl}"/>
         <Setter Property="Background" Value="{DynamicResource PillAccentFillBrush}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource PillAccentBorderBrush}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Padding" Value="{StaticResource PaddingPill}"/>
     </Style>
 
-    <!-- 中性胶囊徽章（次级元数据 / 计数） -->
+    <!-- 中性圆角徽章（次级元数据 / 计数） -->
     <Style x:Key="NeutralPillBadgeStyle" TargetType="Border">
-        <Setter Property="CornerRadius" Value="{StaticResource CornerRadiusPill}"/>
+        <Setter Property="CornerRadius" Value="{StaticResource CornerRadiusControl}"/>
         <Setter Property="Background" Value="{DynamicResource PillNeutralFillBrush}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource PillNeutralBorderBrush}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Padding" Value="{StaticResource PaddingPill}"/>
     </Style>
 
-    <!-- 现代滑动拨片开关 -->
+    <!-- 现代滑动拨片开关（圆角矩形轨道 + 同心圆角滑块） -->
     <Style x:Key="FluentToggleCheckBoxStyle" TargetType="CheckBox">
         <Setter Property="Foreground" Value="{DynamicResource ForegroundPrimary}"/>
         <Setter Property="FontFamily" Value="{StaticResource PrimaryFont}"/>
@@ -145,18 +145,20 @@
                         <Border x:Name="track"
                                 Width="40"
                                 Height="22"
-                                CornerRadius="{StaticResource CornerRadiusPill}"
+                                CornerRadius="{StaticResource CornerRadiusControl}"
                                 Background="{DynamicResource SurfaceInputBackground}"
                                 BorderBrush="{DynamicResource BorderInteractiveBrush}"
                                 BorderThickness="1"
                                 SnapsToDevicePixels="True">
-                            <Ellipse x:Name="thumb"
-                                     Width="14"
-                                     Height="14"
-                                     HorizontalAlignment="Left"
-                                     VerticalAlignment="Center"
-                                     Margin="3,0,0,0"
-                                     Fill="{DynamicResource ForegroundSecondary}"/>
+                            <Border x:Name="thumb"
+                                    Width="14"
+                                    Height="14"
+                                    CornerRadius="{StaticResource CornerRadiusSmall}"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Center"
+                                    Margin="3,0,0,0"
+                                    Background="{DynamicResource ForegroundSecondary}"
+                                    SnapsToDevicePixels="True"/>
                         </Border>
                         <ContentPresenter Margin="10,0,0,0" VerticalAlignment="Center"/>
                     </StackPanel>
@@ -167,7 +169,7 @@
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="track" Property="Background" Value="{DynamicResource AccentPrimary}"/>
                             <Setter TargetName="track" Property="BorderBrush" Value="{DynamicResource AccentPrimary}"/>
-                            <Setter TargetName="thumb" Property="Fill" Value="{DynamicResource AccentForeground}"/>
+                            <Setter TargetName="thumb" Property="Background" Value="{DynamicResource AccentForeground}"/>
                             <Setter TargetName="thumb" Property="Margin" Value="21,0,0,0"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">

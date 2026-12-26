@@ -15,7 +15,7 @@
     <Border Background="{DynamicResource SurfaceCardBackground}"
             BorderBrush="{DynamicResource BorderSubtleBrush}"
             BorderThickness="1"
-            CornerRadius="{StaticResource CornerRadiusPill}"
+            CornerRadius="{StaticResource CornerRadiusControl}"
             Padding="12,5"
             SnapsToDevicePixels="True">
         <Grid>

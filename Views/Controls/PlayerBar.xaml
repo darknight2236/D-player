@@ -374,7 +374,7 @@
                                         HorizontalAlignment="Right" VerticalAlignment="Top"
                                         Margin="0,2,1,0"
                                         MinWidth="15" Height="15"
-                                        CornerRadius="{StaticResource CornerRadiusPill}"
+                                        CornerRadius="7.5"
                                         Padding="4,0"
                                         Background="{DynamicResource AccentPrimary}"
                                         Visibility="{Binding DataContext.Playlists.HasUpNextTracks, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisibility}}">

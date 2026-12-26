@@ -387,10 +387,12 @@
                                        TextWrapping="Wrap"/>
                         </StackPanel>
 
-                        <!-- 微胶囊元数据徽标（居中自然换行；无数据时各自完全隐藏 0 占位） -->
-                        <WrapPanel HorizontalAlignment="Center"
-                                   Margin="12,8,12,0">
-                            <Border Margin="3,2" VerticalAlignment="Center">
+                        <!-- 圆角元数据徽标（垂直居中堆叠；无数据时各自完全隐藏 0 占位） -->
+                        <StackPanel HorizontalAlignment="Stretch"
+                                    Margin="12,8,12,0">
+                            <Border HorizontalAlignment="Center"
+                                    Margin="0,2.5"
+                                    VerticalAlignment="Center">
                                 <Border.Style>
                                     <Style TargetType="Border" BasedOn="{StaticResource GlassPillBadgeStyle}">
                                         <Setter Property="Visibility" Value="Visible"/>
@@ -413,7 +415,8 @@
                                            TextTrimming="CharacterEllipsis"/>
                             </Border>
 
-                            <Border Margin="3,2"
+                            <Border HorizontalAlignment="Center"
+                                    Margin="0,2.5"
                                     VerticalAlignment="Center"
                                     Style="{StaticResource NeutralPillBadgeStyle}"
                                     Visibility="{Binding ShowReplayGainStatus, Converter={StaticResource BoolToVisibility}}">
@@ -426,7 +429,7 @@
                                            Typography.NumeralAlignment="Tabular"
                                            TextTrimming="CharacterEllipsis"/>
                             </Border>
-                        </WrapPanel>
+                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
 

@@ -8,230 +8,360 @@
         xmlns:theming="clr-namespace:DPlayer.Views.Theming"
         xmlns:models="clr-namespace:DPlayer.Models;assembly=D-player.Core"
         Title="设置"
-        Width="420" Height="660"
+        Width="480" Height="560"
         WindowStartupLocation="CenterOwner"
         WindowStyle="SingleBorderWindow"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
         Background="{DynamicResource SurfaceElevatedBackground}"
-        Foreground="{DynamicResource ForegroundPrimary}">
+        Foreground="{DynamicResource ForegroundPrimary}"
+        PreviewKeyDown="Window_PreviewKeyDown">
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="36" UseAeroCaptionButtons="False" ResizeBorderThickness="0" CornerRadius="0"/>
     </shell:WindowChrome.WindowChrome>
-    <!-- 三行布局：固定标题栏 / 可滚动内容 / 固定按钮（spec §6.4） -->
+    <Window.Resources>
+        <!-- 分段玻璃标签页按钮：与侧栏同源的琉璃选中胶囊 + 底部发光指示条 + 鼠标跟随泛光 -->
+        <Style x:Key="SettingsTabRadioButtonStyle" TargetType="RadioButton">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundSecondary}"/>
+            <Setter Property="FontFamily" Value="{StaticResource PrimaryFont}"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Padding" Value="6,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Grid>
+                            <Border x:Name="tabSurface"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="{StaticResource CornerRadiusControl}"
+                                    SnapsToDevicePixels="True">
+                                <Grid>
+                                    <ContentPresenter Margin="{TemplateBinding Padding}"
+                                                      HorizontalAlignment="Center"
+                                                      VerticalAlignment="Center"/>
+                                    <Border x:Name="PART_TabIndicator"
+                                            Width="22"
+                                            Height="2.5"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Bottom"
+                                            Margin="0,0,0,1"
+                                            CornerRadius="1.25"
+                                            Background="{DynamicResource NavIndicatorBrush}"
+                                            Visibility="Collapsed"/>
+                                </Grid>
+                            </Border>
+                            <theming:PointerRevealOverlay CornerRadius="{StaticResource CornerRadiusControl}"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="tabSurface" Property="Background" Value="{DynamicResource HoverFillBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundPrimary}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="tabSurface" Property="Background" Value="{DynamicResource PressedFillBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="PART_TabIndicator" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="tabSurface" Property="Background" Value="{DynamicResource SelectionFillBrush}"/>
+                                <Setter TargetName="tabSurface" Property="BorderBrush" Value="{DynamicResource SelectionBorderBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundPrimary}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundDisabled}"/>
+                                <Setter Property="Opacity" Value="0.6"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <!-- 四行布局：固定标题栏 / 分段标签栏 / 可滚动分页内容 / 固定底栏按钮 -->
     <Border x:Name="ShellSurfaceRoot" Background="{DynamicResource SurfaceElevatedBackground}">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>  <!-- 标题栏 -->
-                <RowDefinition Height="*"/>     <!-- 可滚动内容 -->
-                <RowDefinition Height="Auto"/>  <!-- 按钮 -->
+                <RowDefinition Height="Auto"/>  <!-- 分段标签栏 -->
+                <RowDefinition Height="*"/>     <!-- 分页内容区 -->
+                <RowDefinition Height="Auto"/>  <!-- 底部操作按钮 -->
             </Grid.RowDefinitions>
 
             <controls:TitleBar x:Name="DialogTitleBar" Grid.Row="0" Title="设置" ShowMaximize="False"/>
 
-            <ScrollViewer Grid.Row="1"
+            <!-- 顶部玻璃分段标签栏 -->
+            <Border Grid.Row="1"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                    BorderThickness="0,0,0,1"
+                    Padding="20,10,20,10">
+                <Border Background="{DynamicResource SurfaceInputBackground}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="3"
+                        SnapsToDevicePixels="True">
+                    <UniformGrid x:Name="SettingsTabBar" Columns="5">
+                        <RadioButton x:Name="TabGeneralButton"
+                                     GroupName="SettingsTabs"
+                                     Tag="0"
+                                     Content="常规"
+                                     IsChecked="True"
+                                     Style="{StaticResource SettingsTabRadioButtonStyle}"
+                                     AutomationProperties.Name="常规设置"
+                                     Checked="SettingsTab_Checked"/>
+                        <RadioButton x:Name="TabAudioButton"
+                                     GroupName="SettingsTabs"
+                                     Tag="1"
+                                     Content="音频"
+                                     Style="{StaticResource SettingsTabRadioButtonStyle}"
+                                     AutomationProperties.Name="音频设置"
+                                     Checked="SettingsTab_Checked"/>
+                        <RadioButton x:Name="TabLibraryButton"
+                                     GroupName="SettingsTabs"
+                                     Tag="2"
+                                     Content="媒体库"
+                                     Style="{StaticResource SettingsTabRadioButtonStyle}"
+                                     AutomationProperties.Name="媒体库与歌词设置"
+                                     Checked="SettingsTab_Checked"/>
+                        <RadioButton x:Name="TabVisualizerButton"
+                                     GroupName="SettingsTabs"
+                                     Tag="3"
+                                     Content="可视化"
+                                     Style="{StaticResource SettingsTabRadioButtonStyle}"
+                                     AutomationProperties.Name="音频可视化设置"
+                                     Checked="SettingsTab_Checked"/>
+                        <RadioButton x:Name="TabShortcutsButton"
+                                     GroupName="SettingsTabs"
+                                     Tag="4"
+                                     Content="快捷键"
+                                     Style="{StaticResource SettingsTabRadioButtonStyle}"
+                                     AutomationProperties.Name="快捷键一览"
+                                     Checked="SettingsTab_Checked"/>
+                    </UniformGrid>
+                </Border>
+            </Border>
+
+            <!-- 分页内容区：5 个面板常驻视觉树，仅通过 Visibility 切换，确保跨页草稿加载/保存与后台事件零丢失 -->
+            <ScrollViewer x:Name="SettingsContentScrollViewer"
+                          Grid.Row="2"
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled"
-                          Padding="20,20,20,4">
-                <StackPanel>
+                          Padding="20,16,20,12">
+                <Grid>
+                    <!-- 页 0：常规（外观 + 通用） -->
+                    <StackPanel x:Name="PageGeneral" Visibility="Visible">
+                        <dialogs:AppearanceSettingsSection x:Name="AppearanceSection"/>
 
-                    <dialogs:AppearanceSettingsSection x:Name="AppearanceSection"/>
+                        <TextBlock Text="通用"
+                                   Style="{StaticResource HeaderText}"
+                                   Margin="0,0,0,8"/>
 
-                    <TextBlock Text="通用"
-                               Style="{StaticResource HeaderText}"
-                               Margin="0,0,0,8"/>
+                        <Border Style="{StaticResource ElevatedGlassCardBorderStyle}"
+                                Padding="16">
+                            <StackPanel>
+                                <Grid>
+                                    <TextBlock Text="默认音量"
+                                               Style="{StaticResource BodyText}"
+                                               VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="VolumePercent"
+                                               Text="80%"
+                                               Style="{StaticResource TabularCaptionText}"
+                                               HorizontalAlignment="Right"
+                                               VerticalAlignment="Center"/>
+                                </Grid>
+                                <Slider x:Name="VolumeSlider"
+                                        Minimum="0" Maximum="1"
+                                        IsMoveToPointEnabled="True"
+                                        Margin="0,8,0,0"
+                                        ValueChanged="VolumeSlider_ValueChanged"/>
+                                <CheckBox x:Name="CloseToTrayCheckBox"
+                                          Content="点击关闭按钮时最小化到系统托盘"
+                                          Foreground="{DynamicResource ForegroundPrimary}"
+                                          Margin="0,12,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
 
-                    <Border Style="{StaticResource ElevatedGlassCardBorderStyle}"
-                            Padding="16"
-                            Margin="0,0,0,16">
-                        <StackPanel>
-                            <Grid>
-                                <TextBlock Text="默认音量"
-                                           Style="{StaticResource BodyText}"
-                                           VerticalAlignment="Center"/>
-                                <TextBlock x:Name="VolumePercent"
-                                           Text="80%"
-                                           Style="{StaticResource TabularCaptionText}"
-                                           HorizontalAlignment="Right"
-                                           VerticalAlignment="Center"/>
-                            </Grid>
-                            <Slider x:Name="VolumeSlider"
-                                    Minimum="0" Maximum="1"
-                                    IsMoveToPointEnabled="True"
-                                    Margin="0,8,0,0"
-                                    ValueChanged="VolumeSlider_ValueChanged"/>
-                            <CheckBox x:Name="CloseToTrayCheckBox"
-                                      Content="点击关闭按钮时最小化到系统托盘"
-                                      Foreground="{DynamicResource ForegroundPrimary}"
-                                      Margin="0,12,0,0"/>
-                        </StackPanel>
-                    </Border>
+                    <!-- 页 1：音频（音频输出 + 响度均衡） -->
+                    <StackPanel x:Name="PageAudio" Visibility="Collapsed">
+                        <dialogs:AudioOutputSettingsSection x:Name="AudioOutputSection"/>
+                        <dialogs:ReplayGainSettingsSection x:Name="ReplayGainSection"/>
+                    </StackPanel>
 
-                    <dialogs:AudioOutputSettingsSection x:Name="AudioOutputSection"/>
+                    <!-- 页 2：媒体库（音乐库路径 + 歌词路径） -->
+                    <StackPanel x:Name="PageLibrary" Visibility="Collapsed">
+                        <dialogs:FolderListEditor x:Name="LibraryFoldersEditor"
+                                                  Title="音乐库"
+                                                  Description="支持多个根目录；扫描结果按完整路径去重"/>
+                        <dialogs:FolderListEditor x:Name="LyricsFoldersEditor"
+                                                  Title="歌词路径"
+                                                  Description="同目录未找到 .lrc 时，按顺序在这些目录查找（支持同名、艺术家 - 曲名与曲名）；均未命中则回落内嵌歌词"/>
+                    </StackPanel>
 
-                    <dialogs:ReplayGainSettingsSection x:Name="ReplayGainSection"/>
+                    <!-- 页 3：可视化（频谱可视化） -->
+                    <StackPanel x:Name="PageVisualizer" Visibility="Collapsed">
+                        <TextBlock Text="音频可视化"
+                                   Style="{StaticResource HeaderText}"
+                                   Margin="0,0,0,8"/>
 
-                    <dialogs:FolderListEditor x:Name="LibraryFoldersEditor"
-                                              Title="音乐库"
-                                              Description="支持多个根目录；扫描结果按完整路径去重"/>
+                        <Border Style="{StaticResource ElevatedGlassCardBorderStyle}"
+                                Padding="16">
+                            <StackPanel>
+                                <CheckBox x:Name="SpectrumEnabledCheckBox"
+                                          Content="启用频谱可视化"
+                                          Foreground="{DynamicResource ForegroundPrimary}"
+                                          Margin="0,0,0,12"/>
 
-                    <dialogs:FolderListEditor x:Name="LyricsFoldersEditor"
-                                              Title="歌词路径"
-                                              Description="同目录未找到 .lrc 时，按顺序在这些目录查找（支持同名、艺术家 - 曲名与曲名）；均未命中则回落内嵌歌词"/>
+                                <DockPanel Margin="0,0,0,8" LastChildFill="True">
+                                    <TextBlock Text="灵敏度"
+                                               Style="{StaticResource BodyText}"
+                                               Width="80" VerticalAlignment="Center"
+                                               DockPanel.Dock="Left"/>
+                                    <TextBlock x:Name="SensitivityValue"
+                                               Text="1.0"
+                                               Style="{StaticResource TabularCaptionText}"
+                                               Width="30" TextAlignment="Right"
+                                               VerticalAlignment="Center"
+                                               DockPanel.Dock="Right"/>
+                                    <Slider x:Name="SensitivitySlider"
+                                            Minimum="0.5" Maximum="2.0"
+                                            TickFrequency="0.1" IsSnapToTickEnabled="True"
+                                            Value="1.0"
+                                            VerticalAlignment="Center"/>
+                                </DockPanel>
 
-                    <!-- 音频可视化 (Phase 13 新增) -->
-                    <TextBlock Text="音频可视化"
-                               Style="{StaticResource HeaderText}"
-                               Margin="0,0,0,8"/>
+                                <DockPanel Margin="0,0,0,8">
+                                    <TextBlock Text="颜色主题"
+                                               Style="{StaticResource BodyText}"
+                                               Width="80" VerticalAlignment="Center"/>
+                                    <ComboBox x:Name="ColorThemeComboBox" SelectedIndex="0">
+                                        <ComboBoxItem Content="紫色"/>
+                                        <ComboBoxItem Content="蓝色"/>
+                                        <ComboBoxItem Content="绿色"/>
+                                        <ComboBoxItem Content="彩虹"/>
+                                    </ComboBox>
+                                </DockPanel>
 
-                    <Border Style="{StaticResource ElevatedGlassCardBorderStyle}"
-                            Padding="16">
-                        <StackPanel>
-                            <!-- 启用开关 -->
-                            <CheckBox x:Name="SpectrumEnabledCheckBox"
-                                      Content="启用频谱可视化"
-                                      Foreground="{DynamicResource ForegroundPrimary}"
-                                      Margin="0,0,0,12"/>
+                                <DockPanel Margin="0,0,0,0" LastChildFill="True">
+                                    <TextBlock Text="平滑度"
+                                               Style="{StaticResource BodyText}"
+                                               Width="80" VerticalAlignment="Center"
+                                               DockPanel.Dock="Left"/>
+                                    <TextBlock x:Name="SmoothingValue"
+                                               Text="0.80"
+                                               Style="{StaticResource TabularCaptionText}"
+                                               Width="35" TextAlignment="Right"
+                                               VerticalAlignment="Center"
+                                               DockPanel.Dock="Right"/>
+                                    <Slider x:Name="SmoothingSlider"
+                                            Minimum="0" Maximum="0.95"
+                                            TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                            Value="0.8"
+                                            VerticalAlignment="Center"/>
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
 
-                            <!-- 灵敏度 -->
-                            <DockPanel Margin="0,0,0,8" LastChildFill="True">
-                                <TextBlock Text="灵敏度"
-                                           Style="{StaticResource BodyText}"
-                                           Width="80" VerticalAlignment="Center"
-                                           DockPanel.Dock="Left"/>
-                                <TextBlock x:Name="SensitivityValue"
-                                           Text="1.0"
-                                           Style="{StaticResource TabularCaptionText}"
-                                           Width="30" TextAlignment="Right"
-                                           VerticalAlignment="Center"
-                                           DockPanel.Dock="Right"/>
-                                <Slider x:Name="SensitivitySlider"
-                                        Minimum="0.5" Maximum="2.0"
-                                        TickFrequency="0.1" IsSnapToTickEnabled="True"
-                                        Value="1.0"
-                                        VerticalAlignment="Center"/>
-                            </DockPanel>
+                    <!-- 页 4：快捷键总表 -->
+                    <StackPanel x:Name="PageShortcuts" Visibility="Collapsed">
+                        <TextBlock Text="快捷键"
+                                   Style="{StaticResource HeaderText}"
+                                   Margin="0,0,0,8"/>
 
-                            <!-- 颜色主题 -->
-                            <DockPanel Margin="0,0,0,8">
-                                <TextBlock Text="颜色主题"
-                                           Style="{StaticResource BodyText}"
-                                           Width="80" VerticalAlignment="Center"/>
-                                <ComboBox x:Name="ColorThemeComboBox" SelectedIndex="0">
-                                    <ComboBoxItem Content="紫色"/>
-                                    <ComboBoxItem Content="蓝色"/>
-                                    <ComboBoxItem Content="绿色"/>
-                                    <ComboBoxItem Content="彩虹"/>
-                                </ComboBox>
-                            </DockPanel>
+                        <Border Style="{StaticResource ElevatedGlassCardBorderStyle}"
+                                Padding="16,16,16,4">
+                            <ItemsControl x:Name="ShortcutsGroupList"
+                                          ItemsSource="{x:Static models:WindowShortcutCatalog.Groups}"
+                                          Focusable="False"
+                                          IsTabStop="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,0,0,6">
+                                            <TextBlock Text="{Binding Title}"
+                                                       Style="{StaticResource CaptionText}"
+                                                       FontWeight="SemiBold"
+                                                       Margin="0,0,0,8"/>
+                                            <ItemsControl ItemsSource="{Binding Items}"
+                                                          Focusable="False"
+                                                          IsTabStop="False">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Grid Margin="0,0,0,6">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*"/>
+                                                                <ColumnDefinition Width="Auto"/>
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock Grid.Column="0"
+                                                                       Text="{Binding Description}"
+                                                                       Style="{StaticResource BodyText}"
+                                                                       TextWrapping="Wrap"
+                                                                       VerticalAlignment="Center"
+                                                                       Margin="0,0,12,0"/>
+                                                            <Border Grid.Column="1"
+                                                                    Background="{DynamicResource SurfaceInputBackground}"
+                                                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                                                    BorderThickness="1"
+                                                                    CornerRadius="{StaticResource CornerRadiusSmall}"
+                                                                    Padding="7,2"
+                                                                    VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding KeyGesture}"
+                                                                           Foreground="{DynamicResource ForegroundPrimary}"
+                                                                           FontFamily="{StaticResource MonoFont}"
+                                                                           FontSize="11.5"
+                                                                           VerticalAlignment="Center"/>
+                                                            </Border>
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
 
-                            <!-- 平滑度 -->
-                            <DockPanel Margin="0,0,0,0" LastChildFill="True">
-                                <TextBlock Text="平滑度"
-                                           Style="{StaticResource BodyText}"
-                                           Width="80" VerticalAlignment="Center"
-                                           DockPanel.Dock="Left"/>
-                                <TextBlock x:Name="SmoothingValue"
-                                           Text="0.80"
-                                           Style="{StaticResource TabularCaptionText}"
-                                           Width="35" TextAlignment="Right"
-                                           VerticalAlignment="Center"
-                                           DockPanel.Dock="Right"/>
-                                <Slider x:Name="SmoothingSlider"
-                                        Minimum="0" Maximum="0.95"
-                                        TickFrequency="0.05" IsSnapToTickEnabled="True"
-                                        Value="0.8"
-                                        VerticalAlignment="Center"/>
-                            </DockPanel>
-                        </StackPanel>
-                    </Border>
-
-                    <!-- 快捷键总表（同源绑定 DPlayer.Models.WindowShortcutCatalog，零 code-behind 增量） -->
-                    <TextBlock Text="快捷键"
-                               Style="{StaticResource HeaderText}"
-                               Margin="0,16,0,8"/>
-
-                    <Border Style="{StaticResource ElevatedGlassCardBorderStyle}"
-                            Padding="16,16,16,4">
-                        <ItemsControl x:Name="ShortcutsGroupList"
-                                      ItemsSource="{x:Static models:WindowShortcutCatalog.Groups}"
-                                      Focusable="False"
-                                      IsTabStop="False">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <StackPanel Margin="0,0,0,6">
-                                        <TextBlock Text="{Binding Title}"
-                                                   Style="{StaticResource CaptionText}"
-                                                   FontWeight="SemiBold"
-                                                   Margin="0,0,0,8"/>
-                                        <ItemsControl ItemsSource="{Binding Items}"
-                                                      Focusable="False"
-                                                      IsTabStop="False">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Grid Margin="0,0,0,6">
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*"/>
-                                                            <ColumnDefinition Width="Auto"/>
-                                                        </Grid.ColumnDefinitions>
-                                                        <TextBlock Grid.Column="0"
-                                                                   Text="{Binding Description}"
-                                                                   Style="{StaticResource BodyText}"
-                                                                   TextWrapping="Wrap"
-                                                                   VerticalAlignment="Center"
-                                                                   Margin="0,0,12,0"/>
-                                                        <Border Grid.Column="1"
-                                                                Background="{DynamicResource SurfaceInputBackground}"
-                                                                BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                                                BorderThickness="1"
-                                                                CornerRadius="{StaticResource CornerRadiusSmall}"
-                                                                Padding="7,2"
-                                                                VerticalAlignment="Center">
-                                                            <TextBlock Text="{Binding KeyGesture}"
-                                                                       Foreground="{DynamicResource ForegroundPrimary}"
-                                                                       FontFamily="{StaticResource MonoFont}"
-                                                                       FontSize="11.5"
-                                                                       VerticalAlignment="Center"/>
-                                                        </Border>
-                                                    </Grid>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </StackPanel>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </Border>
-
-                    <TextBlock Text="输入框聚焦时自动避让文字输入；硬件多媒体键与 Windows 系统媒体卡片全局生效"
-                               Style="{StaticResource CaptionText}"
-                               FontStyle="Italic"
-                               TextWrapping="Wrap"
-                               Margin="0,4,0,8"/>
-
-                </StackPanel>
+                        <TextBlock Text="输入框聚焦时自动避让文字输入；硬件多媒体键与 Windows 系统媒体卡片全局生效"
+                                   Style="{StaticResource CaptionText}"
+                                   FontStyle="Italic"
+                                   TextWrapping="Wrap"
+                                   Margin="0,6,0,0"/>
+                    </StackPanel>
+                </Grid>
             </ScrollViewer>
 
-            <StackPanel Grid.Row="2"
-                        Orientation="Horizontal"
-                        HorizontalAlignment="Right"
-                        Margin="20,12,20,20">
-                <Button x:Name="CancelButton"
-                        Content="取消"
-                        Width="80" Height="28"
-                        Margin="0,0,8,0"
-                        Style="{StaticResource DialogSecondaryButton}"
-                        IsCancel="True"/>
-                <Button x:Name="SaveButton"
-                        Content="保存"
-                        Width="80" Height="28"
-                        Style="{StaticResource DialogPrimaryButton}"
-                        IsDefault="True"
-                        Click="Save_Click"/>
-            </StackPanel>
+            <!-- 固定底部操作栏 -->
+            <Border Grid.Row="3"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                    BorderThickness="0,1,0,0"
+                    Padding="20,12,20,16">
+                <StackPanel Orientation="Horizontal"
+                            HorizontalAlignment="Right">
+                    <Button x:Name="CancelButton"
+                            Content="取消"
+                            Width="80" Height="28"
+                            Margin="0,0,8,0"
+                            Style="{StaticResource DialogSecondaryButton}"
+                            IsCancel="True"/>
+                    <Button x:Name="SaveButton"
+                            Content="保存"
+                            Width="80" Height="28"
+                            Style="{StaticResource DialogPrimaryButton}"
+                            IsDefault="True"
+                            Click="Save_Click"/>
+                </StackPanel>
+            </Border>
 
             <!-- 顶层平滑抖动玻璃折射层（不拦截输入，消除 8-bit 阶梯色带） -->
-            <theming:AeroSheenOverlay Grid.RowSpan="3"
+            <theming:AeroSheenOverlay Grid.RowSpan="4"
                                       Panel.ZIndex="90"/>
         </Grid>
     </Border>

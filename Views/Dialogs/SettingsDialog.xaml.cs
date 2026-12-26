@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using DPlayer.Models;
 using DPlayer.Services;
 using DPlayer.ViewModels;
@@ -28,6 +30,10 @@ public partial class SettingsDialog : Window
     private bool _hasSavedAsioDriver;
     private AudioOutputMode? _savedOutputMode;
 
+    private readonly RadioButton[] _tabButtons;
+    private readonly UIElement[] _tabPages;
+    private int _activeTabIndex;
+
     public SettingsDialog(
         ISettingsPersistence persistence,
         IPlaybackService playbackService,
@@ -51,9 +57,27 @@ public partial class SettingsDialog : Window
 
         InitializeComponent();
 
+        _tabButtons =
+        [
+            TabGeneralButton,
+            TabAudioButton,
+            TabLibraryButton,
+            TabVisualizerButton,
+            TabShortcutsButton,
+        ];
+        _tabPages =
+        [
+            PageGeneral,
+            PageAudio,
+            PageLibrary,
+            PageVisualizer,
+            PageShortcuts,
+        ];
+        ApplyActiveTab(0);
+
         var maxHeight = Math.Max(360, SystemParameters.WorkArea.Height - 40);
         MaxHeight = maxHeight;
-        Height = Math.Min(660, maxHeight);
+        Height = Math.Min(560, maxHeight);
 
         AppearanceSection.PreviewRequested += OnAppearancePreviewRequested;
 
@@ -215,8 +239,40 @@ public partial class SettingsDialog : Window
     private void OnControlPanelBusyChanged(object? sender, bool busy)
     {
         DialogTitleBar.IsEnabled = !busy;
+        SettingsTabBar.IsEnabled = !busy;
         SaveButton.IsEnabled = !busy;
         CancelButton.IsEnabled = !busy;
+    }
+
+    private void SettingsTab_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_tabPages is null || sender is not RadioButton { Tag: string tagText } || !int.TryParse(tagText, out var index))
+            return;
+
+        ApplyActiveTab(index);
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Tab || (Keyboard.Modifiers & ModifierKeys.Control) == 0 || AudioOutputSection.IsOpeningControlPanel)
+            return;
+
+        var step = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? -1 : 1;
+        var next = (_activeTabIndex + step + _tabButtons.Length) % _tabButtons.Length;
+        _tabButtons[next].IsChecked = true;
+        e.Handled = true;
+    }
+
+    private void ApplyActiveTab(int index)
+    {
+        if (index < 0 || index >= _tabPages.Length)
+            return;
+
+        _activeTabIndex = index;
+        for (var i = 0; i < _tabPages.Length; i++)
+            _tabPages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
+
+        SettingsContentScrollViewer?.ScrollToVerticalOffset(0);
     }
 
     private void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)

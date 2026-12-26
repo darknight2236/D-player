@@ -26,8 +26,8 @@
     <SolidColorBrush x:Key="SliderThumb"         Color="#E8DEFF"/>
     <SolidColorBrush x:Key="DangerHover"         Color="#FF6B6B"/>
 
-    <!-- 玻璃与表面层（专为 Win11 原生 Acrylic 校准的黄金柔和烟熏暮紫，兼顾通透光影与纯白背景可读性） -->
-    <SolidColorBrush x:Key="ShellGlassOverlayBrush" Color="#4C121426"/>
+    <!-- 玻璃与表面层（67%–80% 深邃暮紫亚克力区间：全白背景下仍稳守深色质感，同时柔和透出背后光影） -->
+    <SolidColorBrush x:Key="ShellGlassOverlayBrush" Color="#A60B0D1A"/>
 
     <LinearGradientBrush x:Key="ShellFallbackBackground" StartPoint="0,0" EndPoint="0,1">
         <GradientStop Color="#131524" Offset="0"/>
@@ -45,43 +45,43 @@
     </LinearGradientBrush>
 
     <LinearGradientBrush x:Key="TitleBarBackground" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#10FFFFFF" Offset="0"/>
+        <GradientStop Color="#0EFFFFFF" Offset="0"/>
         <GradientStop Color="#02FFFFFF" Offset="1"/>
     </LinearGradientBrush>
 
     <LinearGradientBrush x:Key="SidebarBackground" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#3D16182E" Offset="0"/>
-        <GradientStop Color="#4D101224" Offset="1"/>
+        <GradientStop Color="#33111326" Offset="0"/>
+        <GradientStop Color="#450C0E1E" Offset="1"/>
     </LinearGradientBrush>
 
-    <SolidColorBrush x:Key="ContentRegionBackground" Color="#180C0E1A"/>
+    <SolidColorBrush x:Key="ContentRegionBackground" Color="#1A090B16"/>
 
     <LinearGradientBrush x:Key="RightPaneBackground" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#4816182E" Offset="0"/>
-        <GradientStop Color="#5A111324" Offset="1"/>
+        <GradientStop Color="#40121428" Offset="0"/>
+        <GradientStop Color="#540D0F20" Offset="1"/>
     </LinearGradientBrush>
 
     <LinearGradientBrush x:Key="PlayerBarBackground" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#59181A30" Offset="0.0"/>
-        <GradientStop Color="#70101222" Offset="1.0"/>
+        <GradientStop Color="#5414162A" Offset="0.0"/>
+        <GradientStop Color="#6E0C0E1D" Offset="1.0"/>
     </LinearGradientBrush>
 
     <LinearGradientBrush x:Key="SurfaceCardBackground" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#591C1F38" Offset="0"/>
-        <GradientStop Color="#6915172C" Offset="1"/>
+        <GradientStop Color="#4F171A30" Offset="0"/>
+        <GradientStop Color="#5E111326" Offset="1"/>
     </LinearGradientBrush>
 
     <LinearGradientBrush x:Key="SurfaceElevatedBackground" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#C416182C" Offset="0"/>
-        <GradientStop Color="#D4101220" Offset="1"/>
+        <GradientStop Color="#D8131528" Offset="0"/>
+        <GradientStop Color="#E60E101E" Offset="1"/>
     </LinearGradientBrush>
 
-    <SolidColorBrush x:Key="SurfaceInputBackground" Color="#52121426"/>
+    <SolidColorBrush x:Key="SurfaceInputBackground" Color="#590E1020"/>
     <SolidColorBrush x:Key="SurfacePopupBackground" Color="#F2181A2D"/>
 
     <LinearGradientBrush x:Key="TransportDockBackground" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#48262946" Offset="0"/>
-        <GradientStop Color="#5A1B1E36" Offset="1"/>
+        <GradientStop Color="#4D212440" Offset="0"/>
+        <GradientStop Color="#5E16192E" Offset="1"/>
     </LinearGradientBrush>
 
     <SolidColorBrush x:Key="DrawerScrimBrush" Color="#70080912"/>

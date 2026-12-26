@@ -150,9 +150,19 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
         if (Volatile.Read(ref _disposed) != 0
             || nextStartFrame < 0
             || (nextEndFrame.HasValue && nextEndFrame.Value < nextStartFrame)
-            || !IsFormatCompatible(WaveFormat, expectedHandle.SampleProvider.WaveFormat))
+            || !expectedHandle.TryAcquireRef())
         {
             return false;
+        }
+
+        try
+        {
+            if (!IsFormatCompatible(WaveFormat, expectedHandle.SampleProvider.WaveFormat))
+                return false;
+        }
+        finally
+        {
+            expectedHandle.ReleaseRef();
         }
 
         var effectiveCfg = _gainTracker.ResolveForSlot(replayGainConfig, replayGainConfigVersion);

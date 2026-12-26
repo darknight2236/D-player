@@ -323,6 +323,34 @@ public sealed class CueLibraryAndMetadataTests : IDisposable
         Assert.Equal(["D1T1", "D2T1"], album.Tracks.Select(t => t.Title));
     }
 
+    [Fact]
+    public void GaplessTrackMetadataHelper_MergeMissingFields_ReplacesCueFallbackTitleAndPreservesRealTitle()
+    {
+        var cueTrackPath = TrackLocator.FormatCueTrack(Path.Combine(_tempRoot, "AlbumSheet.cue"), 1);
+        var cueFallback = new Track(
+            cueTrackPath, "AlbumSheet - Track 01", null, null, null, null, null, null, TimeSpan.Zero, 1);
+        var cueFallbackLower = cueFallback with { Title = "albumsheet - track 01" };
+        var cueReal = cueFallback with { Title = "Custom Real Title" };
+        var incoming = new Track(
+            cueTrackPath, "Opening", "Artist", "Album", "Jazz", 2024, 44100, [1, 2, 3], TimeSpan.FromMinutes(3), 1);
+
+        var mergedFallback = GaplessTrackMetadataHelper.MergeMissingFields(cueFallback, incoming);
+        Assert.Equal("Opening", mergedFallback.Title);
+        Assert.Equal("Artist", mergedFallback.Artist);
+
+        var mergedLowerFallback = GaplessTrackMetadataHelper.MergeMissingFields(cueFallbackLower, incoming);
+        Assert.Equal("Opening", mergedLowerFallback.Title);
+
+        var mergedReal = GaplessTrackMetadataHelper.MergeMissingFields(cueReal, incoming);
+        Assert.Equal("Custom Real Title", mergedReal.Title);
+        Assert.Equal("Artist", mergedReal.Artist);
+
+        var plainPath = Path.Combine(_tempRoot, "song.flac");
+        var plainFallback = new Track(plainPath, "song", null, null, null, null, null, null, TimeSpan.Zero, null);
+        var plainIncoming = plainFallback with { Title = "Real Song" };
+        Assert.Equal("Real Song", GaplessTrackMetadataHelper.MergeMissingFields(plainFallback, plainIncoming).Title);
+    }
+
     private static void WriteAiff(string path, int seconds, int sampleRate, short channels)
     {
         const short bitsPerSample = 16;

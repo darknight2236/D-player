@@ -121,34 +121,42 @@ public sealed partial class NAudioPlaybackService
                 || !ReferenceEquals(currentHandle, expectedHandle)
                 || !currentSlice.EndFrame.HasValue
                 || currentSlice.EndFrame.Value <= currentSlice.StartFrame
-                || currentSlice.EndFrame.Value != nextStartFrame)
+                || currentSlice.EndFrame.Value != nextStartFrame
+                || !expectedHandle.TryAcquireRef())
             {
                 armedSnapshot = null;
                 return ContiguousArmResult.FallbackToOpen;
             }
 
-            armedSnapshot = EnsureLatestReplayGainConfigSnapshot();
-            var effectivePreferAlbum = GaplessSampleProvider.PathsEqual(_desiredNextTrack?.FilePath, track.FilePath)
-                ? _desiredNextPreferAlbumGain
-                : preferAlbumGain;
-
-            var armed = targetChain.Gapless.TryArmContiguousNext(
-                track,
-                expectedHandle,
-                nextStartFrame,
-                nextEndFrame,
-                version,
-                armedSnapshot.Config,
-                rgData,
-                effectivePreferAlbum,
-                armedSnapshot.Version);
-            if (!armed)
+            try
             {
-                armedSnapshot = null;
-                return ContiguousArmResult.Stale;
-            }
+                armedSnapshot = EnsureLatestReplayGainConfigSnapshot();
+                var effectivePreferAlbum = GaplessSampleProvider.PathsEqual(_desiredNextTrack?.FilePath, track.FilePath)
+                    ? _desiredNextPreferAlbumGain
+                    : preferAlbumGain;
 
-            return ContiguousArmResult.Armed;
+                var armed = targetChain.Gapless.TryArmContiguousNext(
+                    track,
+                    expectedHandle,
+                    nextStartFrame,
+                    nextEndFrame,
+                    version,
+                    armedSnapshot.Config,
+                    rgData,
+                    effectivePreferAlbum,
+                    armedSnapshot.Version);
+                if (!armed)
+                {
+                    armedSnapshot = null;
+                    return ContiguousArmResult.FallbackToOpen;
+                }
+
+                return ContiguousArmResult.Armed;
+            }
+            finally
+            {
+                expectedHandle.ReleaseRef();
+            }
         }
     }
 

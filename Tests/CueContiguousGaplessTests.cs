@@ -6,6 +6,7 @@ using DPlayer.Services.Cue;
 using DPlayer.Services.ReplayGain;
 using DPlayer.Tests.TestSupport;
 using NAudio.Wave;
+using NAudio.Wave.SampleProviders;
 using Xunit;
 
 namespace DPlayer.Tests;
@@ -668,6 +669,90 @@ public sealed class CueContiguousGaplessTests : IDisposable
             Assert.Equal(expected[postSeekOffset + i], pcm[i]);
     }
 
+    [Fact]
+    public async Task GaplessSampleProvider_TryArmContiguousNext_DisposedExpectedHandle_ReturnsFalseAndPreparerFallsBack()
+    {
+        const int trackFrames = SampleRate;
+        var expected = BuildRampSamples(trackFrames * 3, Channels);
+        var (cuePath, wavPath) = CreateThreeTrackCueFixture();
+
+        var t1 = MakeTrack(TrackLocator.FormatCueTrack(cuePath, 1), TimeSpan.FromSeconds(1));
+        var t2 = MakeTrack(TrackLocator.FormatCueTrack(cuePath, 2), TimeSpan.FromSeconds(1));
+
+        // Direct call with an already-disposed SharedAudioSourceHandle whose WaveFormat throws when disposed
+        var disposedInner = new SeekRejectingAudioSource(expected, SampleRate, Channels)
+        {
+            ThrowOnDisposedWaveFormat = true
+        };
+        var disposedHandle = new SharedAudioSourceHandle(disposedInner);
+        disposedHandle.Dispose();
+        Assert.Equal(1, disposedInner.DisposeCount);
+
+        var activeInner = new SeekRejectingAudioSource(expected, SampleRate, Channels);
+        var activeSlice = new SlicedAudioSource(activeInner, wavPath, startCueFrames: 0, endCueFrames: 75);
+        using var directProvider = new GaplessSampleProvider(t1, activeSlice);
+        Assert.False(directProvider.TryArmContiguousNext(t2, disposedHandle, trackFrames, trackFrames * 2L));
+
+        // GaplessNextTrackPreparer race: handle expires after TrySnapshotActiveSlice, before TryArmContiguousNext
+        var raceInner = new SeekRejectingAudioSource(expected, SampleRate, Channels)
+        {
+            ThrowOnDisposedWaveFormat = true
+        };
+        var raceSlice = new SlicedAudioSource(raceInner, wavPath, startCueFrames: 0, endCueFrames: 75);
+        var gapless = new GaplessSampleProvider(t1, raceSlice);
+        using var chain = new PlaybackChain
+        {
+            Gapless = gapless,
+            Equalizer = new EqualizerSampleProvider(gapless, new EqualizerConfig()),
+            Aggregator = new SampleAggregator(gapless, new SpectrumConfig { Enabled = false }),
+            Volume = new VolumeSampleProvider(gapless),
+            Output = null
+        };
+
+        var factory = new CountingCueSourceFactory(expected, wavPath, SampleRate, Channels, forbidSeeksAfterOpen: false);
+        var disabledConfig = new ReplayGainConfigSnapshot(1, ReplayGainConfig.Create(ReplayGainMode.Off, 0.0, 0.0, true));
+        bool fallbackArmed = false;
+        int contiguousAttempts = 0;
+
+        var preparer = new GaplessNextTrackPreparer(
+            factory,
+            _ => ReplayGainTrackData.Empty,
+            () => disabledConfig,
+            (_, _) => { },
+            (PlaybackChain target, Track track, IAudioSource candidate, bool preferAlbum, long version, ReplayGainTrackData rgData, out ReplayGainConfigSnapshot? armedSnapshot) =>
+            {
+                armedSnapshot = disabledConfig;
+                fallbackArmed = target.Gapless.TryArmNext(track, candidate, version, disabledConfig.Config, rgData, preferAlbum, disabledConfig.Version);
+                return fallbackArmed;
+            },
+            (PlaybackChain target, Track track, SharedAudioSourceHandle expectedHandle, long nextStart, long? nextEnd, bool preferAlbum, long version, ReplayGainTrackData rgData, out ReplayGainConfigSnapshot? armedSnapshot) =>
+            {
+                contiguousAttempts++;
+                // Simulate audio thread retiring and disposing the handle after TrySnapshotActiveSlice released its pin
+                expectedHandle.Dispose();
+                Assert.Equal(1, raceInner.DisposeCount);
+
+                var armed = target.Gapless.TryArmContiguousNext(
+                    track, expectedHandle, nextStart, nextEnd, version, disabledConfig.Config, rgData, preferAlbum, disabledConfig.Version);
+                if (!armed)
+                {
+                    armedSnapshot = null;
+                    return ContiguousArmResult.FallbackToOpen;
+                }
+
+                armedSnapshot = disabledConfig;
+                return ContiguousArmResult.Armed;
+            });
+
+        await preparer.PrepareAsync(chain, t2, preferAlbumGain: false, version: 1)
+            .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, contiguousAttempts);
+        Assert.Equal(1, factory.CreateCount);
+        Assert.True(fallbackArmed);
+        Assert.Equal(t2.FilePath, chain.Gapless.SnapshotSlotFilePaths().NextFilePath);
+    }
+
     private (string CuePath, string WavPath) CreateThreeTrackCueFixture()
     {
         var wavPath = Path.Combine(_tempRoot, "album.wav");
@@ -783,6 +868,7 @@ public sealed class CueContiguousGaplessTests : IDisposable
     {
         private readonly float[] _samples;
         private readonly int _channels;
+        private readonly WaveFormat _waveFormat;
         private long _cursorFrame;
         private int _seekCount;
         private int _disposeCount;
@@ -791,16 +877,20 @@ public sealed class CueContiguousGaplessTests : IDisposable
         {
             _samples = samples;
             _channels = channels;
-            WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, channels);
+            _waveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, channels);
             TotalTime = TimeSpan.FromSeconds((samples.Length / channels) / (double)sampleRate);
         }
 
         public bool ForbidSeeks { get; set; }
+        public bool ThrowOnDisposedWaveFormat { get; set; }
         public Action? OnSeek { get; set; }
         public int SeekCount => Volatile.Read(ref _seekCount);
         public int DisposeCount => Volatile.Read(ref _disposeCount);
         public ManualResetEventSlim DisposedSignal { get; } = new(false);
-        public WaveFormat WaveFormat { get; }
+        public WaveFormat WaveFormat =>
+            ThrowOnDisposedWaveFormat && Volatile.Read(ref _disposeCount) > 0
+                ? throw new ObjectDisposedException(nameof(SeekRejectingAudioSource))
+                : _waveFormat;
         public TimeSpan TotalTime { get; }
 
         public TimeSpan CurrentTime

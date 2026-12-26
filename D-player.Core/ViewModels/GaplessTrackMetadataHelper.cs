@@ -1,4 +1,3 @@
-using System.IO;
 using DPlayer.Models;
 using DPlayer.Services;
 
@@ -102,7 +101,8 @@ internal static class GaplessTrackMetadataHelper
         if (string.IsNullOrWhiteSpace(existing.Title))
             return true;
 
-        return string.Equals(existing.Title, existing.FilePath, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(existing.Title, Path.GetFileNameWithoutExtension(existing.FilePath), StringComparison.OrdinalIgnoreCase);
+        return !string.IsNullOrWhiteSpace(existing.FilePath)
+            && (string.Equals(existing.Title, existing.FilePath, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(existing.Title, TrackLocator.GetDisplayFileName(existing.FilePath), StringComparison.OrdinalIgnoreCase));
     }
 }

@@ -220,11 +220,18 @@ public sealed class AtlMetadataReader : ITrackMetadataReader, IMetadataOnlyTrack
 
     private static byte[]? TryGetEmbeddedArt(ATL.Track atlTrack)
     {
-        if (atlTrack.EmbeddedPictures.Count == 0)
-            return null;
+        try
+        {
+            if (atlTrack.EmbeddedPictures.Count == 0)
+                return null;
 
-        var data = atlTrack.EmbeddedPictures[0].PictureData;
-        return data is { Length: > 0 } ? data : null;
+            var data = atlTrack.EmbeddedPictures[0].PictureData;
+            return data is { Length: > 0 } ? data : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static byte[]? TryReadEmbeddedArt(string audioFilePath)

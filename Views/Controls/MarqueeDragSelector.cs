@@ -246,14 +246,7 @@ internal sealed class MarqueeDragSelector : IDisposable
 
     private (double Width, double Height) GetViewportSize()
     {
-        var sv = _scrollViewer ??= VisualTreeHelpers.FindVisualChild<ScrollViewer>(_listBox);
-        if (sv is not null && sv.ViewportWidth > 0 && sv.ViewportHeight > 0)
-        {
-            var width = sv.ComputedVerticalScrollBarVisibility == Visibility.Visible
-                ? Math.Max(0, _listBox.ActualWidth - SystemParameters.VerticalScrollBarWidth)
-                : _listBox.ActualWidth;
-            return (width, _listBox.ActualHeight);
-        }
+        // 全局 ScrollViewer 采用悬浮叠层滚动条，不再占用内容区宽度，框选直接对齐列表可见宽度。
         return (_listBox.ActualWidth, _listBox.ActualHeight);
     }
 

@@ -15,47 +15,6 @@
         <converters:BytesToBitmapImageConverter x:Key="BytesToBitmapImage"/>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
 
-        <!-- 歌词区悬浮叠层滚动条：内容区占满 100% 宽度保证与封面/标题严格居中，悬停或拖拽时显露滚动条 -->
-        <Style x:Key="OverlayLyricsScrollViewerStyle" TargetType="ScrollViewer">
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ScrollViewer">
-                        <Grid Background="{TemplateBinding Background}">
-                            <ScrollContentPresenter x:Name="PART_ScrollContentPresenter"
-                                                    CanContentScroll="{TemplateBinding CanContentScroll}"
-                                                    CanHorizontallyScroll="False"
-                                                    CanVerticallyScroll="False"
-                                                    ContentTemplate="{TemplateBinding ContentTemplate}"
-                                                    Content="{TemplateBinding Content}"
-                                                    Margin="{TemplateBinding Padding}"
-                                                    TextOptions.TextHintingMode="Fixed"/>
-                            <ScrollBar x:Name="PART_VerticalScrollBar"
-                                       AutomationProperties.AutomationId="VerticalScrollBar"
-                                       HorizontalAlignment="Right"
-                                       VerticalAlignment="Stretch"
-                                       Margin="0,4,1,4"
-                                       Focusable="False"
-                                       IsTabStop="False"
-                                       Opacity="0"
-                                       Minimum="0"
-                                       Maximum="{TemplateBinding ScrollableHeight}"
-                                       ViewportSize="{TemplateBinding ViewportHeight}"
-                                       Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
-                                       Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/>
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="PART_VerticalScrollBar" Property="Opacity" Value="0.85"/>
-                            </Trigger>
-                            <Trigger SourceName="PART_VerticalScrollBar" Property="IsMouseCaptureWithin" Value="True">
-                                <Setter TargetName="PART_VerticalScrollBar" Property="Opacity" Value="1.0"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
         <!-- 收起态展开按钮（保留轻量样式） -->
         <Style x:Key="CoverToggleButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Width" Value="24"/>
@@ -260,7 +219,7 @@
                               HorizontalScrollBarVisibility="Disabled"
                               Focusable="False">
                     <ScrollViewer.Style>
-                        <Style TargetType="ScrollViewer">
+                        <Style TargetType="ScrollViewer" BasedOn="{StaticResource {x:Type ScrollViewer}}">
                             <Setter Property="Visibility" Value="Visible"/>
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsCoverCollapsed}" Value="True">
@@ -543,7 +502,6 @@
 
                     <ScrollViewer x:Name="LyricsScrollViewer"
                                   Grid.Row="1"
-                                  Style="{StaticResource OverlayLyricsScrollViewerStyle}"
                                   Background="Transparent"
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled"

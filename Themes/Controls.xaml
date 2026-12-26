@@ -513,29 +513,35 @@
         </Setter>
     </Style>
 
-    <!-- ScrollBar：纤细柔和半透圆角滑条（隐藏箭头按钮） -->
+    <!-- ScrollBar：纤细柔和悬浮圆角滑条（10px 透明抓取热区，默认 4px 细条，悬停/拖拽柔扩至 6px） -->
     <Style TargetType="ScrollBar">
         <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="Width" Value="8"/>
+        <Setter Property="Width" Value="10"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ScrollBar">
                     <Grid Background="Transparent">
                         <Track x:Name="PART_Track" IsDirectionReversed="True">
                             <Track.Thumb>
-                                <Thumb>
+                                <Thumb Cursor="Hand">
                                     <Thumb.Template>
                                         <ControlTemplate TargetType="Thumb">
-                                            <Border x:Name="thumb"
-                                                    Background="{DynamicResource BorderInteractiveBrush}"
-                                                    CornerRadius="4"
-                                                    Margin="2"/>
+                                            <Border Background="Transparent">
+                                                <Border x:Name="thumb"
+                                                        Background="{DynamicResource BorderInteractiveBrush}"
+                                                        CornerRadius="2"
+                                                        Margin="3,2"/>
+                                            </Border>
                                             <ControlTemplate.Triggers>
                                                 <Trigger Property="IsMouseOver" Value="True">
                                                     <Setter TargetName="thumb" Property="Background" Value="{DynamicResource ForegroundDisabled}"/>
+                                                    <Setter TargetName="thumb" Property="CornerRadius" Value="3"/>
+                                                    <Setter TargetName="thumb" Property="Margin" Value="2,2"/>
                                                 </Trigger>
                                                 <Trigger Property="IsDragging" Value="True">
                                                     <Setter TargetName="thumb" Property="Background" Value="{DynamicResource ForegroundSecondary}"/>
+                                                    <Setter TargetName="thumb" Property="CornerRadius" Value="3"/>
+                                                    <Setter TargetName="thumb" Property="Margin" Value="2,2"/>
                                                 </Trigger>
                                             </ControlTemplate.Triggers>
                                         </ControlTemplate>
@@ -550,26 +556,32 @@
         <Style.Triggers>
             <Trigger Property="Orientation" Value="Horizontal">
                 <Setter Property="Width" Value="Auto"/>
-                <Setter Property="Height" Value="8"/>
+                <Setter Property="Height" Value="10"/>
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="ScrollBar">
                             <Grid Background="Transparent">
                                 <Track x:Name="PART_Track" IsDirectionReversed="False">
                                     <Track.Thumb>
-                                        <Thumb>
+                                        <Thumb Cursor="Hand">
                                             <Thumb.Template>
                                                 <ControlTemplate TargetType="Thumb">
-                                                    <Border x:Name="thumb"
-                                                            Background="{DynamicResource BorderInteractiveBrush}"
-                                                            CornerRadius="4"
-                                                            Margin="2"/>
+                                                    <Border Background="Transparent">
+                                                        <Border x:Name="thumb"
+                                                                Background="{DynamicResource BorderInteractiveBrush}"
+                                                                CornerRadius="2"
+                                                                Margin="2,3"/>
+                                                    </Border>
                                                     <ControlTemplate.Triggers>
                                                         <Trigger Property="IsMouseOver" Value="True">
                                                             <Setter TargetName="thumb" Property="Background" Value="{DynamicResource ForegroundDisabled}"/>
+                                                            <Setter TargetName="thumb" Property="CornerRadius" Value="3"/>
+                                                            <Setter TargetName="thumb" Property="Margin" Value="2,2"/>
                                                         </Trigger>
                                                         <Trigger Property="IsDragging" Value="True">
                                                             <Setter TargetName="thumb" Property="Background" Value="{DynamicResource ForegroundSecondary}"/>
+                                                            <Setter TargetName="thumb" Property="CornerRadius" Value="3"/>
+                                                            <Setter TargetName="thumb" Property="Margin" Value="2,2"/>
                                                         </Trigger>
                                                     </ControlTemplate.Triggers>
                                                 </ControlTemplate>
@@ -583,6 +595,111 @@
                 </Setter>
             </Trigger>
         </Style.Triggers>
+    </Style>
+
+    <!-- ScrollViewer 隐式样式：全应用统一悬浮叠层隐藏式滚动条（不占内容区宽度，平时隐藏，悬停或拖拽平滑显现） -->
+    <Style TargetType="ScrollViewer">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ScrollViewer">
+                    <Grid Background="{TemplateBinding Background}">
+                        <ScrollContentPresenter x:Name="PART_ScrollContentPresenter"
+                                                CanContentScroll="{TemplateBinding CanContentScroll}"
+                                                CanHorizontallyScroll="False"
+                                                CanVerticallyScroll="False"
+                                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                Content="{TemplateBinding Content}"
+                                                Margin="{TemplateBinding Padding}"/>
+                        <ScrollBar x:Name="PART_VerticalScrollBar"
+                                   AutomationProperties.AutomationId="VerticalScrollBar"
+                                   Orientation="Vertical"
+                                   HorizontalAlignment="Right"
+                                   VerticalAlignment="Stretch"
+                                   Margin="0,4,1,4"
+                                   Focusable="False"
+                                   IsTabStop="False"
+                                   Cursor="Arrow"
+                                   Opacity="0.90"
+                                   Minimum="0"
+                                   Maximum="{TemplateBinding ScrollableHeight}"
+                                   ViewportSize="{TemplateBinding ViewportHeight}"
+                                   Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                   Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/>
+                        <ScrollBar x:Name="PART_HorizontalScrollBar"
+                                   AutomationProperties.AutomationId="HorizontalScrollBar"
+                                   Orientation="Horizontal"
+                                   HorizontalAlignment="Stretch"
+                                   VerticalAlignment="Bottom"
+                                   Margin="4,0,4,1"
+                                   Focusable="False"
+                                   IsTabStop="False"
+                                   Cursor="Arrow"
+                                   Opacity="0.90"
+                                   Minimum="0"
+                                   Maximum="{TemplateBinding ScrollableWidth}"
+                                   ViewportSize="{TemplateBinding ViewportWidth}"
+                                   Value="{Binding HorizontalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                   Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="False"/>
+                                <Condition SourceName="PART_VerticalScrollBar" Property="IsMouseCaptureWithin" Value="False"/>
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="PART_VerticalScrollBar" Property="Opacity" Value="0"/>
+                            <MultiTrigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="PART_VerticalScrollBar"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         To="0"
+                                                         Duration="0:0:0.24"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </MultiTrigger.EnterActions>
+                            <MultiTrigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="PART_VerticalScrollBar"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         To="0.90"
+                                                         Duration="0:0:0.14"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </MultiTrigger.ExitActions>
+                        </MultiTrigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="False"/>
+                                <Condition SourceName="PART_HorizontalScrollBar" Property="IsMouseCaptureWithin" Value="False"/>
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="PART_HorizontalScrollBar" Property="Opacity" Value="0"/>
+                            <MultiTrigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="PART_HorizontalScrollBar"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         To="0"
+                                                         Duration="0:0:0.24"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </MultiTrigger.EnterActions>
+                            <MultiTrigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="PART_HorizontalScrollBar"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         To="0.90"
+                                                         Duration="0:0:0.14"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </MultiTrigger.ExitActions>
+                        </MultiTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <!-- ProgressBar：圆角玻璃槽 + SeekFillBrush 渐变进度条 -->

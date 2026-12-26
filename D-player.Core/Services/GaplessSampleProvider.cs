@@ -1,7 +1,6 @@
-using System.IO;
 using NAudio.Wave;
 using DPlayer.Models;
-using DPlayer.Services.ReplayGain;
+using DPlayer.Services.Audio;
 
 namespace DPlayer.Services;
 
@@ -19,20 +18,14 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
 {
     private static long s_transitionSeq;
 
-    private static readonly ReplayGainConfig DisabledConfig =
-        ReplayGainConfig.Create(ReplayGainMode.Off, 0.0, 0.0, true);
-
     private readonly int _channels;
+    private readonly GaplessReplayGainTracker _gainTracker;
     private Action<Track>? _onTransitioned;
     private Action<Track, long, long>? _onSlotTransitioned;
 
     private GaplessSlot? _activeSlot;
     private GaplessSlot? _nextSlot;
     private Track _lastKnownTrack;
-    private VersionedReplayGainConfig _latestConfig;
-    private float _currentLinearGain;
-    private float _rampTargetGain;
-    private int _rampFramesRemaining;
     private int _disposed;
 
     public GaplessSampleProvider(
@@ -53,15 +46,15 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
         _channels = Math.Max(1, WaveFormat.Channels);
         _onTransitioned = onTransitioned;
 
-        var initialCfg = initialReplayGainConfig ?? DisabledConfig;
-        _latestConfig = new VersionedReplayGainConfig(initialReplayGainConfigVersion, initialCfg);
-        var initialGainState = CreateGainState(initialCfg, initialTrackData, initialPreferAlbumGain, initialReplayGainConfigVersion);
+        var initialCfg = initialReplayGainConfig ?? GaplessReplayGainTracker.DefaultDisabledConfig;
+        var initialGainState = GaplessSlot.CreateGainState(
+            initialCfg, initialTrackData, initialPreferAlbumGain, initialReplayGainConfigVersion);
         var initialSlot = new GaplessSlot(
             initialTrack, initialSource, initialProvider, version: 0, initialTransitionSeq, initialGainState);
         _activeSlot = initialSlot;
         _lastKnownTrack = initialSlot.ActualTrack;
-        _currentLinearGain = initialGainState.TargetLinearGain;
-        _rampTargetGain = _currentLinearGain;
+        _gainTracker = new GaplessReplayGainTracker(
+            WaveFormat.SampleRate, _channels, initialCfg, initialReplayGainConfigVersion, initialGainState.TargetLinearGain);
     }
 
     public WaveFormat WaveFormat { get; }
@@ -105,17 +98,69 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
         if (!IsFormatCompatible(WaveFormat, candidateProvider.WaveFormat))
             return false;
 
-        var effectiveCfg = ResolveConfigForSlot(replayGainConfig, replayGainConfigVersion);
-        var candidateGainState = CreateGainState(
+        var effectiveCfg = _gainTracker.ResolveForSlot(replayGainConfig, replayGainConfigVersion);
+        var candidateGainState = GaplessSlot.CreateGainState(
             effectiveCfg.Config, candidateTrackData, candidatePreferAlbumGain, effectiveCfg.Version);
         var slot = new GaplessSlot(
             candidateTrack, candidateSource, candidateProvider, version, transitionSeq: 0, candidateGainState);
-        var replaced = Interlocked.Exchange(ref _nextSlot, slot);
-        replaced?.ReleasePin();
+        ArmSlot(slot);
+        return true;
+    }
 
-        if (Volatile.Read(ref _disposed) != 0)
-            Interlocked.Exchange(ref _nextSlot, null)?.ReleasePin();
+    internal bool TrySnapshotActiveSlice(
+        out SharedAudioSourceHandle? handle,
+        out CueSliceMetadata metadata,
+        out WaveFormat format)
+    {
+        handle = null;
+        metadata = default;
+        format = WaveFormat;
+        if (!TryAcquireActivePin(out var slot))
+            return false;
+        try
+        {
+            if (slot.Source is not SlicedAudioSource slice)
+                return false;
 
+            handle = slice.SharedHandle;
+            metadata = slice.SliceMetadata;
+            format = slice.SharedHandle.SampleProvider.WaveFormat;
+            return true;
+        }
+        finally
+        {
+            slot.ReleasePin();
+        }
+    }
+
+    public bool TryArmContiguousNext(
+        Track candidateTrack,
+        SharedAudioSourceHandle expectedHandle,
+        long nextStartFrame,
+        long? nextEndFrame,
+        long version = 0,
+        ReplayGainConfig? replayGainConfig = null,
+        ReplayGainTrackData? candidateTrackData = null,
+        bool candidatePreferAlbumGain = false,
+        long replayGainConfigVersion = 0)
+    {
+        ArgumentNullException.ThrowIfNull(candidateTrack);
+        ArgumentNullException.ThrowIfNull(expectedHandle);
+
+        if (Volatile.Read(ref _disposed) != 0
+            || nextStartFrame < 0
+            || (nextEndFrame.HasValue && nextEndFrame.Value < nextStartFrame)
+            || !IsFormatCompatible(WaveFormat, expectedHandle.SampleProvider.WaveFormat))
+        {
+            return false;
+        }
+
+        var effectiveCfg = _gainTracker.ResolveForSlot(replayGainConfig, replayGainConfigVersion);
+        var candidateGainState = GaplessSlot.CreateGainState(
+            effectiveCfg.Config, candidateTrackData, candidatePreferAlbumGain, effectiveCfg.Version);
+        var slot = GaplessSlot.CreateContiguousHandoff(
+            candidateTrack, expectedHandle, nextStartFrame, nextEndFrame, version, candidateGainState);
+        ArmSlot(slot);
         return true;
     }
 
@@ -129,7 +174,7 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
     public TimeSpan TryGetCurrentTime()
     {
         if (!TryAcquireActivePin(out var slot)) return TimeSpan.Zero;
-        try { return ClampToDuration(slot.Source.CurrentTime, slot.ActualTrack.Duration); }
+        try { return slot.Source is null ? TimeSpan.Zero : ClampToDuration(slot.Source.CurrentTime, slot.ActualTrack.Duration); }
         catch (ObjectDisposedException) { return TimeSpan.Zero; }
         finally { slot.ReleasePin(); }
     }
@@ -161,9 +206,9 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
         try
         {
             TimeSpan pos;
-            try { pos = ClampToDuration(slot.Source.CurrentTime, slot.ActualTrack.Duration); }
+            try { pos = slot.Source is null ? TimeSpan.Zero : ClampToDuration(slot.Source.CurrentTime, slot.ActualTrack.Duration); }
             catch (ObjectDisposedException) { pos = TimeSpan.Zero; }
-            var state = ReconcileSlotConfig(slot);
+            var state = _gainTracker.Reconcile(slot);
             return (true, slot.ActualTrack, pos, slot.TransitionSeq, state.Data, state.PreferAlbumGain, state.Resolution);
         }
         finally { slot.ReleasePin(); }
@@ -176,7 +221,7 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
             return (false, ActiveTrack, ReplayGainTrackData.Empty, false, ReplayGainResolution.Disabled);
         try
         {
-            var state = ReconcileSlotConfig(slot);
+            var state = _gainTracker.Reconcile(slot);
             return (true, slot.ActualTrack, state.Data, state.PreferAlbumGain, state.Resolution);
         }
         finally { slot.ReleasePin(); }
@@ -196,41 +241,41 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
     internal ReplayGainResolution? UpdateReplayGainConfig(ReplayGainConfig config, long configVersion = 0)
     {
         ArgumentNullException.ThrowIfNull(config);
-        var effective = AdvanceLatestConfig(config, configVersion);
+        var effective = _gainTracker.Advance(config, configVersion);
         if (effective is null)
             return TryGetActiveResolution();
 
-        // 先更新预备槽位再更新活跃槽位；即使恰好落入切槽交接窗口，音频线程也会在切槽及 Read 时按 _latestConfig 补齐。
+        // 先更新预备槽位再更新活跃槽位；即使恰好落入切槽交接窗口，音频线程也会在切槽及 Read 时按最新配置补齐。
         if (TryAcquireSlotPin(ref _nextSlot, out var next))
-            try { ApplyConfigToSlot(next, effective); }
+            try { GaplessReplayGainTracker.ApplyConfig(next, effective); }
             finally { next.ReleasePin(); }
         if (!TryAcquireActivePin(out var active))
             return null;
-        try { return ApplyConfigToSlot(active, effective).Resolution; }
+        try { return GaplessReplayGainTracker.ApplyConfig(active, effective).Resolution; }
         finally { active.ReleasePin(); }
     }
 
     internal ReplayGainResolution? UpdateActiveReplayGainContext(ReplayGainConfig config, bool preferAlbumGain)
     {
         ArgumentNullException.ThrowIfNull(config);
-        var effective = ResolveConfigForMetadata(config);
+        var effective = _gainTracker.ResolveForMetadata(config);
         if (!TryAcquireActivePin(out var active))
             return null;
-        try { return active.UpdateGainState(s => CreateGainState(effective.Config, s.Data, preferAlbumGain, effective.Version)).Resolution; }
+        try { return active.UpdateGainState(s => GaplessSlot.CreateGainState(effective.Config, s.Data, preferAlbumGain, effective.Version)).Resolution; }
         finally { active.ReleasePin(); }
     }
 
-    /// <summary>尝试按大小写不敏感路径刷新当前预备槽位上下文（仅覆盖可见的 <c>_nextSlot</c>，配置始终对齐 <c>_latestConfig</c>）。</summary>
+    /// <summary>尝试按大小写不敏感路径刷新当前预备槽位上下文（仅覆盖可见的 <c>_nextSlot</c>，配置始终对齐最新配置）。</summary>
     internal void TryUpdateNextReplayGainContext(ReplayGainConfig config, string filePath, bool preferAlbumGain)
     {
         ArgumentNullException.ThrowIfNull(config);
         if (string.IsNullOrWhiteSpace(filePath) || !TryAcquireSlotPin(ref _nextSlot, out var next))
             return;
-        var effective = ResolveConfigForMetadata(config);
+        var effective = _gainTracker.ResolveForMetadata(config);
         try
         {
             if (PathsEqual(next.ActualTrack.FilePath, filePath))
-                next.UpdateGainState(s => CreateGainState(effective.Config, s.Data, preferAlbumGain, effective.Version));
+                next.UpdateGainState(s => GaplessSlot.CreateGainState(effective.Config, s.Data, preferAlbumGain, effective.Version));
         }
         finally { next.ReleasePin(); }
     }
@@ -244,13 +289,13 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
             return (false, null);
 
         var safeData = newData ?? ReplayGainTrackData.Empty;
-        var effective = ResolveConfigForMetadata(config);
+        var effective = _gainTracker.ResolveForMetadata(config);
         if (TryAcquireSlotPin(ref _nextSlot, out var next))
         {
             try
             {
                 if (PathsEqual(next.ActualTrack.FilePath, filePath))
-                    next.UpdateGainState(s => CreateGainState(effective.Config, safeData, s.PreferAlbumGain, effective.Version));
+                    next.UpdateGainState(s => GaplessSlot.CreateGainState(effective.Config, safeData, s.PreferAlbumGain, effective.Version));
             }
             finally { next.ReleasePin(); }
         }
@@ -261,7 +306,7 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
         {
             if (!PathsEqual(active.ActualTrack.FilePath, filePath))
                 return (false, null);
-            return (true, active.UpdateGainState(s => CreateGainState(effective.Config, safeData, s.PreferAlbumGain, effective.Version)).Resolution);
+            return (true, active.UpdateGainState(s => GaplessSlot.CreateGainState(effective.Config, safeData, s.PreferAlbumGain, effective.Version)).Resolution);
         }
         finally { active.ReleasePin(); }
     }
@@ -272,8 +317,9 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
             return false;
         if (string.Equals(left, right, StringComparison.OrdinalIgnoreCase))
             return true;
-        try { return string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase); }
-        catch { return false; }
+        return TrackLocator.TryNormalizeKey(left, out var leftKey)
+            && TrackLocator.TryNormalizeKey(right, out var rightKey)
+            && string.Equals(leftKey, rightKey, StringComparison.OrdinalIgnoreCase);
     }
 
     public TimeSpan TrySeek(TimeSpan position)
@@ -281,6 +327,10 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
         if (!TryAcquireActivePin(out var slot)) return TimeSpan.Zero;
         try
         {
+            if (slot.Source is null) return TimeSpan.Zero;
+            if (slot.Source is SlicedAudioSource)
+                ClearContiguousNext();
+
             var target = ClampToDuration(position, slot.ActualTrack.Duration);
             slot.Source.CurrentTime = target;
             return ClampToDuration(slot.Source.CurrentTime, slot.ActualTrack.Duration);
@@ -292,7 +342,7 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
     public bool IsAtNaturalEnd(TimeSpan tolerance)
     {
         if (!TryAcquireActivePin(out var slot)) return false;
-        try { return slot.ActualTrack.Duration > TimeSpan.Zero && (slot.ActualTrack.Duration - slot.Source.CurrentTime) <= tolerance; }
+        try { return slot.Source is not null && slot.ActualTrack.Duration > TimeSpan.Zero && (slot.ActualTrack.Duration - slot.Source.CurrentTime) <= tolerance; }
         catch { return false; }
         finally { slot.ReleasePin(); }
     }
@@ -312,55 +362,59 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
             if (!TryAcquireActivePin(out var active))
                 break;
 
-            int read;
             try
             {
-                read = active.SampleProvider.Read(buffer.Slice(totalRead, aligned - totalRead));
+                if (active.SampleProvider is not { } activeProvider)
+                    break;
+
+                int read = activeProvider.Read(buffer.Slice(totalRead, aligned - totalRead));
+                if (read > 0)
+                {
+                    _gainTracker.ApplyToSlice(buffer.Slice(totalRead, read), _gainTracker.Reconcile(active).TargetLinearGain);
+                    totalRead += read;
+                    continue;
+                }
+
+                var next = Interlocked.Exchange(ref _nextSlot, null);
+                if (next is null)
+                    break;
+
+                if (Volatile.Read(ref _disposed) != 0)
+                {
+                    next.ReleasePin();
+                    break;
+                }
+
+                var promoted = next.IsContiguousHandoff
+                    ? next.TryPromoteContiguous(active, ReferenceEquals(Volatile.Read(ref _activeSlot), active))
+                    : next;
+                if (promoted is null)
+                    break;
+
+                long transitionSeq = Interlocked.Increment(ref s_transitionSeq);
+                promoted.SetTransitionSeq(transitionSeq);
+
+                var retired = Interlocked.Exchange(ref _activeSlot, promoted);
+                if (retired is null)
+                {
+                    Interlocked.Exchange(ref _activeSlot, null)?.ReleasePin();
+                    break;
+                }
+
+                // 切槽时先对齐最新配置再重置斜坡状态，确保 B 第 0 个采样即按最新目标增益生效且无跨曲拖影。
+                _gainTracker.ResetForTransition(_gainTracker.Reconcile(promoted).TargetLinearGain);
+                Volatile.Write(ref _lastKnownTrack, promoted.ActualTrack);
+
+                // 切槽回调在音频线程同步执行，确保 _syncContext.Post 按 FIFO 严格先于后续同线程 OnPlaybackStopped；
+                // 仅将可能阻塞的底层 COM 解码器释放卸载到线程池异步执行。
+                Volatile.Read(ref _onTransitioned)?.Invoke(promoted.ActualTrack);
+                Volatile.Read(ref _onSlotTransitioned)?.Invoke(promoted.ActualTrack, promoted.Version, transitionSeq);
+                ThreadPool.UnsafeQueueUserWorkItem(static s => s.ReleasePin(), retired, preferLocal: false);
             }
             finally
             {
                 active.ReleasePin();
             }
-
-            if (read > 0)
-            {
-                ApplyGainToSlice(buffer.Slice(totalRead, read), ReconcileSlotConfig(active).TargetLinearGain);
-                totalRead += read;
-                continue;
-            }
-
-            var next = Interlocked.Exchange(ref _nextSlot, null);
-            if (next is null)
-                break;
-
-            if (Volatile.Read(ref _disposed) != 0)
-            {
-                next.ReleasePin();
-                break;
-            }
-
-            long transitionSeq = Interlocked.Increment(ref s_transitionSeq);
-            next.SetTransitionSeq(transitionSeq);
-
-            var retired = Interlocked.Exchange(ref _activeSlot, next);
-            if (retired is null)
-            {
-                Interlocked.Exchange(ref _activeSlot, null)?.ReleasePin();
-                break;
-            }
-
-            // 切槽时先对齐 _latestConfig 再重置斜坡状态，确保 B 第 0 个采样即按最新目标增益生效且无跨曲拖影。
-            var nextGain = ReconcileSlotConfig(next).TargetLinearGain;
-            _currentLinearGain = nextGain;
-            _rampTargetGain = nextGain;
-            _rampFramesRemaining = 0;
-            Volatile.Write(ref _lastKnownTrack, next.ActualTrack);
-
-            // 切槽回调在音频线程同步执行，确保 _syncContext.Post 按 FIFO 严格先于后续同线程 OnPlaybackStopped；
-            // 仅将可能阻塞的底层 COM 解码器释放卸载到线程池异步执行。
-            Volatile.Read(ref _onTransitioned)?.Invoke(next.ActualTrack);
-            Volatile.Read(ref _onSlotTransitioned)?.Invoke(next.ActualTrack, next.Version, transitionSeq);
-            ThreadPool.UnsafeQueueUserWorkItem(static s => s.ReleasePin(), retired, preferLocal: false);
         }
 
         return totalRead;
@@ -397,64 +451,22 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
         return false;
     }
 
-    private void ApplyGainToSlice(Span<float> slice, float target)
+    private void ArmSlot(GaplessSlot slot)
     {
-        if (target != _rampTargetGain)
-        {
-            _rampTargetGain = target;
-            _rampFramesRemaining = _currentLinearGain == target ? 0 : Math.Max(1, WaveFormat.SampleRate / 100);
-        }
-        if (_currentLinearGain == 1.0f && target == 1.0f)
-            return;
-        if (_rampFramesRemaining <= 0 || _currentLinearGain == target)
-        {
-            _currentLinearGain = target;
-            _rampFramesRemaining = 0;
-            ReplayGainCalculator.ApplyConstant(slice, target);
-            return;
-        }
-        var readFrames = slice.Length / _channels;
-        _currentLinearGain = ReplayGainCalculator.ApplyRamp(slice, _channels, _currentLinearGain, target, _rampFramesRemaining);
-        if (readFrames >= _rampFramesRemaining) { _rampFramesRemaining = 0; _currentLinearGain = target; }
-        else _rampFramesRemaining -= readFrames;
+        Interlocked.Exchange(ref _nextSlot, slot)?.ReleasePin();
+        if (Volatile.Read(ref _disposed) != 0)
+            Interlocked.Exchange(ref _nextSlot, null)?.ReleasePin();
     }
 
-    private VersionedReplayGainConfig? AdvanceLatestConfig(ReplayGainConfig config, long configVersion)
+    private void ClearContiguousNext()
     {
-        while (true)
+        var current = Volatile.Read(ref _nextSlot);
+        if (current is { IsContiguousHandoff: true }
+            && ReferenceEquals(Interlocked.CompareExchange(ref _nextSlot, null, current), current))
         {
-            var current = Volatile.Read(ref _latestConfig);
-            if (configVersion > 0 && configVersion < current.Version) return null;
-            if (configVersion > 0 && configVersion == current.Version) return current;
-            var next = new VersionedReplayGainConfig(configVersion > 0 ? configVersion : current.Version + 1, config);
-            if (ReferenceEquals(Interlocked.CompareExchange(ref _latestConfig, next, current), current)) return next;
+            current.ReleasePin();
         }
     }
-
-    private VersionedReplayGainConfig ResolveConfigForSlot(ReplayGainConfig? config, long configVersion)
-    {
-        var latest = Volatile.Read(ref _latestConfig);
-        if (configVersion > 0)
-            return AdvanceLatestConfig(config ?? DisabledConfig, configVersion) ?? Volatile.Read(ref _latestConfig);
-        return latest.Version > 0 || config is null ? latest : new VersionedReplayGainConfig(0, config);
-    }
-
-    private VersionedReplayGainConfig ResolveConfigForMetadata(ReplayGainConfig config)
-    {
-        var latest = Volatile.Read(ref _latestConfig);
-        return latest.Version > 0 ? latest : new VersionedReplayGainConfig(0, config);
-    }
-
-    private SlotReplayGainState ReconcileSlotConfig(GaplessSlot slot)
-    {
-        var state = slot.GainState;
-        var latest = Volatile.Read(ref _latestConfig);
-        return state.ConfigVersion >= latest.Version ? state : ApplyConfigToSlot(slot, latest);
-    }
-
-    private static SlotReplayGainState ApplyConfigToSlot(GaplessSlot slot, VersionedReplayGainConfig latest) =>
-        slot.UpdateGainState(s => s.ConfigVersion >= latest.Version
-            ? s : CreateGainState(latest.Config, s.Data, s.PreferAlbumGain, latest.Version));
 
     private ReplayGainResolution? TryGetActiveResolution()
     {
@@ -463,101 +475,10 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
         finally { active.ReleasePin(); }
     }
 
-    private static SlotReplayGainState CreateGainState(
-        ReplayGainConfig? config, ReplayGainTrackData? data, bool preferAlbumGain, long configVersion)
-    {
-        var safeData = data ?? ReplayGainTrackData.Empty;
-        var resolution = config is null
-            ? ReplayGainResolution.Disabled
-            : ReplayGainCalculator.Compute(config, safeData, preferAlbumGain);
-        return new SlotReplayGainState(safeData, preferAlbumGain, resolution, resolution.LinearGain, configVersion);
-    }
-
     private static TimeSpan ClampToDuration(TimeSpan pos, TimeSpan total)
     {
         if (pos < TimeSpan.Zero) return TimeSpan.Zero;
         if (total > TimeSpan.Zero && pos > total) return total;
         return pos;
-    }
-
-    private sealed record VersionedReplayGainConfig(long Version, ReplayGainConfig Config);
-
-    private sealed record SlotReplayGainState(
-        ReplayGainTrackData Data,
-        bool PreferAlbumGain,
-        ReplayGainResolution Resolution,
-        float TargetLinearGain,
-        long ConfigVersion);
-
-    private sealed class GaplessSlot : IDisposable
-    {
-        private int _pinCount = 1;
-        private SlotReplayGainState _gainState;
-
-        public GaplessSlot(
-            Track track,
-            IAudioSource source,
-            ISampleProvider sampleProvider,
-            long version,
-            long transitionSeq,
-            SlotReplayGainState gainState)
-        {
-            ActualTrack = track with
-            {
-                Duration = source.TotalTime,
-                SampleRate = source.WaveFormat.SampleRate
-            };
-            Source = source;
-            SampleProvider = sampleProvider;
-            Version = version;
-            TransitionSeq = transitionSeq;
-            _gainState = gainState;
-        }
-
-        public Track ActualTrack { get; }
-        public IAudioSource Source { get; }
-        public ISampleProvider SampleProvider { get; }
-        public long Version { get; }
-        public long TransitionSeq { get; private set; }
-        public SlotReplayGainState GainState => Volatile.Read(ref _gainState);
-
-        public void SetTransitionSeq(long seq) => TransitionSeq = seq;
-
-        public SlotReplayGainState UpdateGainState(Func<SlotReplayGainState, SlotReplayGainState> updater)
-        {
-            while (true)
-            {
-                var current = Volatile.Read(ref _gainState);
-                var next = updater(current);
-                if (ReferenceEquals(current, next)
-                    || ReferenceEquals(Interlocked.CompareExchange(ref _gainState, next, current), current))
-                {
-                    return next;
-                }
-            }
-        }
-
-        public bool TryAcquirePin()
-        {
-            while (true)
-            {
-                int current = Volatile.Read(ref _pinCount);
-                if (current <= 0)
-                    return false;
-
-                if (Interlocked.CompareExchange(ref _pinCount, current + 1, current) == current)
-                    return true;
-            }
-        }
-
-        public void ReleasePin()
-        {
-            if (Interlocked.Decrement(ref _pinCount) == 0)
-            {
-                try { Source.Dispose(); } catch { }
-            }
-        }
-
-        void IDisposable.Dispose() => ReleasePin();
     }
 }

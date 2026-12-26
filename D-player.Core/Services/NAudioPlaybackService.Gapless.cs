@@ -1,4 +1,5 @@
 using DPlayer.Models;
+using DPlayer.Services.Audio;
 
 namespace DPlayer.Services;
 
@@ -91,6 +92,63 @@ public sealed partial class NAudioPlaybackService
             if (!armed)
                 armedSnapshot = null;
             return armed;
+        }
+    }
+
+    private ContiguousArmResult TryArmContiguousCandidateLocked(
+        PlaybackChain targetChain,
+        Track track,
+        SharedAudioSourceHandle expectedHandle,
+        long nextStartFrame,
+        long? nextEndFrame,
+        bool preferAlbumGain,
+        long version,
+        ReplayGainTrackData rgData,
+        out ReplayGainConfigSnapshot? armedSnapshot)
+    {
+        lock (_chainGate)
+        {
+            if (_disposed
+                || version != _nextTrackVersion
+                || !ReferenceEquals(_current, targetChain)
+                || targetChain.StopRequested)
+            {
+                armedSnapshot = null;
+                return ContiguousArmResult.Stale;
+            }
+
+            if (!targetChain.Gapless.TrySnapshotActiveSlice(out var currentHandle, out var currentSlice, out _)
+                || !ReferenceEquals(currentHandle, expectedHandle)
+                || !currentSlice.EndFrame.HasValue
+                || currentSlice.EndFrame.Value <= currentSlice.StartFrame
+                || currentSlice.EndFrame.Value != nextStartFrame)
+            {
+                armedSnapshot = null;
+                return ContiguousArmResult.FallbackToOpen;
+            }
+
+            armedSnapshot = EnsureLatestReplayGainConfigSnapshot();
+            var effectivePreferAlbum = GaplessSampleProvider.PathsEqual(_desiredNextTrack?.FilePath, track.FilePath)
+                ? _desiredNextPreferAlbumGain
+                : preferAlbumGain;
+
+            var armed = targetChain.Gapless.TryArmContiguousNext(
+                track,
+                expectedHandle,
+                nextStartFrame,
+                nextEndFrame,
+                version,
+                armedSnapshot.Config,
+                rgData,
+                effectivePreferAlbum,
+                armedSnapshot.Version);
+            if (!armed)
+            {
+                armedSnapshot = null;
+                return ContiguousArmResult.Stale;
+            }
+
+            return ContiguousArmResult.Armed;
         }
     }
 

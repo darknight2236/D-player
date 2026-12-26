@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using NAudio.Wave;
 using DPlayer.Models;
+using DPlayer.Services.Audio;
 
 namespace DPlayer.Services;
 
@@ -142,7 +143,7 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
 
     public NAudioPlaybackService()
         : this(
-            new MediaFoundationAudioSourceFactory(),
+            new CompositeAudioSourceFactory(),
             new WasapiAudioOutputFactory(new WasapiAudioDeviceManager()),
             // App.OnStartup 在 UI 线程解析本服务，因此 Current 一定非空；
             // 容错给一个新 SyncContext，避免单元测试场景 NRE。
@@ -153,7 +154,7 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
     [ActivatorUtilitiesConstructor]
     public NAudioPlaybackService(IAudioOutputFactory outputFactory, IReplayGainService? replayGainService = null)
         : this(
-            new MediaFoundationAudioSourceFactory(),
+            new CompositeAudioSourceFactory(),
             outputFactory,
             SynchronizationContext.Current ?? new SynchronizationContext(),
             replayGainService)
@@ -182,7 +183,7 @@ public sealed partial class NAudioPlaybackService : IPlaybackService
             () => Volatile.Read(ref _current), () => _state == PlayState.Playing, pos => RaiseOnUIThread(PositionChanged, pos));
         _nextTrackPreparer = new GaplessNextTrackPreparer(
             sourceFactory, ResolveReplayGainData, EnsureLatestReplayGainConfigSnapshot,
-            ClearNextIfVersionCurrent, TryArmCandidateLocked);
+            ClearNextIfVersionCurrent, TryArmCandidateLocked, TryArmContiguousCandidateLocked);
         _chainFactory = new PlaybackChainFactory(
             sourceFactory, outputFactory, OnChainGaplessTransitioned,
             (chain, data) => { if (ReferenceEquals(Volatile.Read(ref _current), chain)) RaiseOnUIThread(SpectrumDataAvailable, data); },

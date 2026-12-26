@@ -1,4 +1,3 @@
-using System.IO;
 using DPlayer.Models;
 
 namespace DPlayer.Services;
@@ -301,17 +300,8 @@ internal sealed class PlaybackReplayGainBridge : IDisposable
         if (updatedPaths.Contains(path))
             return true;
 
-        string? normalized = null;
-        try
-        {
-            normalized = Path.GetFullPath(path).ToUpperInvariant();
-        }
-        catch
-        {
-            // 忽略非法路径并回退到字符串匹配。
-        }
-
-        if (normalized is not null && updatedPaths.Contains(normalized))
+        var normalized = TrackLocator.NormalizeUpperKey(path);
+        if (updatedPaths.Contains(normalized))
             return true;
 
         if (updatedPaths is HashSet<string> hashSet

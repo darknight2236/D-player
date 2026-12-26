@@ -165,6 +165,40 @@ public sealed class SlicedAudioSourceTests : IDisposable
         Assert.Equal(1067L, CompositeAudioSourceFactory.CueFramesToSampleFrames(1, 80000));
     }
 
+    [Fact]
+    public void SlicedAudioSource_CurrentTimeSetter_ReadsBackTailClampedSeekPosition_AndNoOpsAfterDispose()
+    {
+        const int sampleRate = 8000;
+        const int channels = 1;
+        const int totalFrames = sampleRate * 2; // 2.0s; tail guard = last 0.25s (frame >= 14000)
+        var samples = BuildRampSamples(totalFrames, channels);
+
+        // Final open-ended slice starting at 1.0s (75 cue frames)
+        var openInner = new SeekCountingAudioSource(samples, sampleRate, channels, tailGuardFrames: sampleRate / 4);
+        var openSlice = new SlicedAudioSource(openInner, @"C:\fake\tail.ogg", startCueFrames: 75, endCueFrames: null);
+        Assert.Equal(TimeSpan.FromSeconds(1), openSlice.TotalTime);
+
+        openSlice.CurrentTime = TimeSpan.FromSeconds(0.90); // hits inner tail guard -> inner jumps to EOF
+        Assert.Equal(openSlice.TotalTime, openSlice.CurrentTime);
+        Assert.Equal(0, openSlice.ToSampleProvider().Read(new float[64]));
+
+        int seeksBeforeDispose = openInner.SeekCount;
+        openSlice.Dispose();
+        openSlice.CurrentTime = TimeSpan.FromSeconds(0.25); // must be a safe no-op after Dispose
+        Assert.Equal(seeksBeforeDispose, openInner.SeekCount);
+        Assert.Equal(openSlice.TotalTime, openSlice.CurrentTime);
+
+        // Bounded slice ending at inner EOF
+        var boundedInner = new SeekCountingAudioSource(samples, sampleRate, channels, tailGuardFrames: sampleRate / 4);
+        using var boundedSlice = new SlicedAudioSource(boundedInner, @"C:\fake\tail.ogg", startCueFrames: 75, endCueFrames: 150);
+        Assert.Equal(TimeSpan.FromSeconds(1), boundedSlice.TotalTime);
+
+        boundedSlice.CurrentTime = TimeSpan.FromSeconds(0.90); // inner jumps to EOF -> slice ends immediately
+        Assert.Equal(boundedSlice.TotalTime, boundedSlice.CurrentTime);
+        Assert.True(boundedSlice.IsAtSliceEnd);
+        Assert.Equal(0, boundedSlice.ToSampleProvider().Read(new float[64]));
+    }
+
     private static float[] BuildRampSamples(int frames, int channels)
     {
         var data = new float[frames * channels];
@@ -215,12 +249,14 @@ public sealed class SlicedAudioSourceTests : IDisposable
     {
         private readonly float[] _samples;
         private readonly int _channels;
+        private readonly long _tailGuardFrames;
         private long _cursorFrame;
 
-        public SeekCountingAudioSource(float[] samples, int sampleRate, int channels)
+        public SeekCountingAudioSource(float[] samples, int sampleRate, int channels, long tailGuardFrames = 0)
         {
             _samples = samples;
             _channels = channels;
+            _tailGuardFrames = tailGuardFrames;
             WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, channels);
             TotalSampleFrames = samples.Length / channels;
             TotalTime = TimeSpan.FromSeconds(TotalSampleFrames / (double)sampleRate);
@@ -238,7 +274,10 @@ public sealed class SlicedAudioSourceTests : IDisposable
             set
             {
                 SeekCount++;
-                _cursorFrame = Math.Clamp(value, 0, TotalSampleFrames);
+                var clamped = Math.Clamp(value, 0, TotalSampleFrames);
+                if (_tailGuardFrames > 0 && clamped >= Math.Max(1L, TotalSampleFrames - _tailGuardFrames))
+                    clamped = TotalSampleFrames;
+                _cursorFrame = clamped;
             }
         }
 

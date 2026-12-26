@@ -10,6 +10,7 @@ internal sealed class SlicedAudioSource : IAudioSource
     private readonly int _sampleRate;
     private readonly long _startFrame;
     private readonly long? _sliceFrames;
+    private readonly long? _knownTotalFrames;
     private readonly TimeSpan _startTime;
     private readonly SlicedSampleProvider _sampleProvider;
 
@@ -37,6 +38,7 @@ internal sealed class SlicedAudioSource : IAudioSource
             _startTime = TimeSpan.FromSeconds(_startFrame / (double)_sampleRate);
             SliceMetadata = new CueSliceMetadata(physicalAudioPath, _startFrame, endFrame);
             (_sliceFrames, TotalTime) = ComputeEffectiveBounds(_handle, _sampleRate, _startFrame, endFrame, _startTime);
+            _knownTotalFrames = ComputeKnownTotalFrames(_handle, _startFrame, _sliceFrames);
             _sampleProvider = new SlicedSampleProvider(this);
 
             if (_startFrame > 0)
@@ -66,6 +68,7 @@ internal sealed class SlicedAudioSource : IAudioSource
         _startTime = TimeSpan.FromSeconds(_startFrame / (double)_sampleRate);
         SliceMetadata = new CueSliceMetadata(physicalAudioPath, _startFrame, normalizedEnd);
         (_sliceFrames, TotalTime) = ComputeEffectiveBounds(_handle, _sampleRate, _startFrame, normalizedEnd, _startTime);
+        _knownTotalFrames = ComputeKnownTotalFrames(_handle, _startFrame, _sliceFrames);
         _sampleProvider = new SlicedSampleProvider(this);
         // Contiguous handoff: zero seeks; stream sits directly at startFrame.
     }
@@ -84,13 +87,22 @@ internal sealed class SlicedAudioSource : IAudioSource
         {
             long rel = Volatile.Read(ref _relativeFramesRead);
             if (_sliceFrames.HasValue)
+            {
                 rel = Math.Min(rel, _sliceFrames.Value);
+            }
+            else if (_knownTotalFrames.HasValue && rel >= _knownTotalFrames.Value)
+            {
+                return TotalTime;
+            }
 
             var ticks = TimeSpan.FromSeconds(Math.Max(0L, rel) / (double)_sampleRate).Ticks;
             return TimeSpan.FromTicks(Math.Clamp(ticks, 0L, Math.Max(0L, TotalTime.Ticks)));
         }
         set
         {
+            if (Volatile.Read(ref _disposed) != 0)
+                return;
+
             var clamped = TimeSpan.FromTicks(Math.Clamp(value.Ticks, 0L, Math.Max(0L, TotalTime.Ticks)));
             long targetRelFrame = (long)Math.Round(clamped.TotalSeconds * _sampleRate);
             if (_sliceFrames.HasValue)
@@ -100,7 +112,9 @@ internal sealed class SlicedAudioSource : IAudioSource
             if (_handle.AudioSource is ISampleFrameSeekable seekable)
             {
                 seekable.PositionSampleFrame = targetAbsFrame;
-                Volatile.Write(ref _relativeFramesRead, targetRelFrame);
+                long maxRelFrame = _sliceFrames ?? Math.Max(0L, seekable.TotalSampleFrames - _startFrame);
+                long actualRelFrame = Math.Clamp(seekable.PositionSampleFrame - _startFrame, 0L, maxRelFrame);
+                Volatile.Write(ref _relativeFramesRead, actualRelFrame);
                 return;
             }
 
@@ -192,6 +206,16 @@ internal sealed class SlicedAudioSource : IAudioSource
         }
 
         return (rawFrames, TimeSpan.FromSeconds(rawFrames / (double)sampleRate));
+    }
+
+    private static long? ComputeKnownTotalFrames(SharedAudioSourceHandle handle, long startFrame, long? sliceFrames)
+    {
+        if (sliceFrames.HasValue)
+            return sliceFrames.Value;
+
+        return handle.AudioSource is ISampleFrameSeekable seekable
+            ? Math.Max(0L, seekable.TotalSampleFrames - startFrame)
+            : null;
     }
 
     private sealed class SlicedSampleProvider(SlicedAudioSource owner) : ISampleProvider

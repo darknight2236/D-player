@@ -14,3 +14,9 @@ internal interface IAudioSourceFactory
 {
     IAudioSource Create(string path);
 }
+
+internal interface ISampleFrameSeekable
+{
+    long TotalSampleFrames { get; }
+    long PositionSampleFrame { get; set; }
+}

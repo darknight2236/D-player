@@ -93,7 +93,7 @@ public partial class PlaylistView
 
     private void QueueList_PreviewMouseMove(object sender, MouseEventArgs e)
     {
-        if (_vm is null) return;
+        if (_vm is null || _vm.IsSmartPlaylist) { _dragStartPoint = null; return; }
         if (_dragStartPoint is null) return;
         if (e.LeftButton != MouseButtonState.Pressed) { _dragStartPoint = null; return; }
 
@@ -141,7 +141,7 @@ public partial class PlaylistView
 
     private void QueueList_DragOver(object sender, DragEventArgs e)
     {
-        if (_vm is null) { e.Effects = DragDropEffects.None; e.Handled = true; return; }
+        if (_vm is null || _vm.IsSmartPlaylist) { e.Effects = DragDropEffects.None; e.Handled = true; return; }
 
         if (e.Data.GetDataPresent(QueueItemsFormat))
         {
@@ -174,7 +174,7 @@ public partial class PlaylistView
     {
         try
         {
-            if (_vm is null) return;
+            if (_vm is null || _vm.IsSmartPlaylist) return;
 
             if (e.Data.GetDataPresent(QueueItemsFormat))
             {
@@ -206,6 +206,12 @@ public partial class PlaylistView
 
     private void Root_DragEnter(object sender, DragEventArgs e)
     {
+        if (_vm?.IsSmartPlaylist == true)
+        {
+            ClearCachedExternalDrop();
+            return;
+        }
+
         // 仅在拖入"至少含 1 个白名单音频或播放列表文件"的文件集合时高亮；
         // 文件夹 / 全非音频且无播放列表文件 / 内部重排（QueueItemsFormat）都不亮。
         if (e.Data.GetDataPresent(QueueItemsFormat) || !e.Data.GetDataPresent(DataFormats.FileDrop))
@@ -222,6 +228,13 @@ public partial class PlaylistView
 
     private void Root_DragOver(object sender, DragEventArgs e)
     {
+        if (_vm is null || _vm.IsSmartPlaylist)
+        {
+            e.Effects = DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
+
         // DragEnter 已处理高亮与分类缓存；此处仅设 Effects 防止默认拒绝
         if (e.Data.GetDataPresent(QueueItemsFormat))
         {
@@ -250,8 +263,14 @@ public partial class PlaylistView
 
         try
         {
+            if (_vm is null || _vm.IsSmartPlaylist)
+            {
+                e.Handled = true;
+                return;
+            }
+
             // 2) 内部重排：QueueList_Drop 已 Handled=true，此处不会到；保险起见早退
-            if (e.Handled || e.Data.GetDataPresent(QueueItemsFormat) || _vm is null)
+            if (e.Handled || e.Data.GetDataPresent(QueueItemsFormat))
                 return;
 
             // 3) 外部文件落在 Border 内但 ListBox 之外（如工具栏 gutter）—— 当作末尾入队
@@ -291,7 +310,7 @@ public partial class PlaylistView
 
     private void DropExternalPaths(CachedExternalDrop cached)
     {
-        if (_vm is null) return;
+        if (_vm is null || _vm.IsSmartPlaylist) return;
 
         if (cached.AudioPaths.Count > 0)
             _vm.DropExternalFilesCommand.Execute(cached.AudioPaths);

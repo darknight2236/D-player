@@ -25,7 +25,7 @@ public partial class AddToPlaylistDialog : Window
         NewNameBox.Text = "新歌单";
         PlaylistList.ItemsSource = playlists;
 
-        var firstSelectable = playlists.FirstOrDefault(p => !p.HasSourceFolder);
+        var firstSelectable = playlists.FirstOrDefault(p => p.CanManualAppend);
         PlaylistList.SelectedItem = firstSelectable;
         JoinButton.IsEnabled = firstSelectable is not null;
         EmptyText.Visibility =
@@ -62,7 +62,7 @@ public partial class AddToPlaylistDialog : Window
     private void PlaylistList_SelectionChanged(
         object sender, SelectionChangedEventArgs e)
         => JoinButton.IsEnabled =
-            PlaylistList.SelectedItem is PlaylistViewModel { HasSourceFolder: false };
+            PlaylistList.SelectedItem is PlaylistViewModel { CanManualAppend: true };
 
     private void PlaylistList_MouseDoubleClick(
         object sender, MouseButtonEventArgs e)
@@ -71,14 +71,14 @@ public partial class AddToPlaylistDialog : Window
         if (ItemsControl.ContainerFromElement(
                 PlaylistList, e.OriginalSource as DependencyObject) is null)
             return;
-        if (PlaylistList.SelectedItem is PlaylistViewModel { HasSourceFolder: false })
+        if (PlaylistList.SelectedItem is PlaylistViewModel { CanManualAppend: true })
             AcceptSelected();
     }
 
     private void PlaylistList_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter) return;
-        if (PlaylistList.SelectedItem is not PlaylistViewModel { HasSourceFolder: false })
+        if (PlaylistList.SelectedItem is not PlaylistViewModel { CanManualAppend: true })
             return;
         AcceptSelected();
         e.Handled = true;
@@ -88,7 +88,7 @@ public partial class AddToPlaylistDialog : Window
 
     private void AcceptSelected()
     {
-        if (PlaylistList.SelectedItem is not PlaylistViewModel { HasSourceFolder: false } target)
+        if (PlaylistList.SelectedItem is not PlaylistViewModel { CanManualAppend: true } target)
             return;
         Result = new AddToPlaylistResult(target, null);
         DialogResult = true;

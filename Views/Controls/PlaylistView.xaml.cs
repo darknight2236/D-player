@@ -33,6 +33,7 @@ public partial class PlaylistView : UserControl
     }
 
     private const double MinExpandedToolbarThreshold = 456.0;
+    private const double MinSmartExpandedToolbarThreshold = 96.0;
     private const double CompactButtonSize = 28.0;
     private const double ExpandedIconSize = 12.0;
     private const double CompactIconSize = 14.0;
@@ -43,6 +44,7 @@ public partial class PlaylistView : UserControl
 
     /// <summary>首次可见完整态测算出的单行展开阈值（缓存后不再受收缩态影响）。</summary>
     private double _expandedActionsRequiredWidth;
+    private double _expandedSmartActionsRequiredWidth;
 
     private ToolbarLayoutMode _toolbarLayoutMode;
     private bool _queueGeneratorHooked;
@@ -98,6 +100,7 @@ public partial class PlaylistView : UserControl
         {
             _vm.PropertyChanged += OnVmPropertyChanged;
             _vm.Queue.CollectionChanged += OnQueueChanged;
+            _toolbarLayoutMode = ToolbarLayoutMode.Unknown;
             // 初次绑定时合并刷新一次
             ScheduleRefreshCurrentIndicator();
             ScheduleToolbarResponsiveRefresh();
@@ -110,8 +113,11 @@ public partial class PlaylistView : UserControl
             e.PropertyName == nameof(PlaylistViewModel.IsActivePlaylist) ||
             e.PropertyName == nameof(PlaylistViewModel.IsCurrentTrackHighlighted))
             ScheduleRefreshCurrentIndicator();
-        else if (e.PropertyName == nameof(PlaylistViewModel.HasSourceFolder))
+        else if (e.PropertyName is nameof(PlaylistViewModel.HasSourceFolder) or nameof(PlaylistViewModel.IsSmartPlaylist))
+        {
+            _toolbarLayoutMode = ToolbarLayoutMode.Unknown;
             ScheduleToolbarResponsiveRefresh();
+        }
     }
 
     private void ToolbarActionsPanel_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -123,43 +129,56 @@ public partial class PlaylistView : UserControl
             System.Windows.Threading.DispatcherPriority.Loaded);
 
     private (Button Button, Path Icon, TextBlock Label)[] GetToolbarItems() =>
-    [
-        (AddTrackButton, AddTrackIcon, AddTrackText),
-        (ImportFolderButton, ImportFolderIcon, ImportFolderText),
-        (ImportListButton, ImportListIcon, ImportListText),
-        (ExportListButton, ExportListIcon, ExportListText),
-        (ClearQueueButton, ClearQueueIcon, ClearQueueText)
-    ];
+        _vm?.IsSmartPlaylist == true
+            ? [(ExportListButton, ExportListIcon, ExportListText)]
+            :
+            [
+                (AddTrackButton, AddTrackIcon, AddTrackText),
+                (ImportFolderButton, ImportFolderIcon, ImportFolderText),
+                (ImportListButton, ImportListIcon, ImportListText),
+                (ExportListButton, ExportListIcon, ExportListText),
+                (ClearQueueButton, ClearQueueIcon, ClearQueueText),
+            ];
 
-    private void EnsureExpandedThresholdMeasured()
+    private double GetExpandedToolbarThreshold(bool isSmart, (Button Button, Path Icon, TextBlock Label)[] items)
     {
-        if (_expandedActionsRequiredWidth > 0) return;
+        ref double cached = ref (isSmart ? ref _expandedSmartActionsRequiredWidth : ref _expandedActionsRequiredWidth);
+        if (cached > 0) return cached;
 
-        // 初次可用宽度 > 0 进入时 5 枚按钮仍处于 XAML 默认完整态（含右侧间距）；
-        // 缓存此恒定阈值后，后续收缩态不再反向影响判定，避免临界点展开/收起抖动。
+        // 初次测算时显式还原按钮展开属性再测量，防止此前窄窗收缩态影响缓存阈值，避免临界点展开/收起抖动。
         double totalWidth = 0;
         var infiniteSize = new Size(double.PositiveInfinity, double.PositiveInfinity);
-        foreach (var (button, _, _) in GetToolbarItems())
+        for (int i = 0; i < items.Length; i++)
         {
+            var (button, icon, label) = items[i];
+            button.Width = double.NaN;
+            button.Padding = new Thickness(12, 0, 12, 0);
+            button.Margin = i == items.Length - 1 ? new Thickness(0) : new Thickness(0, 0, 8, 0);
+            icon.Width = ExpandedIconSize;
+            icon.Height = ExpandedIconSize;
+            label.Visibility = Visibility.Visible;
             button.ApplyTemplate();
             button.Measure(infiniteSize);
             totalWidth += button.DesiredSize.Width;
         }
 
-        _expandedActionsRequiredWidth = System.Math.Max(
-            MinExpandedToolbarThreshold,
-            System.Math.Ceiling(totalWidth) + 2.0);
+        double minThreshold = isSmart ? MinSmartExpandedToolbarThreshold : MinExpandedToolbarThreshold;
+        cached = System.Math.Max(minThreshold, System.Math.Ceiling(totalWidth) + 2.0);
+        return cached;
     }
 
     private void ApplyToolbarResponsiveLayout(double availableWidth)
     {
         if (availableWidth <= 0) return;
 
-        EnsureExpandedThresholdMeasured();
+        bool isSmart = _vm?.IsSmartPlaylist == true;
+        var items = GetToolbarItems();
+        double expandedThreshold = GetExpandedToolbarThreshold(isSmart, items);
+        double compactThreshold = isSmart ? CompactButtonSize : CompactSingleRowThreshold;
 
-        var targetMode = availableWidth >= _expandedActionsRequiredWidth
+        var targetMode = availableWidth >= expandedThreshold
             ? ToolbarLayoutMode.Expanded
-            : availableWidth >= CompactSingleRowThreshold
+            : availableWidth >= compactThreshold
                 ? ToolbarLayoutMode.CompactSingleRow
                 : ToolbarLayoutMode.CompactWrapped;
 
@@ -176,7 +195,6 @@ public partial class PlaylistView : UserControl
         double iconSize = expanded ? ExpandedIconSize : CompactIconSize;
         var labelVisibility = expanded ? Visibility.Visible : Visibility.Collapsed;
 
-        var items = GetToolbarItems();
         for (int i = 0; i < items.Length; i++)
         {
             var (button, icon, label) = items[i];
@@ -289,11 +307,21 @@ public partial class PlaylistView : UserControl
         QueueList.UnselectAll();
     }
 
-    /// <summary>表头点击 → 按列排序（再次点击切换升/降序）。</summary>
+    /// <summary>表头点击 → 按列排序（再次点击切换升/降序；智能歌单只读禁止排序）。</summary>
     private void Header_Click(object sender, MouseButtonEventArgs e)
     {
-        if (sender is FrameworkElement fe && fe.Tag is string column && _vm is not null)
+        if (_vm is null || _vm.IsSmartPlaylist) return;
+        if (sender is FrameworkElement fe && fe.Tag is string column)
             _vm.SortBy(column);
+    }
+
+    private void EditSmartRuleButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm is not { IsSmartPlaylist: true, SmartRule: { } currentRule }) return;
+
+        var result = NewPlaylistDialog.ShowEdit(Window.GetWindow(this), _vm.Name, currentRule);
+        if (result?.SmartRule is { } newRule)
+            App.GetService<PlaylistsViewModel>().UpdateSmartPlaylist(_vm, result.Name, newRule);
     }
 
     // —— 事件转发 ——
@@ -322,7 +350,7 @@ public partial class PlaylistView : UserControl
     /// <summary>Delete 键 → 确认后删除选中项。</summary>
     private void QueueList_KeyDown(object sender, KeyEventArgs e)
     {
-        if (_vm == null) return;
+        if (_vm == null || _vm.IsSmartPlaylist) return;
         if (e.Key != Key.Delete) return;
         if (QueueList.SelectedIndex < 0) return;
 
@@ -336,7 +364,7 @@ public partial class PlaylistView : UserControl
     /// <summary>× 按钮 → 确认后删除对应行。Tag 已绑定 DataContext (Track)。</summary>
     private void RemoveButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_vm == null) return;
+        if (_vm == null || _vm.IsSmartPlaylist) return;
         if (sender is not Button btn) return;
         if (btn.Tag is not Track track) return;
 
@@ -352,7 +380,7 @@ public partial class PlaylistView : UserControl
     /// <summary>清空按钮 → 确认后清空当前歌单队列。</summary>
     private void ClearButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_vm == null) return;
+        if (_vm == null || _vm.IsSmartPlaylist) return;
         if (_vm.Queue.Count == 0) return;
 
         if (!ConfirmDialog.Show(Window.GetWindow(this), "清空歌单",
@@ -364,7 +392,7 @@ public partial class PlaylistView : UserControl
     /// <summary>导入播放列表文件 → 追加到当前歌单（歌单级语义，Phase 18）。</summary>
     private async void ImportListButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_vm is null) return;
+        if (_vm is null || _vm.IsSmartPlaylist) return;
         await PlaylistImportUi.RunDialogAsync(_vm.ImportPlaylistFileAsync, Window.GetWindow(this));
     }
 

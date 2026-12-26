@@ -267,6 +267,17 @@
                         <Grid Background="Transparent">
                             <Grid.ContextMenu>
                                 <ContextMenu Style="{StaticResource DarkContextMenuStyle}">
+                                    <MenuItem Header="编辑智能规则…" Click="EditSmartPlaylistRule_Click">
+                                        <MenuItem.Style>
+                                            <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItemStyle}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsSmartPlaylist}" Value="False">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </MenuItem.Style>
+                                    </MenuItem>
                                     <MenuItem Header="扫描歌单响度" Click="ScanPlaylistReplayGain_Click"/>
                                 </ContextMenu>
                             </Grid.ContextMenu>
@@ -275,7 +286,7 @@
                                 <ColumnDefinition Width="*"/>    <!-- 名称 -->
                                 <ColumnDefinition Width="Auto"/> <!-- ▶ 播放标记 -->
                             </Grid.ColumnDefinitions>
-                            <!-- 图标（手动歌单 🎵，文件夹歌单 Folder，扫描中 Refresh） -->
+                            <!-- 图标（手动歌单 🎵，文件夹歌单 Folder，智能歌单 SmartPlaylist，扫描中 Refresh） -->
                             <Grid Grid.Column="0" VerticalAlignment="Center" HorizontalAlignment="Left">
                                 <Path Data="{StaticResource Icon.MusicNote}"
                                       Width="12" Height="12">
@@ -288,6 +299,9 @@
                                                     <Setter Property="Stroke" Value="{DynamicResource AccentPrimary}"/>
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding HasSourceFolder}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsSmartPlaylist}" Value="True">
                                                     <Setter Property="Visibility" Value="Collapsed"/>
                                                 </DataTrigger>
                                             </Style.Triggers>
@@ -305,6 +319,26 @@
                                                     <Setter Property="Stroke" Value="{DynamicResource AccentPrimary}"/>
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding HasSourceFolder}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsScanning}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Path.Style>
+                                </Path>
+                                <Path Data="{StaticResource Icon.SmartPlaylist}"
+                                      Width="13" Height="13">
+                                    <Path.Style>
+                                        <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                            <Setter Property="Stroke" Value="{DynamicResource ForegroundSecondary}"/>
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                                    <Setter Property="Stroke" Value="{DynamicResource AccentPrimary}"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsSmartPlaylist}" Value="True">
                                                     <Setter Property="Visibility" Value="Visible"/>
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding IsScanning}" Value="True">

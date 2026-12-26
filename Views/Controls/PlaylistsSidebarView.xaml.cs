@@ -147,9 +147,12 @@ public partial class PlaylistsSidebarView : UserControl
     private void AddBtn_Click(object sender, RoutedEventArgs e)
     {
         if (_vm is null) return;
-        var (ok, text) = PromptDialog.Show(Window.GetWindow(this), "新建歌单", "名称", "新歌单");
-        if (!ok) return;
-        _vm.AddPlaylistCommand.Execute(text);
+        var result = NewPlaylistDialog.ShowCreate(Window.GetWindow(this));
+        if (result is null) return;
+        if (result.SmartRule is { } rule)
+            _vm.CreateSmartPlaylist(result.Name, rule);
+        else
+            _vm.AddPlaylistCommand.Execute(result.Name);
     }
 
 
@@ -183,6 +186,17 @@ public partial class PlaylistsSidebarView : UserControl
         if (!ok) return;
         _vm.RenamePlaylistCommand.Execute((target, text));
         e.Handled = true;
+    }
+
+    private void EditSmartPlaylistRule_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm is null) return;
+        if (sender is not FrameworkElement { DataContext: PlaylistViewModel { IsSmartPlaylist: true, SmartRule: { } currentRule } playlist })
+            return;
+
+        var result = NewPlaylistDialog.ShowEdit(Window.GetWindow(this), playlist.Name, currentRule);
+        if (result?.SmartRule is { } newRule)
+            _vm.UpdateSmartPlaylist(playlist, result.Name, newRule);
     }
 
     private void ScanPlaylistReplayGain_Click(object sender, RoutedEventArgs e)

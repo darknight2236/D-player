@@ -15,6 +15,17 @@
     <UserControl.Resources>
         <converters:TimeSpanToStringConverter x:Key="TimeSpanToString"/>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
+        <Style x:Key="SortableHeaderCaptionStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsSmartPlaylist}" Value="True">
+                    <Setter Property="Cursor" Value="Arrow"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="SortableHeaderTabularCaptionStyle" TargetType="TextBlock" BasedOn="{StaticResource SortableHeaderCaptionStyle}">
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+        </Style>
     </UserControl.Resources>
 
     <Border AllowDrop="True"
@@ -51,6 +62,7 @@
                         Margin="0,0,8,0"
                         ToolTip="添加音频文件"
                         AutomationProperties.Name="添加音频文件"
+                        Visibility="{Binding CanEditTracks, Converter={StaticResource BoolToVisibility}, FallbackValue=Visible}"
                         Command="{Binding AddToQueueCommand}">
                     <StackPanel Orientation="Horizontal">
                         <Path x:Name="AddTrackIcon"
@@ -69,6 +81,7 @@
                         Margin="0,0,8,0"
                         ToolTip="导入文件夹"
                         AutomationProperties.Name="导入文件夹"
+                        Visibility="{Binding CanEditTracks, Converter={StaticResource BoolToVisibility}, FallbackValue=Visible}"
                         Command="{Binding ImportFolderToCurrentCommand}">
                     <StackPanel Orientation="Horizontal">
                         <Path x:Name="ImportFolderIcon"
@@ -87,7 +100,8 @@
                         Margin="0,0,8,0"
                         Click="ImportListButton_Click"
                         ToolTip="导入 M3U / M3U8 / PLS，追加到当前歌单"
-                        AutomationProperties.Name="导入 M3U / M3U8 / PLS，追加到当前歌单">
+                        AutomationProperties.Name="导入 M3U / M3U8 / PLS，追加到当前歌单"
+                        Visibility="{Binding CanEditTracks, Converter={StaticResource BoolToVisibility}, FallbackValue=Visible}">
                     <StackPanel Orientation="Horizontal">
                         <Path x:Name="ImportListIcon"
                               Style="{StaticResource IconPath}" Width="12" Height="12"
@@ -122,7 +136,8 @@
                         Margin="0"
                         Click="ClearButton_Click"
                         ToolTip="清空当前歌单"
-                        AutomationProperties.Name="清空当前歌单">
+                        AutomationProperties.Name="清空当前歌单"
+                        Visibility="{Binding CanEditTracks, Converter={StaticResource BoolToVisibility}, FallbackValue=Visible}">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                             <Setter Property="Foreground" Value="{DynamicResource ForegroundSecondary}"/>
@@ -145,25 +160,60 @@
                 </Button>
             </WrapPanel>
 
-            <!-- 右侧：刷新按钮（仅文件夹绑定歌单可见，独立列避免与左侧操作覆盖） -->
-            <Button x:Name="RefreshFolderButton"
-                    Style="{StaticResource GlassSecondaryButtonStyle}"
-                    Grid.Column="1"
-                    Width="28" Height="28"
-                    Padding="0"
-                    Margin="6,0,0,0"
-                    VerticalAlignment="Top"
-                    ToolTip="刷新文件夹"
-                    AutomationProperties.Name="刷新文件夹"
-                    Visibility="{Binding HasSourceFolder, Converter={StaticResource BoolToVisibility}}"
-                    Command="{Binding DataContext.Playlists.RefreshPlaylistCommand,
-                             RelativeSource={RelativeSource AncestorType=Window}}"
-                    CommandParameter="{Binding}">
-                <Path Style="{StaticResource IconPath}" Width="14" Height="14"
-                      Data="{StaticResource Icon.Refresh}"
-                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Button>
+            <!-- 右侧：刷新按钮（文件夹歌单 / 智能歌单）与编辑智能规则按钮 -->
+            <StackPanel Grid.Column="1"
+                        Orientation="Horizontal"
+                        VerticalAlignment="Top">
+                <Button x:Name="RefreshFolderButton"
+                        Style="{StaticResource GlassSecondaryButtonStyle}"
+                        Width="28" Height="28"
+                        Padding="0"
+                        Margin="6,0,0,0"
+                        ToolTip="刷新文件夹"
+                        AutomationProperties.Name="刷新文件夹"
+                        Visibility="{Binding HasSourceFolder, Converter={StaticResource BoolToVisibility}}"
+                        Command="{Binding DataContext.Playlists.RefreshPlaylistCommand,
+                                 RelativeSource={RelativeSource AncestorType=Window}}"
+                        CommandParameter="{Binding}">
+                    <Path Style="{StaticResource IconPath}" Width="14" Height="14"
+                          Data="{StaticResource Icon.Refresh}"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Button>
+                <Button x:Name="RefreshSmartButton"
+                        Style="{StaticResource GlassSecondaryButtonStyle}"
+                        Width="28" Height="28"
+                        Padding="0"
+                        Margin="6,0,0,0"
+                        ToolTip="刷新智能歌单"
+                        AutomationProperties.Name="刷新智能歌单"
+                        Visibility="{Binding IsSmartPlaylist, Converter={StaticResource BoolToVisibility}}"
+                        Command="{Binding DataContext.Playlists.RefreshPlaylistCommand,
+                                 RelativeSource={RelativeSource AncestorType=Window}}"
+                        CommandParameter="{Binding}">
+                    <Path Style="{StaticResource IconPath}" Width="14" Height="14"
+                          Data="{StaticResource Icon.Refresh}"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Button>
+                <Button x:Name="EditSmartRuleButton"
+                        Style="{StaticResource GlassSecondaryButtonStyle}"
+                        Height="28"
+                        Padding="10,0"
+                        Margin="6,0,0,0"
+                        ToolTip="编辑智能规则"
+                        AutomationProperties.Name="编辑智能规则"
+                        Visibility="{Binding IsSmartPlaylist, Converter={StaticResource BoolToVisibility}}"
+                        Click="EditSmartRuleButton_Click">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Style="{StaticResource IconPath}" Width="12" Height="12"
+                              Data="{StaticResource Icon.EditRule}"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        <TextBlock Text="编辑规则" FontSize="12" Margin="4,0,0,0"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+            </StackPanel>
         </Grid>
 
 
@@ -183,6 +233,7 @@
                     </Style.Triggers>
                 </Style>
             </Border.Style>
+            <Grid>
             <ListBox x:Name="QueueList"
                      ItemsSource="{Binding Queue}"
                      SelectedItem="{Binding SelectedTrack, Mode=TwoWay}"
@@ -229,20 +280,20 @@
                                         <ColumnDefinition Width="22"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Style="{StaticResource CaptionText}"/>
-                                    <TextBlock Grid.Column="1" Text="#" Style="{StaticResource TabularCaptionText}"
-                                               HorizontalAlignment="Right" Margin="0,0,10,0" Cursor="Hand"
+                                    <TextBlock Grid.Column="1" Text="#" Style="{StaticResource SortableHeaderTabularCaptionStyle}"
+                                               HorizontalAlignment="Right" Margin="0,0,10,0"
                                                Tag="TrackNumber" MouseLeftButtonDown="Header_Click"/>
-                                    <TextBlock Grid.Column="2" Text="标题" Style="{StaticResource CaptionText}"
-                                               HorizontalAlignment="Left" Margin="0,0,10,0" Cursor="Hand"
+                                    <TextBlock Grid.Column="2" Text="标题" Style="{StaticResource SortableHeaderCaptionStyle}"
+                                               HorizontalAlignment="Left" Margin="0,0,10,0"
                                                Tag="Title" MouseLeftButtonDown="Header_Click"/>
-                                    <TextBlock Grid.Column="3" Text="艺术家" Style="{StaticResource CaptionText}"
-                                               HorizontalAlignment="Left" Margin="0,0,10,0" Cursor="Hand"
+                                    <TextBlock Grid.Column="3" Text="艺术家" Style="{StaticResource SortableHeaderCaptionStyle}"
+                                               HorizontalAlignment="Left" Margin="0,0,10,0"
                                                Tag="Artist" MouseLeftButtonDown="Header_Click"/>
-                                    <TextBlock Grid.Column="4" Text="专辑" Style="{StaticResource CaptionText}"
-                                               HorizontalAlignment="Left" Margin="0,0,10,0" Cursor="Hand"
+                                    <TextBlock Grid.Column="4" Text="专辑" Style="{StaticResource SortableHeaderCaptionStyle}"
+                                               HorizontalAlignment="Left" Margin="0,0,10,0"
                                                Tag="Album" MouseLeftButtonDown="Header_Click"/>
-                                    <TextBlock Grid.Column="5" Text="时长" Style="{StaticResource TabularCaptionText}"
-                                               HorizontalAlignment="Right" Cursor="Hand"
+                                    <TextBlock Grid.Column="5" Text="时长" Style="{StaticResource SortableHeaderTabularCaptionStyle}"
+                                               HorizontalAlignment="Right"
                                                Tag="Duration" MouseLeftButtonDown="Header_Click"/>
                                     <TextBlock Grid.Column="7" Style="{StaticResource CaptionText}"/>
                                 </Grid>
@@ -407,6 +458,10 @@
                                                     <Setter Property="Opacity" Value="1.0"/>
                                                     <Setter Property="Foreground" Value="{DynamicResource DangerHover}"/>
                                                 </Trigger>
+                                                <DataTrigger Binding="{Binding DataContext.IsSmartPlaylist, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Setter Property="IsHitTestVisible" Value="False"/>
+                                                </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
                                     </Button.Style>
@@ -416,6 +471,17 @@
                     </DataTemplate>
                 </ListBox.ItemTemplate>
             </ListBox>
+            <TextBlock IsHitTestVisible="False"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       Margin="24,40,24,24"
+                       FontSize="13"
+                       Foreground="{DynamicResource ForegroundSecondary}"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       Text="{Binding SmartEmptyStateText}"
+                       Visibility="{Binding ShowSmartEmptyState, Converter={StaticResource BoolToVisibility}}"/>
+            </Grid>
         </Border>
 
         <!-- Row 2: ReplayGain 非阻塞后台扫描进度横幅（空闲时折叠，0px 高度开销） -->

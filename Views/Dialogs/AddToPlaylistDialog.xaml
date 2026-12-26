@@ -63,6 +63,14 @@
                                             <Setter Property="ToolTipService.ShowOnDisabled"
                                                     Value="True"/>
                                         </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsSmartPlaylist}" Value="True">
+                                            <Setter Property="IsEnabled" Value="False"/>
+                                            <Setter Property="Opacity" Value="0.45"/>
+                                            <Setter Property="ToolTip"
+                                                    Value="智能歌单由规则自动生成，不能手动加入"/>
+                                            <Setter Property="ToolTipService.ShowOnDisabled"
+                                                    Value="True"/>
+                                        </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </ListBox.ItemContainerStyle>
@@ -88,6 +96,13 @@
                                                                 <Setter Property="ToolTipService.ShowOnDisabled"
                                                                         Value="True"/>
                                                             </DataTrigger>
+                                                            <DataTrigger Binding="{Binding IsSmartPlaylist}"
+                                                                         Value="True">
+                                                                <Setter Property="ToolTip"
+                                                                        Value="智能歌单由规则自动生成，不能手动加入"/>
+                                                                <Setter Property="ToolTipService.ShowOnDisabled"
+                                                                        Value="True"/>
+                                                            </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
                                                 </TextBlock.Style>
@@ -100,6 +115,21 @@
                                                         <Setter Property="Visibility" Value="Collapsed"/>
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding HasSourceFolder}"
+                                                                         Value="True">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <TextBlock Text="智能歌单 · 由规则自动生成"
+                                                       Foreground="{DynamicResource ForegroundSecondary}"
+                                                       FontSize="11">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsSmartPlaylist}"
                                                                          Value="True">
                                                                 <Setter Property="Visibility" Value="Visible"/>
                                                             </DataTrigger>

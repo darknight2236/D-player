@@ -5,8 +5,7 @@
              xmlns:converters="clr-namespace:DPlayer.Converters"
              UseLayoutRounding="True"
              SnapsToDevicePixels="True"
-             SizeChanged="DrawerRoot_SizeChanged"
-             IsVisibleChanged="DrawerRoot_IsVisibleChanged">
+             SizeChanged="DrawerRoot_SizeChanged">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
         <converters:TimeSpanToStringConverter x:Key="TimeSpanToString"/>
@@ -100,14 +99,22 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid>
+    <Grid ClipToBounds="True">
         <!-- 半透明磨砂遮罩：点击空白处轻收起抽屉 -->
         <Border x:Name="BackdropScrim"
+                Opacity="0"
                 Background="{DynamicResource DrawerScrimBrush}"
                 MouseLeftButtonDown="Backdrop_MouseLeftButtonDown"/>
 
         <!-- 右锚定抽屉外框：左缘 10px 渐变柔和阴影 + Aero×Fluent 磨砂抽屉本体（避免 DropShadowEffect 栅格化文字） -->
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Stretch">
+        <StackPanel x:Name="DrawerSlideContainer"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Stretch"
+                    TextOptions.TextHintingMode="Fixed">
+            <StackPanel.RenderTransform>
+                <TranslateTransform x:Name="DrawerSlideTransform" X="360"/>
+            </StackPanel.RenderTransform>
             <Border Width="10" IsHitTestVisible="False">
                 <Border.Background>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">

@@ -110,7 +110,7 @@ public static partial class LibraryIdentity
     }
 
     private static string TrackDirectory(Track track) =>
-        Path.GetDirectoryName(Path.GetFullPath(track.FilePath)) ?? string.Empty;
+        TrackLocator.GetDirectory(track.FilePath);
 
     private sealed class AlbumKeyComparer : IEqualityComparer<LibraryAlbumKey>
     {

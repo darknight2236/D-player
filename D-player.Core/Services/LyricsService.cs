@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using DPlayer.Models;
+using DPlayer.Services.Cue;
 using DPlayer.Services.PlaylistFiles;
 
 namespace DPlayer.Services;
@@ -22,13 +23,21 @@ public sealed partial class LyricsService : ILyricsService
     private static readonly char[] InvalidFileNameChars = Path.GetInvalidFileNameChars();
 
     private readonly ISettingsPersistence? _settingsPersistence;
+    private readonly CueSheetCache _cueCache;
 
     [GeneratedRegex(@"[\s\u3000]{2,}", RegexOptions.CultureInvariant)]
     private static partial Regex RepeatedWhitespaceRegex();
 
     public LyricsService(ISettingsPersistence? settingsPersistence = null)
+        : this(settingsPersistence, CueSheetCache.Default)
     {
+    }
+
+    internal LyricsService(ISettingsPersistence? settingsPersistence, CueSheetCache cueCache)
+    {
+        ArgumentNullException.ThrowIfNull(cueCache);
         _settingsPersistence = settingsPersistence;
+        _cueCache = cueCache;
     }
 
     public Task<LyricsDocument> LoadAsync(string audioFilePath, CancellationToken ct = default)
@@ -40,6 +49,9 @@ public sealed partial class LyricsService : ILyricsService
 
         if (string.IsNullOrWhiteSpace(audioFilePath))
             return LyricsDocument.Empty;
+
+        if (TrackLocator.TryParseCueTrack(audioFilePath, out _, out _))
+            return await LoadCueTrackLyricsAsync(audioFilePath, ct).ConfigureAwait(false);
 
         // 优先级 1：同目录精确同名 <audioStem>.lrc（快路径，无需打开 ATL 或读配置）
         var exactPath = Path.ChangeExtension(audioFilePath, ".lrc");
@@ -104,6 +116,48 @@ public sealed partial class LyricsService : ILyricsService
             Trace.TraceWarning($"Failed to parse embedded lyrics for '{audioFilePath}': {ex.Message}");
             return LyricsDocument.Empty;
         }
+    }
+
+    private async Task<LyricsDocument> LoadCueTrackLyricsAsync(string virtualTrackPath, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!_cueCache.TrackExists(virtualTrackPath))
+            return LyricsDocument.Empty;
+
+        if (!_cueCache.TryGetTrack(virtualTrackPath, out _, out var entry) || entry is null)
+            return LyricsDocument.Empty;
+
+        var cueDirectory = TrackLocator.GetDirectory(virtualTrackPath);
+        if (!string.IsNullOrWhiteSpace(cueDirectory))
+        {
+            var sameDirCandidates = BuildCandidatePaths(
+                cueDirectory,
+                exactStem: null,
+                entry.Title,
+                entry.Artist,
+                includeExactStem: false);
+            var matched = TryLoadFirstValid(sameDirCandidates, virtualTrackPath, ct);
+            if (matched.HasLyrics)
+                return matched;
+        }
+
+        var extraFolders = await LoadNormalizedLyricsFoldersAsync(cueDirectory, ct).ConfigureAwait(false);
+        foreach (var folder in extraFolders)
+        {
+            ct.ThrowIfCancellationRequested();
+            var folderCandidates = BuildCandidatePaths(
+                folder,
+                exactStem: null,
+                entry.Title,
+                entry.Artist,
+                includeExactStem: false);
+            var matched = TryLoadFirstValid(folderCandidates, virtualTrackPath, ct);
+            if (matched.HasLyrics)
+                return matched;
+        }
+
+        // 整轨音频内嵌歌词通常属于整张专辑而非单个分轨，刻意跳过回落。
+        return LyricsDocument.Empty;
     }
 
     private async Task<IReadOnlyList<string>> LoadNormalizedLyricsFoldersAsync(

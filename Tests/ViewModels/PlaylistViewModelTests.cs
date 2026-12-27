@@ -286,9 +286,9 @@ public class PlaylistViewModelTests
             new[] { "A-D1T1", "A-D1T2", "A-D2T1", "B-D1T1", "B-D2T1", "C-D1T1", "C-D1T2", "C-D2T1", "C-D2T2", "NoAlbum" },
             vm.Queue.Select(t => t.Title));
 
-        vm.SortBy("Album"); // 降序：专辑 C -> B -> A -> 空专辑仍置底；每张专辑内部仍维持 Disc 1 -> Disc 2 自然播放序
+        vm.SortBy("Album"); // 降序：专辑 C -> B -> A -> 空专辑仍置底；每张专辑内部从最后一碟最后一轨倒排至首碟首轨
         Assert.Equal(
-            new[] { "C-D1T1", "C-D1T2", "C-D2T1", "C-D2T2", "B-D1T1", "B-D2T1", "A-D1T1", "A-D1T2", "A-D2T1", "NoAlbum" },
+            new[] { "C-D2T2", "C-D2T1", "C-D1T2", "C-D1T1", "B-D2T1", "B-D1T1", "A-D2T1", "A-D1T2", "A-D1T1", "NoAlbum" },
             vm.Queue.Select(t => t.Title));
     }
 
@@ -310,7 +310,7 @@ public class PlaylistViewModelTests
 
         vm.SortBy("Artist");
         Assert.Equal(
-            new[] { "B-Alb1-D1T1", "A-Alb1-D1T1", "A-Alb2-D1T1", "A-Alb2-D1T2", "A-Alb2-D2T1", "NoArtist" },
+            new[] { "B-Alb1-D1T1", "A-Alb2-D2T1", "A-Alb2-D1T2", "A-Alb2-D1T1", "A-Alb1-D1T1", "NoArtist" },
             vm.Queue.Select(t => t.Title));
     }
 
@@ -327,7 +327,7 @@ public class PlaylistViewModelTests
         Assert.Equal(new[] { "D1T1", "D2T1", "D1T2", "NoNum" }, vm.Queue.Select(t => t.Title));
 
         vm.SortBy("TrackNumber");
-        Assert.Equal(new[] { "D1T2", "D1T1", "D2T1", "NoNum" }, vm.Queue.Select(t => t.Title));
+        Assert.Equal(new[] { "D1T2", "D2T1", "D1T1", "NoNum" }, vm.Queue.Select(t => t.Title));
     }
 
     // —— Phase 18: 播放列表文件导入/导出 ——

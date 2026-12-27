@@ -2,7 +2,8 @@ namespace DPlayer.Models;
 
 /// <summary>
 /// 统一歌单列头排序器（普通歌单、文件夹歌单与智能歌单实时点击/刷新共用）：
-/// 按主列升降序排列（空值/无效曲号固定置底），专辑内部始终维持「碟号 → 音轨号 → 标题 → 路径」自然正序。
+/// 按主列及多级次级键（专辑 → 碟号 → 音轨号 → 标题 → 路径）同向升降序排列，
+/// 升序时为首碟首轨至末碟末轨，降序时为完整镜像倒排（空文本/无效曲号/未标碟号始终置底）。
 /// </summary>
 internal static class TrackColumnSorter
 {
@@ -67,11 +68,11 @@ internal static class TrackColumnSorter
             int cmp = CompareAlbumIdentity(x, y, descending);
             if (cmp != 0) return cmp;
 
-            cmp = CompareDiscAndTrack(x, y);
+            cmp = CompareDiscAndTrack(x, y, descending);
             if (cmp != 0) return cmp;
 
-            cmp = CompareOptionalText(x.Title, y.Title);
-            return cmp != 0 ? cmp : CompareFilePath(x, y);
+            cmp = CompareOptionalText(x.Title, y.Title, descending);
+            return cmp != 0 ? cmp : CompareFilePath(x, y, descending);
         }
 
         private static int CompareByArtist(Track x, Track y, bool descending)
@@ -79,14 +80,14 @@ internal static class TrackColumnSorter
             int cmp = CompareOptionalText(x.Artist, y.Artist, descending);
             if (cmp != 0) return cmp;
 
-            cmp = CompareAlbumIdentity(x, y, descending: false);
+            cmp = CompareAlbumIdentity(x, y, descending);
             if (cmp != 0) return cmp;
 
-            cmp = CompareDiscAndTrack(x, y);
+            cmp = CompareDiscAndTrack(x, y, descending);
             if (cmp != 0) return cmp;
 
-            cmp = CompareOptionalText(x.Title, y.Title);
-            return cmp != 0 ? cmp : CompareFilePath(x, y);
+            cmp = CompareOptionalText(x.Title, y.Title, descending);
+            return cmp != 0 ? cmp : CompareFilePath(x, y, descending);
         }
 
         private static int CompareByTrackNumber(Track x, Track y, bool descending)
@@ -94,14 +95,14 @@ internal static class TrackColumnSorter
             int cmp = ComparePositiveInt(x.TrackNumber, y.TrackNumber, descending);
             if (cmp != 0) return cmp;
 
-            cmp = CompareDiscOrder(x, y);
+            cmp = CompareDiscOrder(x, y, descending);
             if (cmp != 0) return cmp;
 
-            cmp = CompareAlbumIdentity(x, y, descending: false);
+            cmp = CompareAlbumIdentity(x, y, descending);
             if (cmp != 0) return cmp;
 
-            cmp = CompareOptionalText(x.Title, y.Title);
-            return cmp != 0 ? cmp : CompareFilePath(x, y);
+            cmp = CompareOptionalText(x.Title, y.Title, descending);
+            return cmp != 0 ? cmp : CompareFilePath(x, y, descending);
         }
 
         private static int CompareByTitle(Track x, Track y, bool descending)
@@ -109,14 +110,14 @@ internal static class TrackColumnSorter
             int cmp = CompareOptionalText(x.Title, y.Title, descending);
             if (cmp != 0) return cmp;
 
-            cmp = CompareOptionalText(x.Artist, y.Artist);
+            cmp = CompareOptionalText(x.Artist, y.Artist, descending);
             if (cmp != 0) return cmp;
 
-            cmp = CompareAlbumIdentity(x, y, descending: false);
+            cmp = CompareAlbumIdentity(x, y, descending);
             if (cmp != 0) return cmp;
 
-            cmp = CompareDiscAndTrack(x, y);
-            return cmp != 0 ? cmp : CompareFilePath(x, y);
+            cmp = CompareDiscAndTrack(x, y, descending);
+            return cmp != 0 ? cmp : CompareFilePath(x, y, descending);
         }
 
         private static int CompareByDuration(Track x, Track y, bool descending)
@@ -124,17 +125,17 @@ internal static class TrackColumnSorter
             int cmp = descending ? y.Duration.CompareTo(x.Duration) : x.Duration.CompareTo(y.Duration);
             if (cmp != 0) return cmp;
 
-            cmp = CompareOptionalText(x.Title, y.Title);
+            cmp = CompareOptionalText(x.Title, y.Title, descending);
             if (cmp != 0) return cmp;
 
-            cmp = CompareOptionalText(x.Artist, y.Artist);
+            cmp = CompareOptionalText(x.Artist, y.Artist, descending);
             if (cmp != 0) return cmp;
 
-            cmp = CompareAlbumIdentity(x, y, descending: false);
+            cmp = CompareAlbumIdentity(x, y, descending);
             if (cmp != 0) return cmp;
 
-            cmp = CompareDiscAndTrack(x, y);
-            return cmp != 0 ? cmp : CompareFilePath(x, y);
+            cmp = CompareDiscAndTrack(x, y, descending);
+            return cmp != 0 ? cmp : CompareFilePath(x, y, descending);
         }
 
         private static int CompareAlbumIdentity(Track x, Track y, bool descending)
@@ -147,24 +148,25 @@ internal static class TrackColumnSorter
             if (albumX.Length == 0)
                 return 0;
 
-            return StringComparer.OrdinalIgnoreCase.Compare(
+            cmp = StringComparer.OrdinalIgnoreCase.Compare(
                 TrackDiscIdentity.AlbumDirectoryOf(x),
                 TrackDiscIdentity.AlbumDirectoryOf(y));
+            return descending ? -cmp : cmp;
         }
 
-        private static int CompareDiscAndTrack(Track x, Track y)
+        private static int CompareDiscAndTrack(Track x, Track y, bool descending)
         {
-            int cmp = CompareDiscOrder(x, y);
+            int cmp = CompareDiscOrder(x, y, descending);
             if (cmp != 0) return cmp;
 
-            return ComparePositiveInt(x.TrackNumber, y.TrackNumber, descending: false);
+            return ComparePositiveInt(x.TrackNumber, y.TrackNumber, descending);
         }
 
-        private static int CompareDiscOrder(Track x, Track y)
+        private static int CompareDiscOrder(Track x, Track y, bool descending)
         {
             int discX = TrackDiscIdentity.DiscOrderOf(x);
             int discY = TrackDiscIdentity.DiscOrderOf(y);
-            return ComparePositiveInt(discX > 0 ? discX : null, discY > 0 ? discY : null, descending: false);
+            return ComparePositiveInt(discX > 0 ? discX : null, discY > 0 ? discY : null, descending);
         }
 
         private static int ComparePositiveInt(int? left, int? right, bool descending)
@@ -197,14 +199,14 @@ internal static class TrackColumnSorter
             return descending ? -cmp : cmp;
         }
 
-        private static int CompareFilePath(Track x, Track y)
+        private static int CompareFilePath(Track x, Track y, bool descending)
         {
             int cmp = StringComparer.OrdinalIgnoreCase.Compare(
                 TrackLocator.NormalizeUpperKey(x.FilePath),
                 TrackLocator.NormalizeUpperKey(y.FilePath));
-            return cmp != 0
-                ? cmp
-                : StringComparer.OrdinalIgnoreCase.Compare(x.FilePath, y.FilePath);
+            if (cmp == 0)
+                cmp = StringComparer.OrdinalIgnoreCase.Compare(x.FilePath, y.FilePath);
+            return descending ? -cmp : cmp;
         }
     }
 }

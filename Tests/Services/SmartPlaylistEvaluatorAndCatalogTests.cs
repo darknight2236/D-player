@@ -687,7 +687,7 @@ public sealed class SmartPlaylistEvaluatorAndCatalogTests
         var descRule = new SmartPlaylistRule(SmartPlaylistPreset.MostPlayed, 25, SortColumn: "Album", SortDescending: true);
         var descResult = SmartPlaylistEvaluator.Evaluate(descRule, tracks, history, NowUtc);
         Assert.Equal(
-            new[] { "夏の肖像", "都落ち", "第一夜", "第二夜", "A-D1T1", "A-D1T2", "A-D2T1" },
+            new[] { "第二夜", "第一夜", "都落ち", "夏の肖像", "A-D2T1", "A-D1T2", "A-D1T1" },
             descResult.Select(t => t.Title));
     }
 

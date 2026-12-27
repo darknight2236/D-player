@@ -486,10 +486,10 @@ public sealed class SmartPlaylistReadOnlyAndPersistenceTests : IDisposable
         Assert.Equal(["夏の肖像", "都落ち", "第一夜", "第二夜"], smart.Queue.Select(t => t.Title));
         Assert.Equal(evaluatedAsc.Select(t => t.FilePath), smart.Queue.Select(t => t.FilePath));
 
-        smart.SortBy("Album"); // 降序：同专辑内部仍保持 Disc 1 -> Disc 2
+        smart.SortBy("Album"); // 降序：从 Disc 2 最后一首倒排到 Disc 1 第一首
         var evaluatedDesc = DPlayer.Services.SmartPlaylists.SmartPlaylistEvaluator.Evaluate(
             smart.SmartRule!, initial, history, now);
-        Assert.Equal(["夏の肖像", "都落ち", "第一夜", "第二夜"], smart.Queue.Select(t => t.Title));
+        Assert.Equal(["第二夜", "第一夜", "都落ち", "夏の肖像"], smart.Queue.Select(t => t.Title));
         Assert.Equal(evaluatedDesc.Select(t => t.FilePath), smart.Queue.Select(t => t.FilePath));
     }
 

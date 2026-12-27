@@ -652,6 +652,69 @@ public sealed class SmartPlaylistEvaluatorAndCatalogTests
         Assert.Equal(TimeSpan.FromSeconds(101), descResult[^1].Duration);
     }
 
+    [Fact]
+    public void Evaluate_MostPlayed_SortedByAlbum_OrdersMultiDiscTracksByDiscThenTrackNumber()
+    {
+        var tracks = new[]
+        {
+            MakeTrack(@"D:\Music\Gentou\16.flac", artist: "ヨルシカ", album: "Album B", discNumber: 2, trackNumber: 1) with { Title = "第一夜" },
+            MakeTrack(@"D:\Music\Gentou\01.flac", artist: "ヨルシカ", album: "Album B", discNumber: 1, trackNumber: 1) with { Title = "夏の肖像" },
+            MakeTrack(@"D:\Music\Gentou\17.flac", artist: "ヨルシカ", album: "Album B", discNumber: 2, trackNumber: 2) with { Title = "第二夜" },
+            MakeTrack(@"D:\Music\Gentou\02.flac", artist: "ヨルシカ", album: "Album B", discNumber: 1, trackNumber: 2) with { Title = "都落ち" },
+            MakeTrack(@"D:\Music\MultiFolder\Disk 2\01.flac", artist: "ArtistA", album: "Album A", discNumber: null, trackNumber: 1) with { Title = "A-D2T1" },
+            MakeTrack(@"D:\Music\MultiFolder\Disk 1\02.flac", artist: "ArtistA", album: "Album A", discNumber: null, trackNumber: 2) with { Title = "A-D1T2" },
+            MakeTrack(@"D:\Music\MultiFolder\Disk 1\01.flac", artist: "ArtistA", album: "Album A", discNumber: null, trackNumber: 1) with { Title = "A-D1T1" },
+        };
+
+        // 故意让 Disc 2 的播放次数高于 Disc 1，复现 MostPlayed 默认排序后再按专辑排序时的同碟交叉问题
+        var history = new Dictionary<string, PlayHistoryEntry>(StringComparer.OrdinalIgnoreCase)
+        {
+            [@"D:\MUSIC\GENTOU\16.FLAC"] = new(PlayCount: 20, LastPlayedUtc: NowUtc.AddMinutes(-1), FirstSeenUtc: NowUtc.AddDays(-5)),
+            [@"D:\MUSIC\GENTOU\01.FLAC"] = new(PlayCount: 19, LastPlayedUtc: NowUtc.AddMinutes(-2), FirstSeenUtc: NowUtc.AddDays(-5)),
+            [@"D:\MUSIC\GENTOU\17.FLAC"] = new(PlayCount: 18, LastPlayedUtc: NowUtc.AddMinutes(-3), FirstSeenUtc: NowUtc.AddDays(-5)),
+            [@"D:\MUSIC\GENTOU\02.FLAC"] = new(PlayCount: 17, LastPlayedUtc: NowUtc.AddMinutes(-4), FirstSeenUtc: NowUtc.AddDays(-5)),
+            [@"D:\MUSIC\MULTIFOLDER\DISK 2\01.FLAC"] = new(PlayCount: 16, LastPlayedUtc: NowUtc.AddMinutes(-5), FirstSeenUtc: NowUtc.AddDays(-5)),
+            [@"D:\MUSIC\MULTIFOLDER\DISK 1\02.FLAC"] = new(PlayCount: 15, LastPlayedUtc: NowUtc.AddMinutes(-6), FirstSeenUtc: NowUtc.AddDays(-5)),
+            [@"D:\MUSIC\MULTIFOLDER\DISK 1\01.FLAC"] = new(PlayCount: 14, LastPlayedUtc: NowUtc.AddMinutes(-7), FirstSeenUtc: NowUtc.AddDays(-5)),
+        };
+
+        var ascRule = new SmartPlaylistRule(SmartPlaylistPreset.MostPlayed, 25, SortColumn: "Album", SortDescending: false);
+        var ascResult = SmartPlaylistEvaluator.Evaluate(ascRule, tracks, history, NowUtc);
+        Assert.Equal(
+            new[] { "A-D1T1", "A-D1T2", "A-D2T1", "夏の肖像", "都落ち", "第一夜", "第二夜" },
+            ascResult.Select(t => t.Title));
+
+        var descRule = new SmartPlaylistRule(SmartPlaylistPreset.MostPlayed, 25, SortColumn: "Album", SortDescending: true);
+        var descResult = SmartPlaylistEvaluator.Evaluate(descRule, tracks, history, NowUtc);
+        Assert.Equal(
+            new[] { "夏の肖像", "都落ち", "第一夜", "第二夜", "A-D1T1", "A-D1T2", "A-D2T1" },
+            descResult.Select(t => t.Title));
+    }
+
+    [Fact]
+    public void Evaluate_WholeLibrary_CanonicalSort_RecognizesDiscSubfolderAndAlbumSuffix()
+    {
+        var tracks = new[]
+        {
+            MakeTrack(@"D:\Music\FolderAlbum\Disk 2\01.flac", artist: "ArtistA", album: "FolderAlbum", discNumber: null, trackNumber: 1) with { Title = "F-D2T1" },
+            MakeTrack(@"D:\Music\FolderAlbum\Disk 1\01.flac", artist: "ArtistA", album: "FolderAlbum", discNumber: null, trackNumber: 1) with { Title = "F-D1T1" },
+            MakeTrack(@"D:\Music\FolderAlbum\Disk 2\02.flac", artist: "ArtistA", album: "FolderAlbum", discNumber: null, trackNumber: 2) with { Title = "F-D2T2" },
+            MakeTrack(@"D:\Music\FolderAlbum\Disk 1\02.flac", artist: "ArtistA", album: "FolderAlbum", discNumber: null, trackNumber: 2) with { Title = "F-D1T2" },
+            MakeTrack(@"D:\Music\SuffixAlbum\02.flac", artist: "ArtistA", album: "SuffixAlbum [Disc 2]", discNumber: null, trackNumber: 1) with { Title = "S-D2T1" },
+            MakeTrack(@"D:\Music\SuffixAlbum\01.flac", artist: "ArtistA", album: "SuffixAlbum [Disc 1]", discNumber: null, trackNumber: 1) with { Title = "S-D1T1" },
+        };
+
+        var result = SmartPlaylistEvaluator.Evaluate(
+            new SmartPlaylistRule(SmartPlaylistPreset.WholeLibrary),
+            tracks,
+            new Dictionary<string, PlayHistoryEntry>(),
+            NowUtc);
+
+        Assert.Equal(
+            new[] { "F-D1T1", "F-D1T2", "F-D2T1", "F-D2T2", "S-D1T1", "S-D2T1" },
+            result.Select(t => t.Title));
+    }
+
     private static Track MakeTrack(
         string filePath,
         string? artist = "Artist",

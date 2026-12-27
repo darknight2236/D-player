@@ -43,22 +43,8 @@ public static class SmartPlaylistEvaluator
     private static IReadOnlyList<Track> ApplyColumnSort(
         IReadOnlyList<Track> tracks,
         string column,
-        bool descending)
-    {
-        return descending
-            ? tracks.OrderByDescending(t => GetColumnSortKey(t, column)).ToList()
-            : tracks.OrderBy(t => GetColumnSortKey(t, column)).ToList();
-    }
-
-    private static object? GetColumnSortKey(Track t, string column) => column switch
-    {
-        "TrackNumber" => t.TrackNumber ?? 0,
-        "Title" => t.Title,
-        "Artist" => t.Artist ?? "",
-        "Album" => t.Album ?? "",
-        "Duration" => t.Duration,
-        _ => null,
-    };
+        bool descending) =>
+        TrackColumnSorter.Sort(tracks, column, descending);
 
     private static IReadOnlyList<Track> EvaluateWholeLibrary(IReadOnlyList<Track> libraryTracks)
     {
@@ -326,11 +312,15 @@ public static class SmartPlaylistEvaluator
             int cmp = CompareOptionalText(x.Artist, y.Artist);
             if (cmp != 0) return cmp;
 
-            cmp = CompareOptionalText(x.Album, y.Album);
+            cmp = CompareOptionalText(
+                TrackDiscIdentity.NormalizeAlbumTitle(x.Album),
+                TrackDiscIdentity.NormalizeAlbumTitle(y.Album));
             if (cmp != 0) return cmp;
 
-            int xDisc = x.DiscNumber is > 0 ? x.DiscNumber.Value : int.MaxValue;
-            int yDisc = y.DiscNumber is > 0 ? y.DiscNumber.Value : int.MaxValue;
+            int xDiscVal = TrackDiscIdentity.DiscOrderOf(x);
+            int yDiscVal = TrackDiscIdentity.DiscOrderOf(y);
+            int xDisc = xDiscVal > 0 ? xDiscVal : int.MaxValue;
+            int yDisc = yDiscVal > 0 ? yDiscVal : int.MaxValue;
             cmp = xDisc.CompareTo(yDisc);
             if (cmp != 0) return cmp;
 

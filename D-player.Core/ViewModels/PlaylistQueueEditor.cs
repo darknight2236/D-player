@@ -62,9 +62,8 @@ internal static class PlaylistQueueEditor
             ? queue[currentIndex]
             : null;
 
-        var sorted = direction == ListSortDirection.Ascending
-            ? queue.OrderBy(t => GetSortKey(t, column)).ToList()
-            : queue.OrderByDescending(t => GetSortKey(t, column)).ToList();
+        var sorted = TrackColumnSorter.Sort(
+            queue, column, direction == ListSortDirection.Descending);
 
         if (queue is BatchObservableCollection<Track> batch)
         {
@@ -238,16 +237,6 @@ internal static class PlaylistQueueEditor
         }
         return -1;
     }
-
-    private static object? GetSortKey(Track t, string column) => column switch
-    {
-        "TrackNumber" => t.TrackNumber ?? 0,
-        "Title"       => t.Title,
-        "Artist"      => t.Artist ?? "",
-        "Album"       => t.Album ?? "",
-        "Duration"    => t.Duration,
-        _             => null
-    };
 
     private static int IndexOf(IReadOnlyList<string> list, string value)
     {

@@ -265,6 +265,71 @@ public class PlaylistViewModelTests
         Assert.True(vm.HasCurrentTrack);
     }
 
+    [Fact]
+    public void SortBy_Album_OrdersMultiDiscTracksByDiscThenTrackNumber_AcrossTagFolderAndSuffix()
+    {
+        var vm = CreateVm();
+        // 故意按 1,1,2,2 混排入队，覆盖内嵌 DiscNumber、Disk 子目录、专辑名 [Disc N] 后缀与空专辑四种情形
+        vm.Queue.Add(new Track(@"D:\Music\AlbumC\16.flac", "C-D2T1", "ArtistC", "Album C", null, 2023, 44100, null, TimeSpan.FromMinutes(4), 1, DiscNumber: 2));
+        vm.Queue.Add(new Track(@"D:\Music\AlbumC\01.flac", "C-D1T1", "ArtistC", "Album C", null, 2023, 44100, null, TimeSpan.FromMinutes(5), 1, DiscNumber: 1));
+        vm.Queue.Add(new Track(@"D:\Music\AlbumC\17.flac", "C-D2T2", "ArtistC", "Album C", null, 2023, 44100, null, TimeSpan.FromMinutes(4), 2, DiscNumber: 2));
+        vm.Queue.Add(new Track(@"D:\Music\AlbumC\02.flac", "C-D1T2", "ArtistC", "Album C", null, 2023, 44100, null, TimeSpan.FromMinutes(4), 2, DiscNumber: 1));
+        vm.Queue.Add(new Track(@"D:\Music\NoAlbum\01.flac", "NoAlbum", "ArtistZ", null, null, 2023, 44100, null, TimeSpan.FromMinutes(3), 1, DiscNumber: null));
+        vm.Queue.Add(new Track(@"D:\Music\AlbumA\Disk 2\01.flac", "A-D2T1", "ArtistA", "Album A", null, 2023, 44100, null, TimeSpan.FromMinutes(3), 1, DiscNumber: null));
+        vm.Queue.Add(new Track(@"D:\Music\AlbumA\Disk 1\02.flac", "A-D1T2", "ArtistA", "Album A", null, 2023, 44100, null, TimeSpan.FromMinutes(3), 2, DiscNumber: null));
+        vm.Queue.Add(new Track(@"D:\Music\AlbumA\Disk 1\01.flac", "A-D1T1", "ArtistA", "Album A", null, 2023, 44100, null, TimeSpan.FromMinutes(3), 1, DiscNumber: null));
+        vm.Queue.Add(new Track(@"D:\Music\AlbumB\02.flac", "B-D2T1", "ArtistB", "Album B [Disc 2]", null, 2023, 44100, null, TimeSpan.FromMinutes(3), 1, DiscNumber: null));
+        vm.Queue.Add(new Track(@"D:\Music\AlbumB\01.flac", "B-D1T1", "ArtistB", "Album B [Disc 1]", null, 2023, 44100, null, TimeSpan.FromMinutes(3), 1, DiscNumber: null));
+
+        vm.SortBy("Album"); // 升序：专辑 A -> B -> C -> 空专辑置底；每张专辑内严格 Disc 1 -> Disc 2、Track 1 -> 2
+        Assert.Equal(
+            new[] { "A-D1T1", "A-D1T2", "A-D2T1", "B-D1T1", "B-D2T1", "C-D1T1", "C-D1T2", "C-D2T1", "C-D2T2", "NoAlbum" },
+            vm.Queue.Select(t => t.Title));
+
+        vm.SortBy("Album"); // 降序：专辑 C -> B -> A -> 空专辑仍置底；每张专辑内部仍维持 Disc 1 -> Disc 2 自然播放序
+        Assert.Equal(
+            new[] { "C-D1T1", "C-D1T2", "C-D2T1", "C-D2T2", "B-D1T1", "B-D2T1", "A-D1T1", "A-D1T2", "A-D2T1", "NoAlbum" },
+            vm.Queue.Select(t => t.Title));
+    }
+
+    [Fact]
+    public void SortBy_Artist_OrdersWithinArtistByAlbumThenDiscThenTrackNumber()
+    {
+        var vm = CreateVm();
+        vm.Queue.Add(new Track(@"D:\Music\A\Alb2\d2t1.flac", "A-Alb2-D2T1", "Artist A", "Album 2", null, 2023, 44100, null, TimeSpan.FromMinutes(3), 1, DiscNumber: 2));
+        vm.Queue.Add(new Track(@"D:\Music\A\Alb2\d1t2.flac", "A-Alb2-D1T2", "Artist A", "Album 2", null, 2023, 44100, null, TimeSpan.FromMinutes(3), 2, DiscNumber: 1));
+        vm.Queue.Add(new Track(@"D:\Music\A\Alb2\d1t1.flac", "A-Alb2-D1T1", "Artist A", "Album 2", null, 2023, 44100, null, TimeSpan.FromMinutes(3), 1, DiscNumber: 1));
+        vm.Queue.Add(new Track(@"D:\Music\A\Alb1\d1t1.flac", "A-Alb1-D1T1", "Artist A", "Album 1", null, 2023, 44100, null, TimeSpan.FromMinutes(3), 1, DiscNumber: 1));
+        vm.Queue.Add(new Track(@"D:\Music\B\Alb1\d1t1.flac", "B-Alb1-D1T1", "Artist B", "Album 1", null, 2023, 44100, null, TimeSpan.FromMinutes(3), 1, DiscNumber: 1));
+        vm.Queue.Add(new Track(@"D:\Music\NoArtist\01.flac", "NoArtist", null, "Album 0", null, 2023, 44100, null, TimeSpan.FromMinutes(3), 1, DiscNumber: 1));
+
+        vm.SortBy("Artist");
+        Assert.Equal(
+            new[] { "A-Alb1-D1T1", "A-Alb2-D1T1", "A-Alb2-D1T2", "A-Alb2-D2T1", "B-Alb1-D1T1", "NoArtist" },
+            vm.Queue.Select(t => t.Title));
+
+        vm.SortBy("Artist");
+        Assert.Equal(
+            new[] { "B-Alb1-D1T1", "A-Alb1-D1T1", "A-Alb2-D1T1", "A-Alb2-D1T2", "A-Alb2-D2T1", "NoArtist" },
+            vm.Queue.Select(t => t.Title));
+    }
+
+    [Fact]
+    public void SortBy_TrackNumber_BreaksTiesByDiscOrderAndKeepsMissingTrackNumberLast()
+    {
+        var vm = CreateVm();
+        vm.Queue.Add(new Track(@"D:\Music\Alb\no_num.flac", "NoNum", "Artist", "Album", null, 2023, 44100, null, TimeSpan.FromMinutes(3), null, DiscNumber: 1));
+        vm.Queue.Add(new Track(@"D:\Music\Alb\d2t1.flac", "D2T1", "Artist", "Album", null, 2023, 44100, null, TimeSpan.FromMinutes(3), 1, DiscNumber: 2));
+        vm.Queue.Add(new Track(@"D:\Music\Alb\d1t2.flac", "D1T2", "Artist", "Album", null, 2023, 44100, null, TimeSpan.FromMinutes(3), 2, DiscNumber: 1));
+        vm.Queue.Add(new Track(@"D:\Music\Alb\d1t1.flac", "D1T1", "Artist", "Album", null, 2023, 44100, null, TimeSpan.FromMinutes(3), 1, DiscNumber: 1));
+
+        vm.SortBy("TrackNumber");
+        Assert.Equal(new[] { "D1T1", "D2T1", "D1T2", "NoNum" }, vm.Queue.Select(t => t.Title));
+
+        vm.SortBy("TrackNumber");
+        Assert.Equal(new[] { "D1T2", "D1T1", "D2T1", "NoNum" }, vm.Queue.Select(t => t.Title));
+    }
+
     // —— Phase 18: 播放列表文件导入/导出 ——
 
     private static PlaylistImportResult ImportResult(

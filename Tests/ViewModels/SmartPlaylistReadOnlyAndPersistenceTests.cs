@@ -456,6 +456,44 @@ public sealed class SmartPlaylistReadOnlyAndPersistenceTests : IDisposable
     }
 
     [Fact]
+    public void SmartPlaylist_SortByAlbum_MatchesEvaluatedMultiDiscOrder()
+    {
+        var controller = new FakeSmartPlaylistController();
+        var container = CreateContainerVm();
+        container.SmartPlaylistController = controller;
+        container.Hydrate(new QueueState());
+
+        var smart = container.CreateSmartPlaylist("最常播放", new SmartPlaylistRule(SmartPlaylistPreset.MostPlayed, 25));
+        var d2t1 = new Track(@"D:\Music\Gentou\16.flac", "第一夜", "ヨルシカ", "幻燈", null, 2023, 44100, null, TimeSpan.FromMinutes(4), 1, DiscNumber: 2);
+        var d1t1 = new Track(@"D:\Music\Gentou\01.flac", "夏の肖像", "ヨルシカ", "幻燈", null, 2023, 44100, null, TimeSpan.FromMinutes(5), 1, DiscNumber: 1);
+        var d2t2 = new Track(@"D:\Music\Gentou\17.flac", "第二夜", "ヨルシカ", "幻燈", null, 2023, 44100, null, TimeSpan.FromMinutes(4), 2, DiscNumber: 2);
+        var d1t2 = new Track(@"D:\Music\Gentou\02.flac", "都落ち", "ヨルシカ", "幻燈", null, 2023, 44100, null, TimeSpan.FromMinutes(4), 2, DiscNumber: 1);
+        var initial = new[] { d2t1, d1t1, d2t2, d1t2 };
+        smart.ReplaceQueue(initial);
+
+        var now = new DateTime(2026, 12, 27, 8, 0, 0, DateTimeKind.Utc);
+        var history = new Dictionary<string, PlayHistoryEntry>(StringComparer.OrdinalIgnoreCase)
+        {
+            [TrackLocator.NormalizeUpperKey(d2t1.FilePath)] = new(20, now.AddMinutes(-1), now.AddDays(-5)),
+            [TrackLocator.NormalizeUpperKey(d1t1.FilePath)] = new(19, now.AddMinutes(-2), now.AddDays(-5)),
+            [TrackLocator.NormalizeUpperKey(d2t2.FilePath)] = new(18, now.AddMinutes(-3), now.AddDays(-5)),
+            [TrackLocator.NormalizeUpperKey(d1t2.FilePath)] = new(17, now.AddMinutes(-4), now.AddDays(-5)),
+        };
+
+        smart.SortBy("Album"); // 升序
+        var evaluatedAsc = DPlayer.Services.SmartPlaylists.SmartPlaylistEvaluator.Evaluate(
+            smart.SmartRule!, initial, history, now);
+        Assert.Equal(["夏の肖像", "都落ち", "第一夜", "第二夜"], smart.Queue.Select(t => t.Title));
+        Assert.Equal(evaluatedAsc.Select(t => t.FilePath), smart.Queue.Select(t => t.FilePath));
+
+        smart.SortBy("Album"); // 降序：同专辑内部仍保持 Disc 1 -> Disc 2
+        var evaluatedDesc = DPlayer.Services.SmartPlaylists.SmartPlaylistEvaluator.Evaluate(
+            smart.SmartRule!, initial, history, now);
+        Assert.Equal(["夏の肖像", "都落ち", "第一夜", "第二夜"], smart.Queue.Select(t => t.Title));
+        Assert.Equal(evaluatedDesc.Select(t => t.FilePath), smart.Queue.Select(t => t.FilePath));
+    }
+
+    [Fact]
     public void AppendTracks_SmartPlaylist_IsRejected()
     {
         var container = CreateContainerVm();

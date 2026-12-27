@@ -187,17 +187,18 @@
                 </Grid>
             </StackPanel>
 
-            <!-- 歌单列表（支持拖拽重排与右键扫描响度） -->
+            <!-- 歌单列表（支持多选批量删除、框选、拖拽重排与右键菜单） -->
             <ListBox x:Name="PlaylistList"
                      Grid.Row="1"
                      ItemsSource="{Binding Playlists}"
-                     SelectedItem="{Binding ViewedPlaylist, Mode=TwoWay}"
+                     SelectionMode="Extended"
                      BorderThickness="0"
                      Background="Transparent"
                      Padding="0,0,0,6"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      AllowDrop="True"
                      SelectionChanged="PlaylistList_SelectionChanged"
+                     KeyDown="PlaylistList_KeyDown"
                      MouseDoubleClick="PlaylistList_MouseDoubleClick"
                      PreviewMouseLeftButtonDown="PlaylistList_PreviewMouseLeftButtonDown"
                      PreviewMouseMove="PlaylistList_PreviewMouseMove"
@@ -207,6 +208,7 @@
                      Drop="PlaylistList_Drop">
                 <ListBox.ItemContainerStyle>
                     <Style TargetType="ListBoxItem">
+                        <EventSetter Event="PreviewMouseRightButtonDown" Handler="PlaylistItem_PreviewMouseRightButtonDown"/>
                         <Setter Property="Padding" Value="12,6"/>
                         <Setter Property="Margin" Value="6,1"/>
                         <Setter Property="Background" Value="Transparent"/>
@@ -266,19 +268,12 @@
                     <DataTemplate>
                         <Grid Background="Transparent">
                             <Grid.ContextMenu>
-                                <ContextMenu Style="{StaticResource DarkContextMenuStyle}">
-                                    <MenuItem Header="编辑智能规则…" Click="EditSmartPlaylistRule_Click">
-                                        <MenuItem.Style>
-                                            <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItemStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsSmartPlaylist}" Value="False">
-                                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </MenuItem.Style>
-                                    </MenuItem>
-                                    <MenuItem Header="扫描歌单响度" Click="ScanPlaylistReplayGain_Click"/>
+                                <ContextMenu Style="{StaticResource DarkContextMenuStyle}"
+                                             Opened="PlaylistContextMenu_Opened">
+                                    <MenuItem Tag="EditSmartRule" Header="编辑智能规则…" Click="EditSmartPlaylistRule_Click"/>
+                                    <MenuItem Tag="ScanReplayGain" Header="扫描歌单响度" Click="ScanPlaylistReplayGain_Click"/>
+                                    <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
+                                    <MenuItem Tag="Delete" Header="删除歌单" Click="DeleteSelectedPlaylists_Click"/>
                                 </ContextMenu>
                             </Grid.ContextMenu>
                             <Grid.ColumnDefinitions>

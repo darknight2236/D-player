@@ -424,6 +424,151 @@ public class PlaylistsViewModelTests
         Assert.Equal("", container.CurrentPlaylistId);
     }
 
+    // —— RemovePlaylists / MovePlaylists（侧栏多选批量删除与多选重排） ——
+
+    [Fact]
+    public void RemovePlaylists_BatchRemovesTargetsAtomically_AndRaisesStateChangedOnce()
+    {
+        var container = CreateContainerVmWithMocks();
+        container.Hydrate(new QueueState
+        {
+            Playlists = new[]
+            {
+                new Playlist("id1", "A", Array.Empty<string>(), -1, false, RepeatMode.Off),
+                new Playlist("id2", "B", Array.Empty<string>(), -1, false, RepeatMode.Off),
+                new Playlist("id3", "C", Array.Empty<string>(), -1, false, RepeatMode.Off),
+                new Playlist("id4", "D", Array.Empty<string>(), -1, false, RepeatMode.Off),
+                new Playlist("id5", "E", Array.Empty<string>(), -1, false, RepeatMode.Off),
+            },
+            CurrentPlaylistId = "id1"
+        });
+        container.ViewedPlaylist = container.Playlists[2]; // 正在查看 C
+
+        var targets = new[] { container.Playlists[1], container.Playlists[2], container.Playlists[1], container.Playlists[4] };
+        var stateChangedCount = 0;
+        container.StateChanged += (_, _) => stateChangedCount++;
+
+        container.RemovePlaylistsCommand.Execute(targets);
+
+        Assert.Equal(new[] { "A", "D" }, container.Playlists.Select(p => p.Name));
+        Assert.Equal("D", container.ViewedPlaylist?.Name);
+        Assert.Equal("id1", container.CurrentPlaylistId);
+        Assert.Equal(1, stateChangedCount);
+        _player.DidNotReceive().Stop();
+        _player.DidNotReceive().Unload();
+    }
+
+    [Fact]
+    public void RemovePlaylists_WhenActiveIncluded_StopsPlaybackOnceAndClearsCurrentPlaylistId()
+    {
+        var container = CreateContainerVmWithMocks();
+        container.Hydrate(new QueueState
+        {
+            Playlists = new[]
+            {
+                new Playlist("id1", "A", Array.Empty<string>(), -1, false, RepeatMode.Off),
+                new Playlist("id2", "B", Array.Empty<string>(), -1, false, RepeatMode.Off),
+                new Playlist("id3", "C", Array.Empty<string>(), -1, false, RepeatMode.Off),
+            },
+            CurrentPlaylistId = "id2"
+        });
+        container.ViewedPlaylist = container.Playlists[0]; // 查看 A，删除活跃 B 与 C
+
+        var stateChangedCount = 0;
+        container.StateChanged += (_, _) => stateChangedCount++;
+
+        container.RemovePlaylistsCommand.Execute(new[] { container.Playlists[1], container.Playlists[2] });
+
+        Assert.Equal(new[] { "A" }, container.Playlists.Select(p => p.Name));
+        Assert.Equal("A", container.ViewedPlaylist?.Name);
+        Assert.Equal("", container.CurrentPlaylistId);
+        Assert.Equal(1, stateChangedCount);
+        _player.Received(1).Unload();
+    }
+
+    [Fact]
+    public void RemovePlaylists_WhenAllRemoved_RecreatesSingleDefaultPlaylistAndRaisesStateChangedOnce()
+    {
+        var container = CreateContainerVmWithMocks();
+        container.Hydrate(new QueueState
+        {
+            Playlists = new[]
+            {
+                new Playlist("id1", "A", Array.Empty<string>(), -1, false, RepeatMode.Off),
+                new Playlist("id2", "B", Array.Empty<string>(), -1, false, RepeatMode.Off),
+                new Playlist("id3", "C", Array.Empty<string>(), -1, false, RepeatMode.Off),
+            },
+            CurrentPlaylistId = "id2"
+        });
+        var stateChangedCount = 0;
+        container.StateChanged += (_, _) => stateChangedCount++;
+
+        container.RemovePlaylistsCommand.Execute(container.Playlists.ToArray());
+
+        var rebuilt = Assert.Single(container.Playlists);
+        Assert.Equal("默认歌单", rebuilt.Name);
+        Assert.Same(rebuilt, container.ViewedPlaylist);
+        Assert.Equal(rebuilt.Id, container.CurrentPlaylistId);
+        Assert.Equal(1, stateChangedCount);
+    }
+
+    [Fact]
+    public void RemovePlaylists_EmptyOrForeignOnly_IsNoOp()
+    {
+        var container = CreateContainerVm();
+        container.Hydrate(new QueueState
+        {
+            Playlists = new[] { new Playlist("id1", "A", Array.Empty<string>(), -1, false, RepeatMode.Off) },
+            CurrentPlaylistId = "id1"
+        });
+        var orphan = CreatePlaylistVm("orphan", "Orphan");
+        var stateChangedCount = 0;
+        container.StateChanged += (_, _) => stateChangedCount++;
+
+        container.RemovePlaylistsCommand.Execute(Array.Empty<PlaylistViewModel>());
+        container.RemovePlaylistsCommand.Execute(new[] { orphan });
+
+        Assert.Equal(new[] { "A" }, container.Playlists.Select(p => p.Name));
+        Assert.Equal(0, stateChangedCount);
+    }
+
+    [Fact]
+    public void MovePlaylists_MovesMultipleSelectedPlaylistsTogether_AndIgnoresNoOp()
+    {
+        var container = CreateContainerVm();
+        container.Hydrate(new QueueState
+        {
+            Playlists = new[]
+            {
+                new Playlist("id1", "A", Array.Empty<string>(), -1, false, RepeatMode.Off),
+                new Playlist("id2", "B", Array.Empty<string>(), -1, false, RepeatMode.Off),
+                new Playlist("id3", "C", Array.Empty<string>(), -1, false, RepeatMode.Off),
+                new Playlist("id4", "D", Array.Empty<string>(), -1, false, RepeatMode.Off),
+                new Playlist("id5", "E", Array.Empty<string>(), -1, false, RepeatMode.Off),
+            },
+            CurrentPlaylistId = "id1"
+        });
+        var stateChangedCount = 0;
+        container.StateChanged += (_, _) => stateChangedCount++;
+
+        // 把 B(1)、D(3) 一起拖到末尾(5) → A, C, E, B, D
+        container.MovePlaylistsCommand.Execute((new[] { 3, 1 }, 5));
+        Assert.Equal(new[] { "A", "C", "E", "B", "D" }, container.Playlists.Select(p => p.Name));
+        Assert.Equal(1, stateChangedCount);
+
+        // 把 E(2)、D(4) 一起拖到开头(0) → E, D, A, C, B
+        container.MovePlaylistsCommand.Execute((new[] { 2, 4 }, 0));
+        Assert.Equal(new[] { "E", "D", "A", "C", "B" }, container.Playlists.Select(p => p.Name));
+        Assert.Equal(2, stateChangedCount);
+
+        // 原位落点（把 [0, 1] 拖到 0 / 1 / 2）均应为空操作，不额外触发 StateChanged
+        container.MovePlaylistsCommand.Execute((new[] { 0, 1 }, 0));
+        container.MovePlaylistsCommand.Execute((new[] { 0, 1 }, 1));
+        container.MovePlaylistsCommand.Execute((new[] { 0, 1 }, 2));
+        Assert.Equal(new[] { "E", "D", "A", "C", "B" }, container.Playlists.Select(p => p.Name));
+        Assert.Equal(2, stateChangedCount);
+    }
+
     // —— RenamePlaylist ——
 
     [Fact]

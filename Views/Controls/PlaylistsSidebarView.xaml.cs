@@ -1,5 +1,6 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -11,46 +12,49 @@ using DPlayer.Views.Dialogs;
 namespace DPlayer.Views.Controls;
 
 /// <summary>
-/// Phase 6 左侧歌单容器侧边栏。+ 新建、− 删选中、双击重命名;
-/// 活跃歌单显示矢量 ▶ 标记（PART_SidebarMarker Path, Visibility 切换）。
-/// Phase 9: 拖拽重排歌单顺序（复用 Phase 5 的 Adorner + 多选拖拽保护模式）。
-/// Phase 16: 全部图标矢量化。
-/// Phase 24: 固定的“音乐库 / 艺术家 / 专辑”节点；库播放时标题旁显示 ▶，
-///           点歌单（含已选中的那个）切回队列视图。
+/// 左侧歌单容器侧边栏：+ 新建、− 批量删除、双击重命名、多选框选与块拖拽重排、右键菜单；
+/// 活跃歌单显示矢量 ▶ 标记（PART_SidebarMarker Path, Visibility 切换）；
+/// 顶部固定“音乐库 / 艺术家 / 专辑”节点。
 /// </summary>
 public partial class PlaylistsSidebarView : UserControl
 {
     private PlaylistsViewModel? _vm;
     private MainViewModel? _shell;
-
-    /// <summary>内部拖拽自定义 DataObject 格式名。</summary>
-    private const string PlaylistItemsFormat = "DPlayer.PlaylistItems";
-
-    /// <summary>PreviewMouseLeftButtonDown 时记录的起点；MouseMove 用于阈值判定。</summary>
-    private Point? _dragStartPoint;
-
-    /// <summary>当前 AdornerLayer 上的插入线 Adorner；同一时刻最多 1 个。</summary>
-    private DropInsertionAdorner? _currentAdorner;
+    private bool _isSyncingSelection;
+    private bool _containerGeneratorHooked;
 
     public PlaylistsSidebarView()
     {
         InitializeComponent();
+        InitializeDragSelection();
+
         DataContextChanged += OnDataContextChanged;
         Loaded += (_, _) =>
         {
             HookShell();
-            PlaylistList.ItemContainerGenerator.StatusChanged += (_, _) =>
+            if (!_containerGeneratorHooked)
             {
-                if (PlaylistList.ItemContainerGenerator.Status ==
-                    System.Windows.Controls.Primitives.GeneratorStatus.ContainersGenerated)
-                    RefreshActiveMarker();
-            };
+                _containerGeneratorHooked = true;
+                PlaylistList.ItemContainerGenerator.StatusChanged += (_, _) =>
+                {
+                    if (PlaylistList.ItemContainerGenerator.Status ==
+                        System.Windows.Controls.Primitives.GeneratorStatus.ContainersGenerated)
+                        RefreshActiveMarker();
+                };
+            }
+            SyncSelectionToViewedPlaylist();
+            RefreshActiveMarker();
         };
-        Unloaded += (_, _) => UnhookShell();
+        Unloaded += (_, _) =>
+        {
+            _dragSelector.Cancel();
+            UnhookShell();
+        };
     }
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
+        _dragSelector.Cancel();
         if (_vm != null)
         {
             _vm.PropertyChanged -= OnVmPropertyChanged;
@@ -65,17 +69,23 @@ public partial class PlaylistsSidebarView : UserControl
             _vm.PropertyChanged += OnVmPropertyChanged;
             _vm.Playlists.CollectionChanged += OnPlaylistsChanged;
             HookAllPlaylistVms();
+            SyncSelectionToViewedPlaylist();
             RefreshActiveMarker();
+        }
+        else
+        {
+            UpdateRemoveButtonState();
         }
     }
 
     private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(PlaylistsViewModel.CurrentPlaylistId))
+        if (e.PropertyName is nameof(PlaylistsViewModel.CurrentPlaylistId)
+            or nameof(PlaylistsViewModel.IsLibraryPlaybackActive))
             RefreshActiveMarker();
 
-        if (e.PropertyName == nameof(PlaylistsViewModel.IsLibraryPlaybackActive))
-            RefreshActiveMarker();
+        if (e.PropertyName == nameof(PlaylistsViewModel.ViewedPlaylist) && !_isSyncingSelection)
+            SyncSelectionToViewedPlaylist();
     }
 
     private void OnPlaylistsChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -91,6 +101,7 @@ public partial class PlaylistsSidebarView : UserControl
             foreach (PlaylistViewModel vm in e.NewItems)
                 vm.PropertyChanged += OnPlaylistVmPropertyChanged;
         }
+        UpdateRemoveButtonState();
         Dispatcher.BeginInvoke(new Action(RefreshActiveMarker),
             System.Windows.Threading.DispatcherPriority.Background);
     }
@@ -142,6 +153,97 @@ public partial class PlaylistsSidebarView : UserControl
         }
     }
 
+    private void SyncSelectionToViewedPlaylist()
+    {
+        _isSyncingSelection = true;
+        try
+        {
+            if (_vm is null
+                || _shell?.IsLibraryViewActive == true
+                || _vm.ViewedPlaylist is not { } viewed
+                || !_vm.Playlists.Contains(viewed))
+            {
+                PlaylistList.UnselectAll();
+            }
+            else
+            {
+                PlaylistList.SelectedItems.Clear();
+                PlaylistList.SelectedItems.Add(viewed);
+            }
+        }
+        finally
+        {
+            _isSyncingSelection = false;
+        }
+
+        UpdateRemoveButtonState();
+    }
+
+    private void ClearSelectionSilently()
+    {
+        _isSyncingSelection = true;
+        try { PlaylistList.UnselectAll(); }
+        finally { _isSyncingSelection = false; }
+        UpdateRemoveButtonState();
+    }
+
+    private void UpdateRemoveButtonState()
+    {
+        if (RemoveBtn is null) return;
+        int count = PlaylistList.SelectedItems.Count;
+        RemoveBtn.IsEnabled = count > 0;
+        RemoveBtn.ToolTip = count > 1 ? $"删除选中的 {count} 个歌单" : "删除选中歌单";
+    }
+
+    private List<PlaylistViewModel> GetSelectedPlaylistsInOrder()
+    {
+        if (_vm is null || PlaylistList.SelectedItems.Count == 0)
+            return new List<PlaylistViewModel>();
+
+        var selectedSet = new HashSet<PlaylistViewModel>(
+            PlaylistList.SelectedItems.OfType<PlaylistViewModel>(),
+            ReferenceEqualityComparer.Instance);
+        var ordered = new List<PlaylistViewModel>(selectedSet.Count);
+        foreach (var playlist in _vm.Playlists)
+        {
+            if (selectedSet.Contains(playlist))
+                ordered.Add(playlist);
+        }
+        return ordered;
+    }
+
+    private List<PlaylistViewModel> ResolveContextTargets(FrameworkElement? source)
+    {
+        var selected = GetSelectedPlaylistsInOrder();
+        if (selected.Count > 0)
+            return selected;
+
+        if (source?.DataContext is PlaylistViewModel single)
+            return [single];
+
+        return new List<PlaylistViewModel>();
+    }
+
+    private void ConfirmAndRemovePlaylists(IReadOnlyList<PlaylistViewModel> targets)
+    {
+        if (_vm is null || targets.Count == 0) return;
+
+        var message = targets.Count == 1
+            ? $"确定删除歌单「{targets[0].Name}」吗？此操作不可撤销。"
+            : $"确定删除选中的 {targets.Count} 个歌单吗？此操作不可撤销。";
+
+        if (!ConfirmDialog.Show(Window.GetWindow(this), "删除歌单", message)) return;
+
+        _dragSelector.Cancel();
+        _vm.RemovePlaylistsCommand.Execute(targets);
+
+        // 若当前查看的歌单未在删除范围内，ViewedPlaylist 不会变更，主动同步侧栏高亮回当前歌单。
+        if (_shell?.IsLibraryViewActive == true)
+            ClearSelectionSilently();
+        else
+            SyncSelectionToViewedPlaylist();
+    }
+
     // —— 事件处理 ——
 
     private void AddBtn_Click(object sender, RoutedEventArgs e)
@@ -155,17 +257,20 @@ public partial class PlaylistsSidebarView : UserControl
             _vm.AddPlaylistCommand.Execute(result.Name);
     }
 
-
     private void RemoveBtn_Click(object sender, RoutedEventArgs e)
+        => ConfirmAndRemovePlaylists(GetSelectedPlaylistsInOrder());
+
+    private void DeleteSelectedPlaylists_Click(object sender, RoutedEventArgs e)
+        => ConfirmAndRemovePlaylists(ResolveContextTargets(sender as FrameworkElement));
+
+    private void PlaylistList_KeyDown(object sender, KeyEventArgs e)
     {
-        if (_vm is null) return;
-        var target = _vm.ViewedPlaylist;
-        if (target is null) return;
+        if (_vm is null || e.Key != Key.Delete) return;
+        var selected = GetSelectedPlaylistsInOrder();
+        if (selected.Count == 0) return;
 
-        if (!ConfirmDialog.Show(Window.GetWindow(this), "删除歌单",
-                $"确定删除歌单「{target.Name}」吗？此操作不可撤销。")) return;
-
-        _vm.RemovePlaylistCommand.Execute(target);
+        ConfirmAndRemovePlaylists(selected);
+        e.Handled = true;
     }
 
     /// <summary>导入播放列表文件 → 新建歌单（容器级语义，Phase 18）。</summary>
@@ -188,10 +293,48 @@ public partial class PlaylistsSidebarView : UserControl
         e.Handled = true;
     }
 
+    private void PlaylistItem_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is ListBoxItem item)
+            VisualTreeHelpers.PreserveMultiSelectionOnRightClick(PlaylistList, item);
+    }
+
+    private void PlaylistContextMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ContextMenu menu) return;
+
+        var selected = ResolveContextTargets(menu);
+        var count = selected.Count;
+        var hasAnyTracks = selected.Any(p => p.Queue.Count > 0);
+
+        foreach (var obj in menu.Items)
+        {
+            if (obj is not MenuItem menuItem) continue;
+            switch (menuItem.Tag as string)
+            {
+                case "EditSmartRule":
+                    menuItem.Visibility = count == 1 && selected[0].IsSmartPlaylist
+                        ? Visibility.Visible
+                        : Visibility.Collapsed;
+                    break;
+                case "ScanReplayGain":
+                    menuItem.Header = count <= 1 ? "扫描歌单响度" : "扫描所选歌单响度";
+                    menuItem.IsEnabled = hasAnyTracks;
+                    break;
+                case "Delete":
+                    menuItem.Header = count <= 1 ? "删除歌单" : $"删除选中的 {count} 个歌单";
+                    menuItem.IsEnabled = count > 0;
+                    break;
+            }
+        }
+    }
+
     private void EditSmartPlaylistRule_Click(object sender, RoutedEventArgs e)
     {
         if (_vm is null) return;
-        if (sender is not FrameworkElement { DataContext: PlaylistViewModel { IsSmartPlaylist: true, SmartRule: { } currentRule } playlist })
+        var selected = ResolveContextTargets(sender as FrameworkElement);
+        if (selected.Count != 1
+            || selected[0] is not { IsSmartPlaylist: true, SmartRule: { } currentRule } playlist)
             return;
 
         var result = NewPlaylistDialog.ShowEdit(Window.GetWindow(this), playlist.Name, currentRule);
@@ -201,13 +344,15 @@ public partial class PlaylistsSidebarView : UserControl
 
     private void ScanPlaylistReplayGain_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: PlaylistViewModel playlist }
-            && playlist.Queue.Count > 0)
-        {
-            var request = ReplayGainContextHelper.BuildForTracks(playlist.Queue);
-            if (request.Groups.Count > 0)
-                App.GetService<IReplayGainService>().EnqueueScan(request);
-        }
+        var selected = ResolveContextTargets(sender as FrameworkElement);
+        if (selected.Count == 0) return;
+
+        var tracks = selected.SelectMany(p => p.Queue).ToList();
+        if (tracks.Count == 0) return;
+
+        var request = ReplayGainContextHelper.BuildForTracks(tracks);
+        if (request.Groups.Count > 0)
+            App.GetService<IReplayGainService>().EnqueueScan(request);
     }
 
     // —— Phase 24: 音乐库 / 歌单视图切换 ——
@@ -220,8 +365,8 @@ public partial class PlaylistsSidebarView : UserControl
 
     private void ShowLibrary(LibraryPage page, bool artistsActive)
     {
-        // 库视图没有“查看中的歌单”，清掉侧栏选中，避免歌单行和库节点同时高亮。
-        PlaylistList.SelectedItem = null;
+        // 库视图没有“查看中的歌单”，清掉侧栏选中但不清空 ViewedPlaylist，避免切回时画面空白。
+        ClearSelectionSilently();
 
         if (Window.GetWindow(this)?.DataContext is MainViewModel main)
             main.ShowLibrary(page);
@@ -259,8 +404,12 @@ public partial class PlaylistsSidebarView : UserControl
 
     private void OnShellPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MainViewModel.IsLibraryViewActive))
-            SyncLibraryNodeActive();
+        if (e.PropertyName != nameof(MainViewModel.IsLibraryViewActive)) return;
+        SyncLibraryNodeActive();
+        if (_shell?.IsLibraryViewActive == true)
+            ClearSelectionSilently();
+        else if (PlaylistList.SelectedItems.Count == 0)
+            SyncSelectionToViewedPlaylist();
     }
 
     private void OnLibraryPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -299,18 +448,29 @@ public partial class PlaylistsSidebarView : UserControl
 
     private void PlaylistList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (PlaylistList.SelectedItem is not PlaylistViewModel) return;
-        ShowPlaylistView();
-    }
+        UpdateRemoveButtonState();
+        if (_isSyncingSelection || _vm is null) return;
 
-    /// <summary>
-    /// 点已选中的歌单不会触发 SelectionChanged，所以鼠标按下时也要切回队列视图；
-    /// 否则从库视图无法通过“再点一次原歌单”返回。
-    /// </summary>
-    private void PlaylistList_PreviewMouseLeftButtonDown_Navigate(MouseButtonEventArgs e)
-    {
-        if (VisualTreeHelpers.FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject) is not null)
+        if (PlaylistList.SelectedItems.Count == 1
+            && PlaylistList.SelectedItems[0] is PlaylistViewModel single)
+        {
+            _isSyncingSelection = true;
+            try { _vm.ViewedPlaylist = single; }
+            finally { _isSyncingSelection = false; }
             ShowPlaylistView();
+            return;
+        }
+
+        if (PlaylistList.SelectedItems.Count >= 2 && _vm.ViewedPlaylist is null)
+        {
+            var first = GetSelectedPlaylistsInOrder().FirstOrDefault();
+            if (first is not null)
+            {
+                _isSyncingSelection = true;
+                try { _vm.ViewedPlaylist = first; }
+                finally { _isSyncingSelection = false; }
+            }
+        }
     }
 
     private void ShowPlaylistView()
@@ -330,106 +490,5 @@ public partial class PlaylistsSidebarView : UserControl
     {
         if (node is null) return;
         node.Tag = active ? "Active" : null;
-    }
-
-    // —— Phase 9: 拖拽重排（复用 Phase 5 PlaylistView 的模式） ——
-
-    private void PlaylistList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        _dragStartPoint = e.GetPosition(PlaylistList);
-        PlaylistList_PreviewMouseLeftButtonDown_Navigate(e);
-    }
-
-    private void PlaylistList_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        _dragStartPoint = null;
-    }
-
-    private void PlaylistList_PreviewMouseMove(object sender, MouseEventArgs e)
-    {
-        if (_vm is null) return;
-        if (_dragStartPoint is null) return;
-        if (e.LeftButton != MouseButtonState.Pressed) { _dragStartPoint = null; return; }
-
-        var current = e.GetPosition(PlaylistList);
-        var dx = Math.Abs(current.X - _dragStartPoint.Value.X);
-        var dy = Math.Abs(current.Y - _dragStartPoint.Value.Y);
-        if (dx < SystemParameters.MinimumHorizontalDragDistance &&
-            dy < SystemParameters.MinimumVerticalDragDistance)
-            return;
-
-        // 只有当拖动起点落在某个 ListBoxItem 上时才启动
-        var sourceItem = VisualTreeHelpers.FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
-        if (sourceItem is null) { _dragStartPoint = null; return; }
-
-        int srcIndex = PlaylistList.ItemContainerGenerator.IndexFromContainer(sourceItem);
-        if (srcIndex < 0) { _dragStartPoint = null; return; }
-
-        _dragStartPoint = null;
-        var data = new DataObject(PlaylistItemsFormat, srcIndex);
-        DragDrop.DoDragDrop(PlaylistList, data, DragDropEffects.Move);
-
-        // 拖拽结束后清理 Adorner
-        VisualTreeHelpers.HideAdorner(PlaylistList, ref _currentAdorner);
-    }
-
-    private void PlaylistList_DragOver(object sender, DragEventArgs e)
-    {
-        if (_vm is null) { e.Effects = DragDropEffects.None; e.Handled = true; return; }
-
-        if (e.Data.GetDataPresent(PlaylistItemsFormat))
-        {
-            int insertIdx = VisualTreeHelpers.ComputeInsertIndex(PlaylistList, e.GetPosition(PlaylistList));
-            VisualTreeHelpers.ShowAdorner(PlaylistList, ref _currentAdorner, insertIdx);
-            e.Effects = DragDropEffects.Move;
-        }
-        else if (e.Data.GetDataPresent(DataFormats.FileDrop))
-        {
-            // 外部文件：只认播放列表文件；音频文件落在侧边栏无意义（那是列表区的活）
-            var paths = e.Data.GetData(DataFormats.FileDrop) as string[];
-            var lists = DragDropExtensions.FilterPlaylistPaths(paths);
-            e.Effects = lists.Count > 0 ? DragDropEffects.Copy : DragDropEffects.None;
-        }
-        else
-        {
-            e.Effects = DragDropEffects.None;
-        }
-        e.Handled = true;
-    }
-
-    private void PlaylistList_DragLeave(object sender, DragEventArgs e)
-    {
-        VisualTreeHelpers.HideAdorner(PlaylistList, ref _currentAdorner);
-    }
-
-    private void PlaylistList_Drop(object sender, DragEventArgs e)
-    {
-        if (_vm is null) { e.Handled = true; return; }
-        try
-        {
-            if (e.Data.GetDataPresent(PlaylistItemsFormat))
-            {
-                int srcIndex = (int)e.Data.GetData(PlaylistItemsFormat)!;
-                int tgtIndex = VisualTreeHelpers.ComputeInsertIndex(PlaylistList, e.GetPosition(PlaylistList));
-                _vm.MovePlaylistCommand.Execute((srcIndex, tgtIndex));
-            }
-            else if (e.Data.GetDataPresent(DataFormats.FileDrop))
-            {
-                var paths = e.Data.GetData(DataFormats.FileDrop) as string[];
-                var lists = DragDropExtensions.FilterPlaylistPaths(paths);
-                if (lists.Count > 0)
-                {
-                    // 不 await：Drop 是同步 void 处理器，导入进度由执行器内部弹框收尾。
-                    // 异常已在 PlaylistImportUi 内兜住。
-                    _ = PlaylistImportUi.RunForDroppedFilesAsync(
-                        _vm.ImportPlaylistFileAsync, Window.GetWindow(this), lists);
-                }
-            }
-        }
-        finally
-        {
-            VisualTreeHelpers.HideAdorner(PlaylistList, ref _currentAdorner);
-            e.Handled = true;
-        }
     }
 }

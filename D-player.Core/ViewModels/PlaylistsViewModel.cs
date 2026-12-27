@@ -389,27 +389,39 @@ public sealed partial class PlaylistsViewModel : ObservableObject, IUpNextPlayba
     [RelayCommand(CanExecute = nameof(CanPreviousTrack))] private Task PrevTrackAsync() => _upNext.PrevTrackAsync();
 
     [RelayCommand]
+    private void RemovePlaylists(IReadOnlyList<PlaylistViewModel>? targets)
+    {
+        var plan = PlaylistCollectionEditor.BuildRemovalPlan(
+            Playlists, targets, ViewedPlaylist, CurrentPlaylistId);
+        if (plan is null) return;
+
+        _stateChangedSuppressDepth++;
+        try
+        {
+            PlaylistCollectionEditor.RemoveItems(Playlists, plan.SortedIndices, UnhookPlaylistVm);
+            if (plan.RemovedActive) _upNext.StopAndClearPlaybackForRemovedActivePlaylist();
+
+            if (Playlists.Count == 0)
+            {
+                var rebuilt = CreatePlaylistCore("默认歌单");
+                if (!IsLibraryPlaybackActive) CurrentPlaylistId = rebuilt.Id;
+                ViewedPlaylist = rebuilt;
+            }
+            else
+            {
+                if (plan.RemovedActive) CurrentPlaylistId = string.Empty;
+                if (plan.RemovedViewed)
+                    ViewedPlaylist = Playlists[Math.Clamp(plan.RemainingViewedIndex, 0, Playlists.Count - 1)];
+            }
+        }
+        finally { _stateChangedSuppressDepth--; }
+        RaiseStateChanged();
+    }
+
+    [RelayCommand]
     private void RemovePlaylist(PlaylistViewModel? target)
     {
-        if (target is null) return;
-        var index = Playlists.IndexOf(target);
-        if (index < 0) return;
-
-        var removedActive = target.Id == CurrentPlaylistId;
-        UnhookPlaylistVm(target);
-        Playlists.RemoveAt(index);
-        if (removedActive) _upNext.StopAndClearPlaybackForRemovedActivePlaylist();
-
-        if (Playlists.Count == 0)
-        {
-            var rebuilt = CreatePlaylistCore("默认歌单");
-            if (!IsLibraryPlaybackActive) CurrentPlaylistId = rebuilt.Id;
-            ViewedPlaylist = rebuilt;
-            return;
-        }
-        if (removedActive) CurrentPlaylistId = string.Empty;
-        if (ReferenceEquals(target, ViewedPlaylist))
-            ViewedPlaylist = Playlists[Math.Min(index, Playlists.Count - 1)];
+        if (target is not null) RemovePlaylists([target]);
     }
 
     [RelayCommand]
@@ -421,16 +433,26 @@ public sealed partial class PlaylistsViewModel : ObservableObject, IUpNextPlayba
     }
 
     [RelayCommand]
-    private void MovePlaylist((int SourceIndex, int TargetIndex) args)
+    private void MovePlaylists((IReadOnlyList<int> SourceIndices, int TargetIndex) args)
     {
-        var (src, tgt) = args;
-        if (src < 0 || src >= Playlists.Count || tgt < 0 || tgt > Playlists.Count || src == tgt || src == tgt - 1) return;
-        var item = Playlists[src];
-        Playlists.RemoveAt(src);
-        if (tgt > src) tgt--;
-        Playlists.Insert(tgt, item);
-        ViewedPlaylist = item;
+        bool moved = false;
+        _stateChangedSuppressDepth++;
+        try
+        {
+            if (PlaylistCollectionEditor.TryMoveItems(Playlists, args.SourceIndices, args.TargetIndex, out var moving))
+            {
+                moved = true;
+                if (moving.Count == 1 || ViewedPlaylist is null)
+                    ViewedPlaylist = moving[0];
+            }
+        }
+        finally { _stateChangedSuppressDepth--; }
+        if (moved) RaiseStateChanged();
     }
+
+    [RelayCommand]
+    private void MovePlaylist((int SourceIndex, int TargetIndex) args)
+        => MovePlaylists(([args.SourceIndex], args.TargetIndex));
 
     [RelayCommand]
     private void ToggleShuffle()

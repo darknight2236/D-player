@@ -331,17 +331,27 @@ public sealed class SmartPlaylistEndToEndIntegrationTests : IDisposable
         Assert.True(visibleIdx >= 0, "Expected IsSmartPlaylist == True DataTrigger on Icon.SmartPlaylist.");
         Assert.True(scanningIdx > visibleIdx, "Expected IsScanning == True DataTrigger after IsSmartPlaylist trigger.");
 
-        var menuItems = doc.Descendants(p + "MenuItem").ToList();
-        Assert.Equal(2, menuItems.Count);
+        var listBox = doc.Descendants(p + "ListBox").Single();
+        Assert.Equal("Extended", (string?)listBox.Attribute("SelectionMode"));
+        Assert.Equal("PlaylistList_KeyDown", (string?)listBox.Attribute("KeyDown"));
+        Assert.Contains(
+            listBox.Descendants(p + "EventSetter"),
+            es => (string?)es.Attribute("Event") == "PreviewMouseRightButtonDown"
+                && (string?)es.Attribute("Handler") == "PlaylistItem_PreviewMouseRightButtonDown");
+
+        var contextMenu = doc.Descendants(p + "ContextMenu").Single();
+        Assert.Equal("PlaylistContextMenu_Opened", (string?)contextMenu.Attribute("Opened"));
+
+        var menuItems = contextMenu.Elements(p + "MenuItem").ToList();
+        Assert.Equal(3, menuItems.Count);
+        Assert.Equal("EditSmartRule", (string?)menuItems[0].Attribute("Tag"));
         Assert.Equal("编辑智能规则…", (string?)menuItems[0].Attribute("Header"));
         Assert.Equal("EditSmartPlaylistRule_Click", (string?)menuItems[0].Attribute("Click"));
+        Assert.Equal("ScanReplayGain", (string?)menuItems[1].Attribute("Tag"));
         Assert.Equal("扫描歌单响度", (string?)menuItems[1].Attribute("Header"));
-        Assert.Contains(
-            menuItems[0].Descendants(p + "DataTrigger"),
-            dt => (string?)dt.Attribute("Binding") == "{Binding IsSmartPlaylist}"
-                && (string?)dt.Attribute("Value") == "False"
-                && dt.Elements(p + "Setter").Any(s =>
-                    (string?)s.Attribute("Property") == "Visibility" && (string?)s.Attribute("Value") == "Collapsed"));
+        Assert.Equal("Delete", (string?)menuItems[2].Attribute("Tag"));
+        Assert.Equal("删除歌单", (string?)menuItems[2].Attribute("Header"));
+        Assert.Equal("DeleteSelectedPlaylists_Click", (string?)menuItems[2].Attribute("Click"));
     }
 
     [Fact]

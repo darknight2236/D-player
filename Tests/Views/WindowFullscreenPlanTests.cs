@@ -43,6 +43,38 @@ public sealed class WindowFullscreenPlanTests
         Assert.Contains("new Thickness(0)", source, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void WindowFullscreenControllerSource_StepsThroughNormalBeforeRestoringStyleOnExitToMaximized()
+    {
+        var repoRoot = FindRepoRoot();
+        var controllerPath = Path.Combine(repoRoot, "Views", "WindowFullscreenController.cs");
+        Assert.True(File.Exists(controllerPath));
+
+        var source = File.ReadAllText(controllerPath);
+        var exitStart = source.IndexOf("private void ExitFullscreen()", StringComparison.Ordinal);
+        Assert.True(exitStart >= 0, "Expected ExitFullscreen method in WindowFullscreenController.cs.");
+
+        var exitEnd = source.IndexOf("private Rect ResolveNormalBoundsSnapshot()", exitStart, StringComparison.Ordinal);
+        Assert.True(exitEnd > exitStart, "Expected end boundary of ExitFullscreen method.");
+
+        var exitBody = source[exitStart..exitEnd];
+        var normalIdx = exitBody.IndexOf("_window.WindowState = WindowState.Normal;", StringComparison.Ordinal);
+        var clearFlagIdx = exitBody.IndexOf("TitleBar.SetIsTrueFullscreen(_window, false);", StringComparison.Ordinal);
+        var styleIdx = exitBody.IndexOf("_window.WindowStyle = WindowStyle.SingleBorderWindow;", StringComparison.Ordinal);
+        var resizeIdx = exitBody.IndexOf("_window.ResizeMode = ResizeMode.CanResize;", StringComparison.Ordinal);
+        var maximizedIdx = exitBody.IndexOf("_window.WindowState = WindowState.Maximized;", StringComparison.Ordinal);
+        var requiresNormalIdx = exitBody.IndexOf(
+            "WindowFullscreenPlan.RequiresIntermediateNormalState(boundsToRestore is null)",
+            StringComparison.Ordinal);
+
+        Assert.True(requiresNormalIdx >= 0);
+        Assert.True(normalIdx > requiresNormalIdx);
+        Assert.True(clearFlagIdx > normalIdx);
+        Assert.True(styleIdx > normalIdx);
+        Assert.True(resizeIdx > normalIdx);
+        Assert.True(maximizedIdx > resizeIdx);
+    }
+
     private static string FindRepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

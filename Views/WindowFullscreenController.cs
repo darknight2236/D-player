@@ -86,6 +86,13 @@ internal sealed class WindowFullscreenController
 
     private void ExitFullscreen()
     {
+        var boundsToRestore = WindowFullscreenPlan.ResolveBoundsToApplyOnExit(_restoreState);
+
+        // 先退回 Normal 再清除 IsTrueFullscreen 与切换 WindowStyle/ResizeMode，避免保持 Maximized 改样式后
+        // HWND 仍停留在整屏遮挡任务栏，同时保证 IsBoundsTrackingFrozen 仍冻结且无边距闪烁。
+        if (WindowFullscreenPlan.RequiresIntermediateNormalState(boundsToRestore is null))
+            _window.WindowState = WindowState.Normal;
+
         TitleBar.SetIsTrueFullscreen(_window, false);
         _titleBarElement.Visibility = Visibility.Visible;
 
@@ -93,7 +100,6 @@ internal sealed class WindowFullscreenController
         _window.WindowStyle = WindowStyle.SingleBorderWindow;
         _window.ResizeMode = ResizeMode.CanResize;
 
-        var boundsToRestore = WindowFullscreenPlan.ResolveBoundsToApplyOnExit(_restoreState);
         if (boundsToRestore is null)
         {
             _window.WindowState = WindowState.Maximized;

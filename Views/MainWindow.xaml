@@ -22,8 +22,7 @@
         Background="{DynamicResource ShellFallbackBackground}"
         Foreground="{DynamicResource ForegroundPrimary}"
         WindowStartupLocation="Manual"
-        Closing="Window_Closing"
-        PreviewKeyDown="MainWindow_PreviewKeyDown">
+        Closing="Window_Closing">
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="36" UseAeroCaptionButtons="False" ResizeBorderThickness="6" CornerRadius="0"/>
     </shell:WindowChrome.WindowChrome>

@@ -60,7 +60,6 @@ internal sealed class WindowFullscreenController
 
         _originalWindowChrome = WindowChrome.GetWindowChrome(_window);
 
-        IsFullscreen = true;
         _titleBarElement.Visibility = Visibility.Collapsed;
         TitleBar.SetIsTrueFullscreen(_window, true);
         (_titleBarElement as TitleBar)?.RefreshWindowState();
@@ -82,6 +81,7 @@ internal sealed class WindowFullscreenController
         _window.ResizeMode = ResizeMode.NoResize;
         _window.WindowState = WindowState.Maximized;
         (_titleBarElement as TitleBar)?.RefreshWindowState();
+        IsFullscreen = true;
     }
 
     private void ExitFullscreen()

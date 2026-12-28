@@ -118,7 +118,7 @@ public static class WindowShortcutResolver
                     : WindowShortcutAction.ToggleMute,
 
             (ShortcutKey.F, ShortcutModifiers.Control) =>
-                context.IsRepeat || !context.IsLibraryViewActive
+                context.IsRepeat || !context.IsLibraryViewActive || context.IsNowPlayingOpen
                     ? WindowShortcutAction.None
                     : WindowShortcutAction.FocusLibrarySearch,
 

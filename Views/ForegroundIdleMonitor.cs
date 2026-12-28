@@ -179,7 +179,12 @@ internal sealed class ForegroundIdleMonitor : IDisposable
 
     private void SyncTimer()
     {
-        var shouldRun = !_disposed && _session.AutoOpenEnabled && !_session.IsOpen;
+        var shouldRun = !_disposed
+                        && _session.AutoOpenEnabled
+                        && !_session.IsOpen
+                        && _window.IsVisible
+                        && _window.IsActive
+                        && _window.WindowState != WindowState.Minimized;
         if (shouldRun && !_timer.IsEnabled)
             _timer.Start();
         else if (!shouldRun && _timer.IsEnabled)

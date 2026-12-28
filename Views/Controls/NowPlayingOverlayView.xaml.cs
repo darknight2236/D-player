@@ -118,10 +118,13 @@ public partial class NowPlayingOverlayView : UserControl
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
+        var prevPlayer = _playerVm;
         AttachViewModel(e.NewValue as MainViewModel);
         if (!IsOpen) return;
         UpdateBackdropVisuals(force: false);
         UpdateTrackSubtitle();
+        if (!ReferenceEquals(prevPlayer, _playerVm))
+            _lyricsScroll.SnapToCurrentLine();
     }
 
     private void AttachViewModel(MainViewModel? vm)
@@ -141,7 +144,10 @@ public partial class NowPlayingOverlayView : UserControl
             if (_playerVm is not null) _playerVm.PropertyChanged += OnPlayerViewModelPropertyChanged;
         }
 
-        _lyricsScroll.Attach(_playerVm);
+        if (IsOpen)
+            _lyricsScroll.Attach(_playerVm);
+        else
+            _lyricsScroll.Detach();
     }
 
     private void DetachViewModel()
@@ -194,12 +200,11 @@ public partial class NowPlayingOverlayView : UserControl
 
     private void AnimateOpen()
     {
-        EnsureThemeSubscribed();
-        AttachViewModel(DataContext as MainViewModel);
-
         var wasCollapsed = Visibility != Visibility.Visible;
         Visibility = Visibility.Visible;
         IsHitTestVisible = true;
+        EnsureThemeSubscribed();
+        AttachViewModel(DataContext as MainViewModel);
         UpdateBackdropVisuals(force: false);
         UpdateTrackSubtitle();
         ApplyResponsiveLayout(ActualWidth, ActualHeight);
@@ -219,6 +224,7 @@ public partial class NowPlayingOverlayView : UserControl
     private void AnimateClose()
     {
         _chromeHideTimer.Stop();
+        _lyricsScroll.Detach();
         _isPointerOverChrome = false;
         _isSeekingDock = false;
         Cursor = null;
@@ -286,7 +292,7 @@ public partial class NowPlayingOverlayView : UserControl
         if (width <= 0 || height <= 0) return;
 
         var isCompact = width < CompactWidthThreshold;
-        double stageMarginH = isCompact ? 14.0 : 28.0, top = isCompact ? 42.0 : 50.0, bottom = isCompact ? 102.0 : 112.0;
+        double stageMarginH = isCompact ? 14.0 : 28.0, top = 50.0, bottom = isCompact ? 102.0 : 112.0;
         StageContentGrid.Margin = new Thickness(stageMarginH, top, stageMarginH, bottom);
         DualMetaPanel.Margin = new Thickness(0, 0, isCompact ? 8.0 : 18.0, 0);
         LyricsScrollViewer.Margin = new Thickness(isCompact ? 8.0 : 24.0, 0, 0, 0);

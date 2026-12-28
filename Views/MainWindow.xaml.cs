@@ -53,6 +53,7 @@ public partial class MainWindow : Window
         DataContext = _vm;
         _fullscreenController = new WindowFullscreenController(this, WindowTitleBar, () => _lastNormalBounds);
         _idleMonitor = new ForegroundIdleMonitor(this, _vm.NowPlayingSession, GetIdleHostState);
+        PreviewKeyDown += MainWindow_PreviewKeyDown;
 
         // 同步加载窗口几何 —— 文件极小，启动期阻塞可忽略
         try
@@ -134,9 +135,13 @@ public partial class MainWindow : Window
     }
 
     private (bool HasModalOrPopupBlocking, bool IsPlayQueueOpen, bool IsPlayingWithTrack) GetIdleHostState()
-        => (HasOpenModalChild || MainPlayerBar.HasOpenTransientPopup,
+        => (HasOpenModalChild || MainPlayerBar.HasOpenTransientPopup || IsAnyMenuOpen(),
             _vm.IsPlayQueueOpen,
             _vm.Player.PlayState == PlayState.Playing && _vm.Player.CurrentTrack is not null);
+
+    private bool IsAnyMenuOpen()
+        => VisualTreeHelpers.FindAncestor<MenuBase>(Keyboard.FocusedElement as DependencyObject) is not null
+           || VisualTreeHelpers.FindAncestor<MenuBase>(Mouse.Captured as DependencyObject) is not null;
 
     internal bool HasOpenModalChild =>
         !IsEnabled || OwnedWindows.OfType<Window>().Any(w => w.IsVisible);
@@ -277,6 +282,7 @@ public partial class MainWindow : Window
         if (_isClosing) return;
         _isClosing = true;
 
+        PreviewKeyDown -= MainWindow_PreviewKeyDown;
         _idleMonitor?.Dispose();
         _idleMonitor = null;
 
@@ -431,7 +437,7 @@ public partial class MainWindow : Window
 
     private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key is Key.ImeProcessed or Key.System)
+        if (_vm.NowPlayingOpenMode == NowPlayingOpenMode.AutoIdle || e.Key is Key.ImeProcessed or Key.System)
             return;
 
         var rawModifiers = Keyboard.Modifiers;
@@ -451,9 +457,7 @@ public partial class MainWindow : Window
         if ((rawModifiers & ModifierKeys.Shift) != 0) modifiers |= ShortcutModifiers.Shift;
 
         var focused = Keyboard.FocusedElement as DependencyObject;
-        var captured = Mouse.Captured as DependencyObject;
-        var isMenuOpen = VisualTreeHelpers.FindAncestor<MenuBase>(focused) is not null
-                         || VisualTreeHelpers.FindAncestor<MenuBase>(captured) is not null;
+        var isMenuOpen = IsAnyMenuOpen();
         var isTextInput = VisualTreeHelpers.FindAncestor<TextBoxBase>(focused) is not null
                           || VisualTreeHelpers.FindAncestor<PasswordBox>(focused) is not null
                           || VisualTreeHelpers.FindAncestor<ComboBox>(focused) is { IsEditable: true };

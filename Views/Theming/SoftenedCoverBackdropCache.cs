@@ -121,7 +121,7 @@ internal static class SoftenedCoverBackdropCache
         hash = HashSpan(hash, data.AsSpan(0, SampleWindowBytes));
         hash = HashSpan(hash, data.AsSpan(maxOffset / 4, SampleWindowBytes));
         hash = HashSpan(hash, data.AsSpan(maxOffset / 2, SampleWindowBytes));
-        hash = HashSpan(hash, data.AsSpan((maxOffset * 3) / 4, SampleWindowBytes));
+        hash = HashSpan(hash, data.AsSpan(maxOffset - maxOffset / 4, SampleWindowBytes));
         return HashSpan(hash, data.AsSpan(maxOffset, SampleWindowBytes));
     }
 

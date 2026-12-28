@@ -271,6 +271,12 @@ internal sealed class LyricsSmoothScrollController
 
     private void QueueCenterLine(int index, bool immediate)
     {
+        if (_owner.Visibility != Visibility.Visible)
+        {
+            DetachLayoutUpdatedHook();
+            return;
+        }
+
         if (TryCenterLine(index, immediate))
         {
             DetachLayoutUpdatedHook();
@@ -284,6 +290,12 @@ internal sealed class LyricsSmoothScrollController
 
     private bool TryCenterLine(int index, bool immediate)
     {
+        if (_owner.Visibility != Visibility.Visible)
+        {
+            DetachLayoutUpdatedHook();
+            return false;
+        }
+
         if (_vm is null || !_vm.HasLyrics || index < 0 || index >= _vm.LyricItems.Count)
             return true;
 
@@ -413,7 +425,7 @@ internal sealed class LyricsSmoothScrollController
 
     private void OnPendingLayoutUpdated(object? sender, EventArgs e)
     {
-        if (_pendingCenterIndex < 0 || _vm is null || !_vm.HasLyrics || IsManualScrollPaused())
+        if (_owner.Visibility != Visibility.Visible || _pendingCenterIndex < 0 || _vm is null || !_vm.HasLyrics || IsManualScrollPaused())
         {
             DetachLayoutUpdatedHook();
             return;

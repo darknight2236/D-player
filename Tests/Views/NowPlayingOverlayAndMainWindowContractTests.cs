@@ -163,8 +163,8 @@ public sealed class NowPlayingOverlayAndMainWindowContractTests
             Assert.Contains(doc.Descendants(), e => e.Attribute(XamlNs + "Name")?.Value == name);
         }
 
-        // Compact layout reserves full GlassDock height (bottom >= 102) and tightens Focus/Dual margins.
-        Assert.Contains("bottom = isCompact ? 102.0 : 112.0", code);
+        // Compact layout reserves full GlassDock height (bottom >= 102) and clears TopChromeBar (top = 50 >= 48).
+        Assert.Contains("top = 50.0, bottom = isCompact ? 102.0 : 112.0", code);
         Assert.Contains("DualSubtitleText.Margin = new Thickness(0, isCompact ? 4.0 : 6.0, 0, 0);", code);
         Assert.Contains("FocusTitleText.Margin = new Thickness(0, isCompact ? 12.0 : 20.0, 0, 0);", code);
         Assert.Contains("FocusSubtitleText.Margin = new Thickness(0, isCompact ? 4.0 : 6.0, 0, 0);", code);
@@ -178,21 +178,97 @@ public sealed class NowPlayingOverlayAndMainWindowContractTests
         Assert.Contains("block.MaxHeight = isCompact ?", code);
 
         // Verify worst-case 600x500 (overlay height 464 DIP) vertical sum fits strictly inside stageH.
-        const double stageH = 464.0 - 42.0 - 102.0; // 320 DIP
+        const double stageH = 464.0 - 50.0 - 102.0; // 312 DIP
         Assert.Contains("stageH - 164.0", code);
         Assert.Contains("stageH - 168.0", code);
 
-        double dualCover = Math.Clamp(stageH - 164.0, 150.0, 185.0); // 156 DIP
+        double dualCover = Math.Clamp(stageH - 164.0, 150.0, 185.0); // 150 DIP (floor)
         double dualTitleMaxH = Math.Ceiling(Math.Round(16.5 * 1.28, 1) * 2.0 + 1.0); // 44 DIP
         double subtitleMaxH = Math.Ceiling(12.5 * 1.45 + 1.0); // 20 DIP
         const double twoWrappedBadgeRows = 50.0; // 2 * (15 + 2 + 4 + 4)
         double dualWorstCase = dualCover + (12.0 + dualTitleMaxH) + (4.0 + subtitleMaxH) + (8.0 + twoWrappedBadgeRows);
         Assert.True(dualWorstCase < stageH, $"Dual worst-case height {dualWorstCase} must fit within {stageH}.");
 
-        double focusCover = Math.Clamp(stageH - 168.0, 144.0, 204.0); // 152 DIP
+        double focusCover = Math.Clamp(stageH - 168.0, 144.0, 204.0); // 144 DIP
         double focusTitleMaxH = Math.Ceiling(Math.Round(19.0 * 1.28, 1) * 2.0 + 1.0); // 50 DIP
         double focusWorstCase = focusCover + (12.0 + focusTitleMaxH) + (4.0 + subtitleMaxH) + (8.0 + twoWrappedBadgeRows);
         Assert.True(focusWorstCase < stageH, $"Focus worst-case height {focusWorstCase} must fit within {stageH}.");
+    }
+
+    [Fact]
+    public void MainWindow_SubscribesPreviewKeyDownAfterIdleMonitor_AndGuardsAutoIdleAndMenus()
+    {
+        var xaml = File.ReadAllText(ResolveRepoFile("Views/MainWindow.xaml"));
+        var doc = LoadDocument("Views/MainWindow.xaml");
+        var source = File.ReadAllText(ResolveRepoFile("Views/MainWindow.xaml.cs"));
+
+        Assert.DoesNotContain("PreviewKeyDown=\"MainWindow_PreviewKeyDown\"", xaml);
+        Assert.Null(doc.Root?.Attribute("PreviewKeyDown"));
+
+        var idleIdx = source.IndexOf("new ForegroundIdleMonitor(", StringComparison.Ordinal);
+        var subscribeIdx = source.IndexOf("PreviewKeyDown += MainWindow_PreviewKeyDown;", StringComparison.Ordinal);
+        Assert.True(idleIdx >= 0 && subscribeIdx > idleIdx,
+            "MainWindow must subscribe PreviewKeyDown += MainWindow_PreviewKeyDown strictly after constructing ForegroundIdleMonitor.");
+
+        Assert.Contains("PreviewKeyDown -= MainWindow_PreviewKeyDown;", source);
+
+        var keyDownStart = source.IndexOf("private void MainWindow_PreviewKeyDown(", StringComparison.Ordinal);
+        var mapKeyStart = source.IndexOf("private static ShortcutKey MapKey(", keyDownStart, StringComparison.Ordinal);
+        Assert.True(keyDownStart >= 0 && mapKeyStart > keyDownStart);
+        var keyDownBody = source[keyDownStart..mapKeyStart];
+        Assert.Contains("NowPlayingOpenMode.AutoIdle", keyDownBody);
+        Assert.Contains("IsAnyMenuOpen()", keyDownBody);
+
+        var idleStateStart = source.IndexOf("GetIdleHostState()", StringComparison.Ordinal);
+        var hasModalStart = source.IndexOf("internal bool HasOpenModalChild", idleStateStart, StringComparison.Ordinal);
+        Assert.True(idleStateStart >= 0 && hasModalStart > idleStateStart);
+        Assert.Contains("IsAnyMenuOpen()", source[idleStateStart..hasModalStart]);
+        Assert.Contains("private bool IsAnyMenuOpen()", source);
+    }
+
+    [Fact]
+    public void NowPlayingOverlayView_AttachesLyricsScrollOnlyWhenOpen_AndGuardsHiddenLayoutUpdated()
+    {
+        var overlayCode = File.ReadAllText(ResolveRepoFile("Views/Controls/NowPlayingOverlayView.xaml.cs"));
+        var lyricsCode = File.ReadAllText(ResolveRepoFile("Views/Controls/LyricsSmoothScrollController.cs"));
+
+        var openStart = overlayCode.IndexOf("private void AnimateOpen()", StringComparison.Ordinal);
+        var closeStart = overlayCode.IndexOf("private void AnimateClose()", openStart, StringComparison.Ordinal);
+        Assert.True(openStart >= 0 && closeStart > openStart);
+        var openBody = overlayCode[openStart..closeStart];
+        var visIdx = openBody.IndexOf("Visibility = Visibility.Visible;", StringComparison.Ordinal);
+        var attachCallIdx = openBody.IndexOf("AttachViewModel(", StringComparison.Ordinal);
+        Assert.True(visIdx >= 0 && attachCallIdx > visIdx,
+            "AnimateOpen must set Visibility = Visibility.Visible strictly before AttachViewModel.");
+
+        var beginTransitionStart = overlayCode.IndexOf("private int BeginStageTransition(", closeStart, StringComparison.Ordinal);
+        Assert.True(beginTransitionStart > closeStart);
+        Assert.Contains("_lyricsScroll.Detach();", overlayCode[closeStart..beginTransitionStart]);
+
+        var attachVmStart = overlayCode.IndexOf("private void AttachViewModel(", StringComparison.Ordinal);
+        var detachVmStart = overlayCode.IndexOf("private void DetachViewModel()", attachVmStart, StringComparison.Ordinal);
+        Assert.True(attachVmStart >= 0 && detachVmStart > attachVmStart);
+        var attachVmBody = overlayCode[attachVmStart..detachVmStart];
+        Assert.Contains("if (IsOpen)", attachVmBody);
+        Assert.Contains("_lyricsScroll.Attach(_playerVm);", attachVmBody);
+        Assert.Contains("else", attachVmBody);
+        Assert.Contains("_lyricsScroll.Detach();", attachVmBody);
+
+        var dataCtxStart = overlayCode.IndexOf("private void OnDataContextChanged(", StringComparison.Ordinal);
+        Assert.True(dataCtxStart >= 0 && attachVmStart > dataCtxStart);
+        Assert.Contains("_lyricsScroll.SnapToCurrentLine();", overlayCode[dataCtxStart..attachVmStart]);
+
+        var tryCenterStart = lyricsCode.IndexOf("private bool TryCenterLine(", StringComparison.Ordinal);
+        var attachRenderStart = lyricsCode.IndexOf("private void AttachRenderingHook()", tryCenterStart, StringComparison.Ordinal);
+        Assert.True(tryCenterStart >= 0 && attachRenderStart > tryCenterStart);
+        var tryCenterBody = lyricsCode[tryCenterStart..attachRenderStart];
+        Assert.Contains("_owner.Visibility != Visibility.Visible", tryCenterBody);
+        Assert.Contains("DetachLayoutUpdatedHook();", tryCenterBody);
+        Assert.Contains("return false;", tryCenterBody);
+
+        var queueStart = lyricsCode.IndexOf("private void QueueCenterLine(", StringComparison.Ordinal);
+        Assert.True(queueStart >= 0 && tryCenterStart > queueStart);
+        Assert.Contains("_owner.Visibility != Visibility.Visible", lyricsCode[queueStart..tryCenterStart]);
     }
 
     [Fact]

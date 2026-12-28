@@ -204,4 +204,20 @@ public sealed class WindowShortcutResolverTests
         Assert.Equal(WindowShortcutAction.None,
             WindowShortcutResolver.Resolve(ShortcutKey.Escape, ShortcutModifiers.None, DefaultContext(isPlayQueueOpen: false, isNowPlayingOpen: true, isBlockedByModalOrMenu: true)));
     }
+
+    [Fact]
+    public void Resolve_CtrlF_WhenNowPlayingOpen_ReturnsNoneToAvoidStealingFocus()
+    {
+        Assert.Equal(WindowShortcutAction.FocusLibrarySearch,
+            WindowShortcutResolver.Resolve(
+                ShortcutKey.F,
+                ShortcutModifiers.Control,
+                DefaultContext(isLibraryViewActive: true, isNowPlayingOpen: false)));
+
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(
+                ShortcutKey.F,
+                ShortcutModifiers.Control,
+                DefaultContext(isLibraryViewActive: true, isNowPlayingOpen: true)));
+    }
 }

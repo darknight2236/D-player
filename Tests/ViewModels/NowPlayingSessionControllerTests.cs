@@ -99,7 +99,8 @@ public sealed class NowPlayingSessionControllerTests
         var (controller, clock) = CreateEligibleController(idleSeconds: 60, enabled: true);
         clock.Advance(TimeSpan.FromSeconds(50));
 
-        controller.ConfigureAutoOpen(enabled, 60);
+        if (!enabled)
+            controller.ConfigureAutoOpen(false, 60);
         controller.UpdateHostEligibility(
             isWindowActiveAndVisible,
             hasModalOrPopupBlocking,
@@ -111,7 +112,8 @@ public sealed class NowPlayingSessionControllerTests
         Assert.Equal(NowPlayingOpenMode.Closed, controller.OpenMode);
 
         // Re-enabling all conditions starts a fresh 60s countdown rather than firing immediately.
-        controller.ConfigureAutoOpen(true, 60);
+        if (!enabled)
+            controller.ConfigureAutoOpen(true, 60);
         controller.UpdateHostEligibility(true, false, false, true);
 
         clock.Advance(TimeSpan.FromSeconds(59));
@@ -335,7 +337,7 @@ public sealed class NowPlayingSessionControllerTests
         Assert.Equal(180, controller.AutoOpenIdleSeconds);
         Assert.Equal(NowPlayingOpenMode.Closed, controller.OpenMode);
         Assert.False(controller.IsFullscreen);
-        Assert.True(stateChanges > beforeDisable);
+        Assert.Equal(beforeDisable + 1, stateChanges);
 
         // Disabling while Manual leaves Manual open and still updates config/notifies.
         controller.ConfigureAutoOpen(true, 60);

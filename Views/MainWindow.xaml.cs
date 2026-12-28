@@ -8,6 +8,7 @@ using DPlayer.Models;
 using DPlayer.Services;
 using DPlayer.ViewModels;
 using DPlayer.Views.Controls;
+using DPlayer.Views.DesktopLyrics;
 using DPlayer.Views.Dialogs;
 using DPlayer.Views.Theming;
 
@@ -27,6 +28,7 @@ public partial class MainWindow : Window
     private SystemTrayHost? _trayHost;
     private WindowFullscreenController? _fullscreenController;
     private ForegroundIdleMonitor? _idleMonitor;
+    private DesktopLyricsWindowHost? _desktopLyricsHost;
     private Rect _lastNormalBounds;
     private bool _hasValidNormalBounds;
     private WindowState _lastNonMinimizedState = WindowState.Normal;
@@ -53,6 +55,7 @@ public partial class MainWindow : Window
         DataContext = _vm;
         _fullscreenController = new WindowFullscreenController(this, WindowTitleBar, () => _lastNormalBounds);
         _idleMonitor = new ForegroundIdleMonitor(this, _vm.NowPlayingSession, GetIdleHostState);
+        _desktopLyricsHost = new DesktopLyricsWindowHost(_vm);
         PreviewKeyDown += MainWindow_PreviewKeyDown;
 
         // 同步加载窗口几何 —— 文件极小，启动期阻塞可忽略
@@ -310,6 +313,8 @@ public partial class MainWindow : Window
             _vmPropertySubscribed = false;
         }
 
+        _desktopLyricsHost?.Dispose();
+        _desktopLyricsHost = null;
         _trayHost?.Dispose();
         _trayHost = null;
         _smtcBridge?.Dispose();
@@ -493,6 +498,7 @@ public partial class MainWindow : Window
         Key.Down => ShortcutKey.Down,
         Key.M => ShortcutKey.M,
         Key.F => ShortcutKey.F,
+        Key.D => ShortcutKey.D,
         Key.L => ShortcutKey.L,
         Key.I => ShortcutKey.I,
         Key.F11 => ShortcutKey.F11,
@@ -540,6 +546,9 @@ public partial class MainWindow : Window
                 break;
             case WindowShortcutAction.ClosePlayQueue:
                 _vm.ClosePlayQueue();
+                break;
+            case WindowShortcutAction.ToggleDesktopLyrics:
+                _vm.ToggleDesktopLyrics();
                 break;
             case WindowShortcutAction.ToggleNowPlaying:
                 _vm.ToggleNowPlaying();

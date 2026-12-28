@@ -98,6 +98,8 @@ public partial class App : Application
         Views.Theming.ThemeManager.Initialize(themeMode, enableAcrylic);
 
         var mainWindow = new Views.MainWindow(vm, persistence, activateMsg);
+        MainWindow = mainWindow;
+        ShutdownMode = ShutdownMode.OnMainWindowClose;
         mainWindow.Show();
     }
 

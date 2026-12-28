@@ -1,0 +1,846 @@
+<!--
+    NowPlayingOverlayView —— 沉浸播放页（Phase 44 方案 A 双栏剧场 / 居中封面聚焦 / 空态三段式舞台）。
+    DataContext = MainViewModel（由 MainWindow.xaml 注入）。
+    严格遵守：零 WPF BlurEffect / DropShadowEffect；所有色板画刷使用 DynamicResource；
+    GradientStop.Color 禁止 DynamicResource；所有交互控件 Focusable="False" 保证 Space 恒控播放/暂停。
+-->
+<UserControl x:Class="DPlayer.Views.Controls.NowPlayingOverlayView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sys="clr-namespace:System;assembly=System.Runtime"
+             xmlns:controls="clr-namespace:DPlayer.Views.Controls"
+             xmlns:converters="clr-namespace:DPlayer.Converters"
+             xmlns:theming="clr-namespace:DPlayer.Views.Theming"
+             xmlns:models="clr-namespace:DPlayer.Models;assembly=D-player.Core"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True"
+             ClipToBounds="True">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
+        <converters:BytesToBitmapImageConverter x:Key="BytesToBitmapImage"/>
+        <converters:TimeSpanToStringConverter x:Key="TimeSpanToString"/>
+        <converters:PlayStateToIconConverter x:Key="PlayStateToIcon"/>
+        <converters:RepeatModeToIconConverter x:Key="RepeatModeToIcon"/>
+        <converters:BoolToVolumeIconConverter x:Key="BoolToVolumeIcon"/>
+
+        <!-- 响应式歌词字号（由 ApplyResponsiveLayout 按窗口宽度动态刷新） -->
+        <sys:Double x:Key="ImmersiveActivePrimarySize">22</sys:Double>
+        <sys:Double x:Key="ImmersiveInactivePrimarySize">17.5</sys:Double>
+        <sys:Double x:Key="ImmersiveActiveSecondarySize">14.5</sys:Double>
+        <sys:Double x:Key="ImmersiveInactiveSecondarySize">14</sys:Double>
+
+        <!-- 玻璃圆形/胶囊图标按钮（Focusable=False 确保 Space 恒路由播放/暂停） -->
+        <Style x:Key="ImmersiveIconButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundPrimary}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="surface"
+                                    Background="{TemplateBinding Background}"
+                                    CornerRadius="{StaticResource CornerRadiusPill}"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                            </Border>
+                            <theming:PointerRevealOverlay CornerRadius="{StaticResource CornerRadiusPill}"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="surface" Property="Background" Value="{DynamicResource HoverFillBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="surface" Property="Background" Value="{DynamicResource PressedFillBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundDisabled}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 顶栏浮起玻璃动作按钮 -->
+        <Style x:Key="TopChromeButtonStyle" TargetType="Button" BasedOn="{StaticResource ImmersiveIconButtonStyle}">
+            <Setter Property="Width" Value="34"/>
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Background" Value="{DynamicResource NowPlayingDockBackground}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="surface"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{DynamicResource BorderElevationBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="{StaticResource CornerRadiusPill}"
+                                    SnapsToDevicePixels="True">
+                                <Border x:Name="hoverTint"
+                                        Background="Transparent"
+                                        CornerRadius="{StaticResource CornerRadiusPill}">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </Border>
+                            <theming:PointerRevealOverlay CornerRadius="{StaticResource CornerRadiusPill}"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="hoverTint" Property="Background" Value="{DynamicResource HoverFillBrush}"/>
+                                <Setter TargetName="surface" Property="BorderBrush" Value="{DynamicResource BorderInteractiveBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="hoverTint" Property="Background" Value="{DynamicResource PressedFillBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 歌词行外框：仅同步歌词悬停高亮并显示手型光标 -->
+        <Style x:Key="ImmersiveLyricRowStyle" TargetType="Border">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="CornerRadius" Value="{StaticResource CornerRadiusControl}"/>
+            <Setter Property="Padding" Value="12,7"/>
+            <Setter Property="Margin" Value="0,3"/>
+            <Setter Property="Cursor" Value="Arrow"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsSynced}" Value="True">
+                    <Setter Property="Cursor" Value="Hand"/>
+                </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsSynced}" Value="True"/>
+                        <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Background" Value="{DynamicResource HoverFillBrush}"/>
+                </MultiDataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 主行歌词样式（霞鹜文楷优先字体栈、左对齐、动态双色板 6 态画刷） -->
+        <Style x:Key="ImmersiveLyricPrimaryStyle" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource LyricsFont}"/>
+            <Setter Property="TextAlignment" Value="Left"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
+            <Setter Property="FontSize" Value="{DynamicResource ImmersiveInactivePrimarySize}"/>
+            <Setter Property="FontWeight" Value="Normal"/>
+            <Setter Property="Foreground" Value="{DynamicResource LyricUnsyncedPrimaryBrush}"/>
+            <Style.Triggers>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsSynced}" Value="True"/>
+                        <Condition Binding="{Binding IsActive}" Value="False"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Foreground" Value="{DynamicResource LyricInactivePrimaryBrush}"/>
+                    <Setter Property="FontSize" Value="{DynamicResource ImmersiveInactivePrimarySize}"/>
+                </MultiDataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsSynced}" Value="True"/>
+                        <Condition Binding="{Binding IsActive}" Value="True"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Foreground" Value="{DynamicResource LyricActivePrimaryBrush}"/>
+                    <Setter Property="FontSize" Value="{DynamicResource ImmersiveActivePrimarySize}"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                </MultiDataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 副行译文样式 -->
+        <Style x:Key="ImmersiveLyricSecondaryStyle" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource LyricsFont}"/>
+            <Setter Property="TextAlignment" Value="Left"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
+            <Setter Property="Margin" Value="0,4,0,0"/>
+            <Setter Property="FontSize" Value="{DynamicResource ImmersiveInactiveSecondarySize}"/>
+            <Setter Property="Foreground" Value="{DynamicResource LyricUnsyncedSecondaryBrush}"/>
+            <Style.Triggers>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsSynced}" Value="True"/>
+                        <Condition Binding="{Binding IsActive}" Value="False"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Foreground" Value="{DynamicResource LyricInactiveSecondaryBrush}"/>
+                    <Setter Property="FontSize" Value="{DynamicResource ImmersiveInactiveSecondarySize}"/>
+                </MultiDataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsSynced}" Value="True"/>
+                        <Condition Binding="{Binding IsActive}" Value="True"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Foreground" Value="{DynamicResource LyricActiveSecondaryBrush}"/>
+                    <Setter Property="FontSize" Value="{DynamicResource ImmersiveActiveSecondarySize}"/>
+                </MultiDataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 采样率徽章可见性 -->
+        <Style x:Key="SampleRatePillStyle" TargetType="Border" BasedOn="{StaticResource GlassPillBadgeStyle}">
+            <Setter Property="Visibility" Value="Visible"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Player.SampleRateText}" Value="">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Player.SampleRateText}" Value="{x:Null}">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 42×42 紫罗兰宝石球播放/暂停键 -->
+        <Style x:Key="ImmersivePlayOrbStyle" TargetType="Button">
+            <Setter Property="Width" Value="42"/>
+            <Setter Property="Height" Value="42"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Command" Value="{Binding Player.PlayPauseCommand}"/>
+            <Setter Property="Background" Value="{DynamicResource PlayOrbFillBrush}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Width="42" Height="42">
+                            <Border x:Name="orb"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{DynamicResource PlayOrbBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="21"
+                                    SnapsToDevicePixels="True">
+                                <Grid>
+                                    <Ellipse VerticalAlignment="Top"
+                                             HorizontalAlignment="Center"
+                                             Width="28" Height="15"
+                                             Margin="0,3,0,0"
+                                             IsHitTestVisible="False">
+                                        <Ellipse.Fill>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                <GradientStop Color="#66FFFFFF" Offset="0"/>
+                                                <GradientStop Color="#00FFFFFF" Offset="1"/>
+                                            </LinearGradientBrush>
+                                        </Ellipse.Fill>
+                                    </Ellipse>
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Grid>
+                            </Border>
+                            <theming:PointerRevealOverlay CornerRadius="21"
+                                                          Tone="Light"
+                                                          MaxRadius="48"
+                                                          BorderGlowRadius="42"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="orb" Property="Background" Value="{DynamicResource PlayOrbHoverFillBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="orb" Property="Background" Value="{DynamicResource AccentPressed}"/>
+                                <Setter TargetName="orb" Property="Opacity" Value="0.92"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="orb" Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Player.CurrentTrack}" Value="{x:Null}">
+                    <Setter Property="Command" Value="{Binding TogglePlayPauseCommand}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+
+    <!-- 背景层 + 舞台内容 + 底部氛围频谱 + 悬浮操作栏 -->
+    <Grid x:Name="OverlaySurfaceRoot"
+          Background="Transparent"
+          RenderTransformOrigin="0.5,0.5">
+        <Grid.RenderTransform>
+            <ScaleTransform x:Name="StageScaleTransform" ScaleX="1" ScaleY="1"/>
+        </Grid.RenderTransform>
+
+        <!-- 背景 0：主题纯/渐变托底（避免无封面时透出底层歌单列表） -->
+        <Border Background="{DynamicResource ShellFallbackBackground}"/>
+
+        <!-- 背景 1：48px 缩略盒式柔化封面图（零 WPF BlurEffect） -->
+        <Image x:Name="SoftenedBackdropImage"
+               Stretch="UniformToFill"
+               RenderOptions.BitmapScalingMode="HighQuality"
+               IsHitTestVisible="False"/>
+
+        <!-- 背景 2：主题幕布遮罩 -->
+        <Border Background="{DynamicResource NowPlayingBackdropScrimBrush}"
+                IsHitTestVisible="False"/>
+
+        <!-- 背景 3：封面主色低扰动氛围径向光晕 -->
+        <Border x:Name="AmbientGlowOverlay"
+                Background="{DynamicResource DefaultAmbientGlowBrush}"
+                IsHitTestVisible="False"/>
+
+        <!-- 底部氛围自适应频谱（仅在 IsNowPlayingOpen == True 时运行渲染，与 BottomSpectrumView 严格互斥） -->
+        <controls:SpectrumView x:Name="ImmersiveSpectrumView"
+                               UseAdaptiveLayout="True"
+                               Height="78"
+                               Opacity="0.42"
+                               IsHitTestVisible="False"
+                               VerticalAlignment="Bottom"
+                               SpectrumData="{Binding Player.SpectrumData}"
+                               ColorTheme="{Binding Player.SpectrumColorTheme}"
+                               Visibility="{Binding Player.SpectrumEnabled, Converter={StaticResource BoolToVisibility}}">
+            <controls:SpectrumView.Style>
+                <Style TargetType="controls:SpectrumView">
+                    <Setter Property="IsRenderingSuspended" Value="True"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsNowPlayingOpen}" Value="True">
+                            <Setter Property="IsRenderingSuspended" Value="False"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </controls:SpectrumView.Style>
+        </controls:SpectrumView>
+
+        <!-- 中央舞台宿主：三态切换（双栏剧场 / 居中封面聚焦 / 无曲目空态） -->
+        <Grid x:Name="StageContentGrid" Margin="28,50,28,112">
+            <!-- 舞台 1：方案 A 双栏剧场（有曲目且有歌词） -->
+            <Grid x:Name="DualStageGrid" MaxWidth="1360" HorizontalAlignment="Stretch">
+                <Grid.Style>
+                    <Style TargetType="Grid">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Player.HasLyrics}" Value="True">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Player.CurrentTrack}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Grid.Style>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="5*"/>
+                    <ColumnDefinition Width="7*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- 左栏：圆角封面 + 曲名 + 艺术家·专辑 + 居中微徽标 -->
+                <StackPanel x:Name="DualMetaPanel"
+                            Grid.Column="0"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Center"
+                            Margin="0,0,18,0">
+                    <Grid x:Name="DualCoverHost" Width="280" Height="280" HorizontalAlignment="Center">
+                        <!-- 无着色器分层柔和阴影（避免 DropShadowEffect 触发软件栅格化） -->
+                        <Border Margin="-5,3,-5,-9" CornerRadius="14" Background="#12000000" IsHitTestVisible="False"/>
+                        <Border Margin="-2,2,-2,-5" CornerRadius="12" Background="#22000000" IsHitTestVisible="False"/>
+                        <Border CornerRadius="{StaticResource CornerRadiusLargeCover}"
+                                Background="{DynamicResource HoverFillBrush}">
+                            <Path Style="{StaticResource IconPath}"
+                                  Width="56" Height="56"
+                                  StrokeThickness="1.35"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"
+                                  Opacity="0.55"
+                                  Data="{StaticResource Icon.MusicNote}"
+                                  Stroke="{DynamicResource ForegroundDisabled}"/>
+                        </Border>
+                        <Border CornerRadius="{StaticResource CornerRadiusLargeCover}">
+                            <Border.Background>
+                                <ImageBrush ImageSource="{Binding Player.AlbumArtBytes, Converter={StaticResource BytesToBitmapImage}, ConverterParameter=340}"
+                                            Stretch="UniformToFill"/>
+                            </Border.Background>
+                        </Border>
+                        <Border CornerRadius="{StaticResource CornerRadiusLargeCover}"
+                                BorderBrush="{DynamicResource BorderElevationBrush}"
+                                BorderThickness="1"
+                                IsHitTestVisible="False"/>
+                    </Grid>
+
+                    <TextBlock x:Name="DualTitleText"
+                               Text="{Binding Player.CurrentTrack.Title, FallbackValue=''}"
+                               FontFamily="{StaticResource DisplayFont}"
+                               FontSize="22"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource ForegroundPrimary}"
+                               TextAlignment="Center"
+                               TextWrapping="Wrap"
+                               TextTrimming="CharacterEllipsis"
+                               LineStackingStrategy="BlockLineHeight"
+                               Margin="0,18,0,0"/>
+
+                    <TextBlock x:Name="DualSubtitleText"
+                               FontFamily="{StaticResource PrimaryFont}"
+                               FontSize="13.5"
+                               Foreground="{DynamicResource ForegroundSecondary}"
+                               TextAlignment="Center"
+                               TextWrapping="Wrap"
+                               TextTrimming="CharacterEllipsis"
+                               Margin="0,6,0,0"/>
+
+                    <WrapPanel x:Name="DualBadgesPanel" HorizontalAlignment="Center" Margin="0,12,0,0">
+                        <Border Style="{StaticResource SampleRatePillStyle}" Margin="3,2">
+                            <TextBlock Text="{Binding Player.SampleRateText}"
+                                       FontFamily="{StaticResource SmallFont}"
+                                       FontSize="11"
+                                       FontWeight="Medium"
+                                       Foreground="{DynamicResource PillAccentForeground}"
+                                       Typography.NumeralAlignment="Tabular"/>
+                        </Border>
+                        <Border Style="{StaticResource NeutralPillBadgeStyle}"
+                                Margin="3,2"
+                                Visibility="{Binding Player.ShowReplayGainStatus, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{Binding Player.ReplayGainStatusText}"
+                                       ToolTip="{Binding Player.ReplayGainDetailToolTip}"
+                                       FontFamily="{StaticResource SmallFont}"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource PillNeutralForeground}"
+                                       Typography.NumeralAlignment="Tabular"/>
+                        </Border>
+                    </WrapPanel>
+                </StackPanel>
+
+                <!-- 右栏：左对齐双语歌词（静态黑/透 OpacityMask 渐变，禁用 DynamicResource） -->
+                <ScrollViewer x:Name="LyricsScrollViewer"
+                              Grid.Column="1"
+                              Margin="24,0,0,0"
+                              Background="Transparent"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Focusable="False"
+                              PanningMode="VerticalOnly"
+                              UseLayoutRounding="True"
+                              SnapsToDevicePixels="True"
+                              TextOptions.TextHintingMode="Fixed">
+                    <ScrollViewer.OpacityMask>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Offset="0.00" Color="#00000000"/>
+                            <GradientStop Offset="0.14" Color="#FF000000"/>
+                            <GradientStop Offset="0.86" Color="#FF000000"/>
+                            <GradientStop Offset="1.00" Color="#00000000"/>
+                        </LinearGradientBrush>
+                    </ScrollViewer.OpacityMask>
+                    <Border x:Name="LyricsContentHost"
+                            Padding="16,32,20,40"
+                            UseLayoutRounding="True"
+                            SnapsToDevicePixels="True"
+                            TextOptions.TextHintingMode="Fixed">
+                        <ItemsControl x:Name="LyricsItemsControl"
+                                      ItemsSource="{Binding Player.LyricItems}"
+                                      Focusable="False"
+                                      IsTabStop="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource ImmersiveLyricRowStyle}"
+                                            MouseLeftButtonUp="LyricRow_MouseLeftButtonUp">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding PrimaryText}"
+                                                       Style="{StaticResource ImmersiveLyricPrimaryStyle}"/>
+                                            <TextBlock Text="{Binding SecondaryText}"
+                                                       Style="{StaticResource ImmersiveLyricSecondaryStyle}"
+                                                       Visibility="{Binding HasSecondaryText, Converter={StaticResource BoolToVisibility}}"/>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Border>
+                </ScrollViewer>
+            </Grid>
+
+            <!-- 舞台 2：居中封面聚焦（有曲目且无歌词） -->
+            <StackPanel x:Name="FocusStagePanel"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Center">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Player.HasLyrics}" Value="False">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Player.CurrentTrack}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+
+                <Grid x:Name="FocusCoverHost" Width="260" Height="260" HorizontalAlignment="Center">
+                    <Border Margin="-5,3,-5,-9" CornerRadius="14" Background="#12000000" IsHitTestVisible="False"/>
+                    <Border Margin="-2,2,-2,-5" CornerRadius="12" Background="#22000000" IsHitTestVisible="False"/>
+                    <Border CornerRadius="{StaticResource CornerRadiusLargeCover}"
+                            Background="{DynamicResource HoverFillBrush}">
+                        <Path Style="{StaticResource IconPath}"
+                              Width="56" Height="56"
+                              StrokeThickness="1.35"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              Opacity="0.55"
+                              Data="{StaticResource Icon.MusicNote}"
+                              Stroke="{DynamicResource ForegroundDisabled}"/>
+                    </Border>
+                    <Border CornerRadius="{StaticResource CornerRadiusLargeCover}">
+                        <Border.Background>
+                            <ImageBrush ImageSource="{Binding Player.AlbumArtBytes, Converter={StaticResource BytesToBitmapImage}, ConverterParameter=340}"
+                                        Stretch="UniformToFill"/>
+                        </Border.Background>
+                    </Border>
+                    <Border CornerRadius="{StaticResource CornerRadiusLargeCover}"
+                            BorderBrush="{DynamicResource BorderElevationBrush}"
+                            BorderThickness="1"
+                            IsHitTestVisible="False"/>
+                </Grid>
+
+                <TextBlock x:Name="FocusTitleText"
+                           Text="{Binding Player.CurrentTrack.Title, FallbackValue=''}"
+                           FontFamily="{StaticResource DisplayFont}"
+                           FontSize="24"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource ForegroundPrimary}"
+                           TextAlignment="Center"
+                           TextWrapping="Wrap"
+                           TextTrimming="CharacterEllipsis"
+                           LineStackingStrategy="BlockLineHeight"
+                           MaxWidth="520"
+                           Margin="0,20,0,0"/>
+
+                <TextBlock x:Name="FocusSubtitleText"
+                           FontFamily="{StaticResource PrimaryFont}"
+                           FontSize="14"
+                           Foreground="{DynamicResource ForegroundSecondary}"
+                           TextAlignment="Center"
+                           TextWrapping="Wrap"
+                           TextTrimming="CharacterEllipsis"
+                           MaxWidth="520"
+                           Margin="0,6,0,0"/>
+
+                <WrapPanel HorizontalAlignment="Center" Margin="0,12,0,0">
+                    <Border Style="{StaticResource SampleRatePillStyle}" Margin="3,2">
+                        <TextBlock Text="{Binding Player.SampleRateText}"
+                                   FontFamily="{StaticResource SmallFont}"
+                                   FontSize="11"
+                                   FontWeight="Medium"
+                                   Foreground="{DynamicResource PillAccentForeground}"
+                                   Typography.NumeralAlignment="Tabular"/>
+                    </Border>
+                    <Border Style="{StaticResource NeutralPillBadgeStyle}"
+                            Margin="3,2"
+                            Visibility="{Binding Player.ShowReplayGainStatus, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="{Binding Player.ReplayGainStatusText}"
+                                   ToolTip="{Binding Player.ReplayGainDetailToolTip}"
+                                   FontFamily="{StaticResource SmallFont}"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource PillNeutralForeground}"
+                                   Typography.NumeralAlignment="Tabular"/>
+                    </Border>
+                </WrapPanel>
+            </StackPanel>
+
+            <!-- 舞台 3：空态（无当前曲目） -->
+            <StackPanel x:Name="EmptyStagePanel"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Center">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Player.CurrentTrack}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+
+                <Border x:Name="EmptyCoverPlaceholder"
+                        Width="180" Height="180"
+                        CornerRadius="{StaticResource CornerRadiusLargeCover}"
+                        Background="{DynamicResource HoverFillBrush}"
+                        BorderBrush="{DynamicResource BorderElevationBrush}"
+                        BorderThickness="1"
+                        HorizontalAlignment="Center">
+                    <Path Style="{StaticResource IconPath}"
+                          Width="52" Height="52"
+                          StrokeThickness="1.35"
+                          HorizontalAlignment="Center"
+                          VerticalAlignment="Center"
+                          Opacity="0.6"
+                          Data="{StaticResource Icon.MusicNote}"
+                          Stroke="{DynamicResource ForegroundDisabled}"/>
+                </Border>
+                <TextBlock Text="暂未播放曲目"
+                           FontFamily="{StaticResource DisplayFont}"
+                           FontSize="16"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource ForegroundSecondary}"
+                           HorizontalAlignment="Center"
+                           Margin="0,18,0,0"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- 右上角浮起操作栏（全屏切换 / 退出沉浸播放页） -->
+        <StackPanel x:Name="TopChromeBar"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    Margin="0,14,18,0"
+                    MouseEnter="Chrome_MouseEnter"
+                    MouseLeave="Chrome_MouseLeave">
+            <Button x:Name="ToggleFullscreenButton"
+                    Focusable="False"
+                    IsTabStop="False"
+                    AutomationProperties.Name="切换全屏"
+                    Click="ToggleFullscreenButton_Click">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource TopChromeButtonStyle}">
+                        <Setter Property="ToolTip" Value="全屏 (F11)"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsNowPlayingFullscreen}" Value="True">
+                                <Setter Property="ToolTip" Value="退出全屏 (F11)"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+                <Path Width="15" Height="15" Stroke="{DynamicResource ForegroundPrimary}">
+                    <Path.Style>
+                        <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                            <Setter Property="Data" Value="{StaticResource Icon.Fullscreen}"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsNowPlayingFullscreen}" Value="True">
+                                    <Setter Property="Data" Value="{StaticResource Icon.ExitFullscreen}"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Path.Style>
+                </Path>
+            </Button>
+
+            <Button x:Name="CloseOverlayButton"
+                    Margin="8,0,0,0"
+                    Focusable="False"
+                    IsTabStop="False"
+                    Style="{StaticResource TopChromeButtonStyle}"
+                    ToolTip="退出正在播放 (Esc)"
+                    AutomationProperties.Name="退出正在播放"
+                    Click="CloseOverlayButton_Click">
+                <Path Style="{StaticResource IconPath}"
+                      Width="16" Height="16"
+                      Data="{StaticResource Icon.ChevronDown}"
+                      Stroke="{DynamicResource ForegroundPrimary}"/>
+            </Button>
+        </StackPanel>
+
+        <!-- 底部悬浮玻璃播控栏 -->
+        <Border x:Name="GlassDock"
+                MaxWidth="680"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Bottom"
+                Margin="24,0,24,18"
+                Padding="18,10"
+                CornerRadius="18"
+                Background="{DynamicResource NowPlayingDockBackground}"
+                BorderBrush="{DynamicResource BorderElevationBrush}"
+                BorderThickness="1"
+                SnapsToDevicePixels="True"
+                MouseEnter="Chrome_MouseEnter"
+                MouseLeave="Chrome_MouseLeave">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- 顶行：当前时间 / 进度条 / 总时长 -->
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="44"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="44"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0"
+                               Text="{Binding Player.Position, Converter={StaticResource TimeSpanToString}}"
+                               Style="{StaticResource TabularCaptionText}"
+                               VerticalAlignment="Center"
+                               HorizontalAlignment="Right"/>
+
+                    <Slider x:Name="DockSeekBar"
+                            Grid.Column="1"
+                            Margin="10,0"
+                            Height="20"
+                            Focusable="False"
+                            Minimum="0" Maximum="1"
+                            Value="{Binding Player.PositionNormalized, Mode=OneWay}"
+                            Thumb.DragStarted="DockSeekBar_DragStarted"
+                            Thumb.DragCompleted="DockSeekBar_DragCompleted"/>
+
+                    <TextBlock Grid.Column="2"
+                               Text="{Binding Player.Duration, Converter={StaticResource TimeSpanToString}}"
+                               Style="{StaticResource TabularCaptionText}"
+                               VerticalAlignment="Center"
+                               HorizontalAlignment="Left"/>
+                </Grid>
+
+                <!-- 底行：左 Shuffle/Repeat | 中 Prev/42px宝石PlayPause/Next | 右 Queue/Mute/Volume -->
+                <Grid Grid.Row="1" Margin="0,6,0,0">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <Button Style="{StaticResource ImmersiveIconButtonStyle}"
+                                Command="{Binding Playlists.ToggleShuffleCommand}"
+                                Width="32" Height="32"
+                                ToolTip="随机播放"
+                                AutomationProperties.Name="随机播放">
+                            <Path Width="15" Height="15" Data="{StaticResource Icon.Shuffle}">
+                                <Path.Style>
+                                    <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                        <Setter Property="Stroke" Value="{DynamicResource ForegroundSecondary}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Playlists.ShuffleEnabled}" Value="True">
+                                                <Setter Property="Stroke" Value="{DynamicResource AccentPrimary}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                        </Button>
+                        <Button Style="{StaticResource ImmersiveIconButtonStyle}"
+                                Command="{Binding Playlists.CycleRepeatCommand}"
+                                Width="32" Height="32"
+                                Margin="4,0,0,0"
+                                ToolTip="循环模式"
+                                AutomationProperties.Name="循环模式">
+                            <Path Width="15" Height="15"
+                                  Data="{Binding Playlists.RepeatMode, Converter={StaticResource RepeatModeToIcon}}">
+                                <Path.Style>
+                                    <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                        <Setter Property="Stroke" Value="{DynamicResource ForegroundSecondary}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Playlists.RepeatActive}" Value="True">
+                                                <Setter Property="Stroke" Value="{DynamicResource AccentPrimary}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Button Style="{StaticResource ImmersiveIconButtonStyle}"
+                                Command="{Binding Playlists.PrevTrackCommand}"
+                                Width="36" Height="36"
+                                ToolTip="上一首 (Ctrl+←)"
+                                AutomationProperties.Name="上一首">
+                            <Path Style="{StaticResource IconPath}"
+                                  Width="17" Height="17"
+                                  Data="{StaticResource Icon.Prev}"
+                                  Stroke="{DynamicResource ForegroundPrimary}"/>
+                        </Button>
+                        <Button Style="{StaticResource ImmersivePlayOrbStyle}"
+                                Margin="8,0"
+                                ToolTip="播放 / 暂停 (Space)"
+                                AutomationProperties.Name="播放或暂停">
+                            <Path Width="16" Height="16"
+                                  Data="{Binding Player.PlayState, Converter={StaticResource PlayStateToIcon}}"
+                                  Fill="#FFFFFF"
+                                  Stroke="#FFFFFF"
+                                  StrokeThickness="1.2">
+                                <Path.Style>
+                                    <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                        <Setter Property="Margin" Value="2,0,0,0"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Player.PlayState}" Value="{x:Static models:PlayState.Playing}">
+                                                <Setter Property="Margin" Value="0"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                        </Button>
+                        <Button Style="{StaticResource ImmersiveIconButtonStyle}"
+                                Command="{Binding Playlists.NextTrackCommand}"
+                                Width="36" Height="36"
+                                ToolTip="下一首 (Ctrl+→)"
+                                AutomationProperties.Name="下一首">
+                            <Path Style="{StaticResource IconPath}"
+                                  Width="17" Height="17"
+                                  Data="{StaticResource Icon.Next}"
+                                  Stroke="{DynamicResource ForegroundPrimary}"/>
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Button Style="{StaticResource ImmersiveIconButtonStyle}"
+                                Command="{Binding TogglePlayQueueCommand}"
+                                Width="32" Height="32"
+                                HorizontalContentAlignment="Stretch"
+                                VerticalContentAlignment="Stretch"
+                                ToolTip="正在播放队列 (Ctrl+L)"
+                                AutomationProperties.Name="正在播放队列">
+                            <Grid>
+                                <Path Width="15" Height="15"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"
+                                      Data="{StaticResource Icon.PlayQueue}">
+                                    <Path.Style>
+                                        <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                            <Setter Property="Stroke" Value="{DynamicResource ForegroundSecondary}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsPlayQueueOpen}" Value="True">
+                                                    <Setter Property="Stroke" Value="{DynamicResource AccentPrimary}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Path.Style>
+                                </Path>
+                                <Border IsHitTestVisible="False"
+                                        HorizontalAlignment="Right" VerticalAlignment="Top"
+                                        Margin="0,1,0,0"
+                                        MinWidth="14" Height="14"
+                                        CornerRadius="7"
+                                        Padding="3,0"
+                                        Background="{DynamicResource AccentPrimary}"
+                                        Visibility="{Binding Playlists.HasUpNextTracks, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="{Binding Playlists.UpNextBadgeText}"
+                                               FontFamily="{StaticResource SmallFont}"
+                                               FontSize="8.5" FontWeight="Bold"
+                                               Foreground="{DynamicResource AccentForeground}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </Grid>
+                        </Button>
+                        <Button Style="{StaticResource ImmersiveIconButtonStyle}"
+                                Command="{Binding Player.ToggleMuteCommand}"
+                                Width="32" Height="32"
+                                Margin="2,0,0,0"
+                                ToolTip="静音 / 取消静音 (Ctrl+M)"
+                                AutomationProperties.Name="静音"
+                                PreviewMouseWheel="DockVolume_PreviewMouseWheel">
+                            <Path Style="{StaticResource IconPath}"
+                                  Width="15" Height="15"
+                                  Data="{Binding Player.IsMuted, Converter={StaticResource BoolToVolumeIcon}}"
+                                  Stroke="{DynamicResource ForegroundPrimary}"/>
+                        </Button>
+                        <Slider x:Name="DockVolumeSlider"
+                                Width="72"
+                                Margin="2,0,0,0"
+                                VerticalAlignment="Center"
+                                Focusable="False"
+                                Minimum="0" Maximum="1"
+                                IsMoveToPointEnabled="True"
+                                Value="{Binding Player.Volume, Mode=TwoWay}"
+                                PreviewMouseWheel="DockVolume_PreviewMouseWheel"/>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

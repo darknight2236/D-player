@@ -25,6 +25,8 @@ public partial class MainWindow : Window
 
     private WindowsSmtcBridge? _smtcBridge;
     private SystemTrayHost? _trayHost;
+    private WindowFullscreenController? _fullscreenController;
+    private ForegroundIdleMonitor? _idleMonitor;
     private Rect _lastNormalBounds;
     private bool _hasValidNormalBounds;
     private WindowState _lastNonMinimizedState = WindowState.Normal;
@@ -35,6 +37,7 @@ public partial class MainWindow : Window
     private bool _isShowingOutputError;
     private bool _outputErrorSubscribed;
     private bool _vmPropertySubscribed;
+    private bool _playerPropertySubscribed;
 
     public MainWindow(MainViewModel vm, ISettingsPersistence persistence, uint activateMessageId = 0)
     {
@@ -45,7 +48,11 @@ public partial class MainWindow : Window
         // 须先于 DataContext 赋值订阅，确保关闭抽屉时能在 XAML 绑定折叠 Visibility 前捕获焦点归还主窗口
         _vm.PropertyChanged += OnMainViewModelPropertyChanged;
         _vmPropertySubscribed = true;
+        _vm.Player.PropertyChanged += OnPlayerPropertyChanged;
+        _playerPropertySubscribed = true;
         DataContext = _vm;
+        _fullscreenController = new WindowFullscreenController(this, WindowTitleBar, () => _lastNormalBounds);
+        _idleMonitor = new ForegroundIdleMonitor(this, _vm.NowPlayingSession, GetIdleHostState);
 
         // 同步加载窗口几何 —— 文件极小，启动期阻塞可忽略
         try
@@ -88,20 +95,48 @@ public partial class MainWindow : Window
 
     private void OnMainViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != nameof(MainViewModel.IsPlayQueueOpen))
-            return;
+        switch (e.PropertyName)
+        {
+            case nameof(MainViewModel.IsPlayQueueOpen):
+                if (_vm.IsPlayQueueOpen)
+                {
+                    MainPlayerBar.CloseTransientPopups();
+                    if (!PlayQueueDrawerOverlay.IsKeyboardFocusWithin)
+                        Keyboard.Focus(this);
+                }
+                else if (PlayQueueDrawerOverlay.IsKeyboardFocusWithin || Keyboard.FocusedElement is null)
+                {
+                    Keyboard.Focus(this);
+                }
+                _idleMonitor?.RefreshEligibility();
+                break;
 
-        if (_vm.IsPlayQueueOpen)
-        {
-            MainPlayerBar.CloseTransientPopups();
-            if (!PlayQueueDrawerOverlay.IsKeyboardFocusWithin)
-                Keyboard.Focus(this);
-        }
-        else if (PlayQueueDrawerOverlay.IsKeyboardFocusWithin || Keyboard.FocusedElement is null)
-        {
-            Keyboard.Focus(this);
+            case nameof(MainViewModel.IsNowPlayingFullscreen):
+                _fullscreenController?.SetFullscreen(_vm.IsNowPlayingFullscreen);
+                break;
+
+            case nameof(MainViewModel.IsNowPlayingOpen):
+                if (_vm.IsNowPlayingOpen)
+                {
+                    MainPlayerBar.CloseTransientPopups();
+                    if (!_vm.IsPlayQueueOpen)
+                        Keyboard.Focus(this);
+                }
+                _idleMonitor?.RefreshEligibility();
+                break;
         }
     }
+
+    private void OnPlayerPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(PlayerViewModel.PlayState) or nameof(PlayerViewModel.CurrentTrack))
+            _idleMonitor?.RefreshEligibility();
+    }
+
+    private (bool HasModalOrPopupBlocking, bool IsPlayQueueOpen, bool IsPlayingWithTrack) GetIdleHostState()
+        => (HasOpenModalChild || MainPlayerBar.HasOpenTransientPopup,
+            _vm.IsPlayQueueOpen,
+            _vm.Player.PlayState == PlayState.Playing && _vm.Player.CurrentTrack is not null);
 
     internal bool HasOpenModalChild =>
         !IsEnabled || OwnedWindows.OfType<Window>().Any(w => w.IsVisible);
@@ -136,7 +171,7 @@ public partial class MainWindow : Window
 
     private void UpdateLastNormalBounds()
     {
-        if (WindowState != WindowState.Normal || !IsVisible)
+        if (_fullscreenController is { IsBoundsTrackingFrozen: true } || WindowState != WindowState.Normal || !IsVisible)
             return;
 
         var width = ActualWidth > 0 ? ActualWidth : Width;
@@ -209,6 +244,7 @@ public partial class MainWindow : Window
             var restoreWarning = await _vm.InitializeAsync();
             if (_isClosing) return;
 
+            _idleMonitor?.RefreshEligibility();
             await _vm.Library.StartMonitoringAsync();
             if (restoreWarning is not null)
                 ConfirmDialog.ShowInfo(this, "恢复播放位置", restoreWarning);
@@ -230,6 +266,7 @@ public partial class MainWindow : Window
         if (!_exitRequested && !_isClosing && _vm.Player.CloseToTray)
         {
             e.Cancel = true;
+            _vm.CloseNowPlaying();
             UpdateLastNormalBounds();
             _vm.Player.SaveLastPlayedState();
             Hide();
@@ -239,6 +276,9 @@ public partial class MainWindow : Window
         e.Cancel = true;
         if (_isClosing) return;
         _isClosing = true;
+
+        _idleMonitor?.Dispose();
+        _idleMonitor = null;
 
         if (_sessionEndingSubscribed && Application.Current is not null)
         {
@@ -250,6 +290,12 @@ public partial class MainWindow : Window
         {
             _vm.Player.OutputDeviceError -= HandleOutputDeviceError;
             _outputErrorSubscribed = false;
+        }
+
+        if (_playerPropertySubscribed)
+        {
+            _vm.Player.PropertyChanged -= OnPlayerPropertyChanged;
+            _playerPropertySubscribed = false;
         }
 
         if (_vmPropertySubscribed)
@@ -327,6 +373,9 @@ public partial class MainWindow : Window
         _isShowingOutputError = true;
         try
         {
+            if (_vm.NowPlayingOpenMode == NowPlayingOpenMode.AutoIdle)
+                _vm.CloseNowPlaying();
+            _idleMonitor?.RefreshEligibility();
             if (!IsVisible || WindowState == WindowState.Minimized)
                 RestoreFromTray();
             ConfirmDialog.ShowInfo(this, "音频输出", message);
@@ -420,7 +469,8 @@ public partial class MainWindow : Window
             IsSpaceConsumerFocused: isSpaceConsumer,
             IsLibraryViewActive: _vm.IsLibraryViewActive,
             IsRepeat: e.IsRepeat,
-            IsPlayQueueOpen: _vm.IsPlayQueueOpen);
+            IsPlayQueueOpen: _vm.IsPlayQueueOpen,
+            IsNowPlayingOpen: _vm.IsNowPlayingOpen);
 
         var action = WindowShortcutResolver.Resolve(shortcutKey, modifiers, context);
         if (action == WindowShortcutAction.None)
@@ -440,6 +490,8 @@ public partial class MainWindow : Window
         Key.M => ShortcutKey.M,
         Key.F => ShortcutKey.F,
         Key.L => ShortcutKey.L,
+        Key.I => ShortcutKey.I,
+        Key.F11 => ShortcutKey.F11,
         Key.OemComma => ShortcutKey.Comma,
         Key.Escape => ShortcutKey.Escape,
         _ => ShortcutKey.Other,
@@ -484,6 +536,15 @@ public partial class MainWindow : Window
                 break;
             case WindowShortcutAction.ClosePlayQueue:
                 _vm.ClosePlayQueue();
+                break;
+            case WindowShortcutAction.ToggleNowPlaying:
+                _vm.ToggleNowPlaying();
+                break;
+            case WindowShortcutAction.ToggleNowPlayingFullscreen:
+                _vm.ToggleNowPlayingFullscreen();
+                break;
+            case WindowShortcutAction.CloseNowPlaying:
+                _vm.CloseNowPlaying();
                 break;
         }
     }

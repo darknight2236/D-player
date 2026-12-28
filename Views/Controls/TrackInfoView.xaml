@@ -661,6 +661,7 @@
                                 Margin="0,8,0,0"
                                 SpectrumData="{Binding SpectrumData}"
                                 ColorTheme="{Binding SpectrumColorTheme}"
+                                IsRenderingSuspended="{Binding DataContext.IsNowPlayingOpen, RelativeSource={RelativeSource AncestorType=Window}}"
                                 Visibility="{Binding SpectrumEnabled, Converter={StaticResource BoolToVisibility}}"/>
         </Grid>
     </Border>

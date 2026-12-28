@@ -45,7 +45,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
     public PlaylistsViewModel Playlists { get; }
 
     public LibraryViewModel Library { get; }
-    internal NowPlayingSessionController NowPlayingSession { get; }
+    public NowPlayingSessionController NowPlayingSession { get; }
 
     [ObservableProperty]
     private bool _isLibraryViewActive;

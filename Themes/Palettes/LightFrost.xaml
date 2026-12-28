@@ -182,4 +182,11 @@
     <SolidColorBrush x:Key="LyricInactiveSecondaryBrush"  Color="#A5A9BF"/>
     <SolidColorBrush x:Key="LyricUnsyncedPrimaryBrush"    Color="#3B3E56"/>
     <SolidColorBrush x:Key="LyricUnsyncedSecondaryBrush"  Color="#676B86"/>
+
+    <!-- Phase 45：桌面歌词悬停壳层、工具栏与解锁徽章 -->
+    <SolidColorBrush x:Key="DesktopLyricsHoverSurfaceBrush"  Color="#B8F6F7FD"/>
+    <SolidColorBrush x:Key="DesktopLyricsHoverBorderBrush"   Color="#4D62589E"/>
+    <SolidColorBrush x:Key="DesktopLyricsToolbarBackground"  Color="#E6FAFAFF"/>
+    <SolidColorBrush x:Key="DesktopLyricsToolbarBorderBrush" Color="#3D62589E"/>
+    <SolidColorBrush x:Key="DesktopLyricsUnlockHoverBrush"   Color="#F0E9E6FA"/>
 </ResourceDictionary>

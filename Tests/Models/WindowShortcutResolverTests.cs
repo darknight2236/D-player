@@ -220,4 +220,17 @@ public sealed class WindowShortcutResolverTests
                 ShortcutModifiers.Control,
                 DefaultContext(isLibraryViewActive: true, isNowPlayingOpen: true)));
     }
+
+    [Fact]
+    public void Resolve_DesktopLyricsShortcut_HandlesCtrlDWithRepeatModalAndTextFocus()
+    {
+        Assert.Equal(WindowShortcutAction.ToggleDesktopLyrics,
+            WindowShortcutResolver.Resolve(ShortcutKey.D, ShortcutModifiers.Control, DefaultContext()));
+        Assert.Equal(WindowShortcutAction.ToggleDesktopLyrics,
+            WindowShortcutResolver.Resolve(ShortcutKey.D, ShortcutModifiers.Control, DefaultContext(isTextInputFocused: true)));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.D, ShortcutModifiers.Control, DefaultContext(isRepeat: true)));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.D, ShortcutModifiers.Control, DefaultContext(isBlockedByModalOrMenu: true)));
+    }
 }

@@ -121,4 +121,27 @@ public sealed record AppSettings
 
     /// <summary>前台播放闲置自动进入沉浸播放页的等待秒数（非法值归一化为 180）。</summary>
     public int NowPlayingAutoOpenIdleSeconds { get; init; } = NowPlayingIdleCatalog.DefaultIdleSeconds;
+
+    // ====== Phase 45: 悬浮双行桌面歌词 ======
+
+    /// <summary>是否开启桌面歌词浮窗。</summary>
+    public bool DesktopLyricsEnabled { get; init; } = false;
+
+    /// <summary>桌面歌词是否处于锁定（鼠标穿透）状态。</summary>
+    public bool DesktopLyricsLocked { get; init; } = false;
+
+    /// <summary>桌面歌词主行字号（20~40 DIP）。</summary>
+    public int DesktopLyricsFontSize { get; init; } = DesktopLyricsLayoutPolicy.DefaultFontSize;
+
+    /// <summary>桌面歌词渐变字色预设键。</summary>
+    public string DesktopLyricsPalette { get; init; } = DesktopLyricsPaletteCatalog.DefaultKey;
+
+    /// <summary>桌面歌词上次保存的左上角 X 坐标（DIP）；null 表示使用主屏底部居中默认位置。</summary>
+    public double? DesktopLyricsLeft { get; init; }
+
+    /// <summary>桌面歌词上次保存的左上角 Y 坐标（DIP）；null 表示使用主屏底部居中默认位置。</summary>
+    public double? DesktopLyricsTop { get; init; }
+
+    /// <summary>桌面歌词上次保存的窗口宽度（DIP）。</summary>
+    public double DesktopLyricsWidth { get; init; } = DesktopLyricsLayoutPolicy.DefaultWidth;
 }

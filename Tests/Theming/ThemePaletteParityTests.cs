@@ -79,7 +79,14 @@ public sealed class ThemePaletteParityTests
         "LyricInactivePrimaryBrush",
         "LyricInactiveSecondaryBrush",
         "LyricUnsyncedPrimaryBrush",
-        "LyricUnsyncedSecondaryBrush"
+        "LyricUnsyncedSecondaryBrush",
+
+        // Desktop lyrics
+        "DesktopLyricsHoverSurfaceBrush",
+        "DesktopLyricsHoverBorderBrush",
+        "DesktopLyricsToolbarBackground",
+        "DesktopLyricsToolbarBorderBrush",
+        "DesktopLyricsUnlockHoverBrush"
     ];
 
     private static readonly Regex StaticResourceRegex = new(

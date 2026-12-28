@@ -11,6 +11,7 @@ public enum ShortcutKey
     Down,
     M,
     F,
+    D,
     L,
     I,
     F11,
@@ -55,6 +56,7 @@ public enum WindowShortcutAction
     OpenSettings,
     TogglePlayQueue,
     ClosePlayQueue,
+    ToggleDesktopLyrics,
     ToggleNowPlaying,
     ToggleNowPlayingFullscreen,
     CloseNowPlaying,
@@ -132,6 +134,11 @@ public static class WindowShortcutResolver
                     ? WindowShortcutAction.None
                     : WindowShortcutAction.TogglePlayQueue,
 
+            (ShortcutKey.D, ShortcutModifiers.Control) =>
+                context.IsRepeat
+                    ? WindowShortcutAction.None
+                    : WindowShortcutAction.ToggleDesktopLyrics,
+
             (ShortcutKey.I, ShortcutModifiers.Control) =>
                 context.IsRepeat
                     ? WindowShortcutAction.None
@@ -186,6 +193,7 @@ public static class WindowShortcutCatalog
             "导航与列表",
             [
                 new("Ctrl + F", "聚焦音乐库搜索框", [WindowShortcutAction.FocusLibrarySearch]),
+                new("Ctrl + D", "开启 / 关闭桌面歌词", [WindowShortcutAction.ToggleDesktopLyrics]),
                 new("Ctrl + L", "打开 / 收起正在播放队列", [WindowShortcutAction.TogglePlayQueue]),
                 new("Ctrl + I", "打开 / 收起沉浸播放页", [WindowShortcutAction.ToggleNowPlaying]),
                 new("F11", "沉浸播放页真全屏切换", [WindowShortcutAction.ToggleNowPlayingFullscreen]),

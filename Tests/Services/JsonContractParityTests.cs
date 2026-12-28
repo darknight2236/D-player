@@ -150,6 +150,13 @@ public sealed class JsonContractParityTests
             EnableAcrylicBackdrop = false,
             NowPlayingAutoOpenEnabled = true,
             NowPlayingAutoOpenIdleSeconds = 300,
+            DesktopLyricsEnabled = true,
+            DesktopLyricsLocked = true,
+            DesktopLyricsFontSize = 34,
+            DesktopLyricsPalette = "FrostCyan",
+            DesktopLyricsLeft = 240.5,
+            DesktopLyricsTop = 820.25,
+            DesktopLyricsWidth = 920.0,
         };
 
         var reflectionJson = JsonSerializer.Serialize(settings, Reflection);
@@ -160,6 +167,13 @@ public sealed class JsonContractParityTests
         Assert.NotNull(legacy);
         Assert.False(legacy.NowPlayingAutoOpenEnabled);
         Assert.Equal(180, legacy.NowPlayingAutoOpenIdleSeconds);
+        Assert.False(legacy.DesktopLyricsEnabled);
+        Assert.False(legacy.DesktopLyricsLocked);
+        Assert.Equal(28, legacy.DesktopLyricsFontSize);
+        Assert.Equal("TwilightCrystal", legacy.DesktopLyricsPalette);
+        Assert.Null(legacy.DesktopLyricsLeft);
+        Assert.Null(legacy.DesktopLyricsTop);
+        Assert.Equal(760.0, legacy.DesktopLyricsWidth);
     }
 
     [Fact]

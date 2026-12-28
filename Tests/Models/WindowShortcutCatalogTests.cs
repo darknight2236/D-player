@@ -59,6 +59,7 @@ public sealed class WindowShortcutCatalogTests
             "Ctrl + M",
             "多媒体键",
             "Ctrl + F",
+            "Ctrl + D",
             "Ctrl + L",
             "Ctrl + I",
             "F11",

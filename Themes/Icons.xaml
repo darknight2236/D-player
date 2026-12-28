@@ -80,4 +80,9 @@
     <Geometry x:Key="Icon.NowPlaying">M15,3 H21 V9 M9,21 H3 V15 M21,3 L14,10 M3,21 L10,14</Geometry>
     <Geometry x:Key="Icon.Fullscreen">M8,3 H5 A2,2 0 0 0 3,5 V8 M21,8 V5 A2,2 0 0 0 19,3 H16 M3,16 V19 A2,2 0 0 0 5,21 H8 M16,21 H19 A2,2 0 0 0 21,19 V16</Geometry>
     <Geometry x:Key="Icon.ExitFullscreen">M8,3 V6 A2,2 0 0 1 6,8 H3 M21,8 H18 A2,2 0 0 1 16,6 V3 M3,16 H6 A2,2 0 0 1 8,18 V21 M16,21 V18 A2,2 0 0 1 18,16 H21</Geometry>
+
+    <!-- Phase 45：桌面歌词入口与锁定/解锁图标（24x24 Lucide 风格） -->
+    <Geometry x:Key="Icon.DesktopLyrics">M4,5 H20 A2,2 0 0 1 22,7 V17 A2,2 0 0 1 20,19 H4 A2,2 0 0 1 2,17 V7 A2,2 0 0 1 4,5 Z M6,10 H18 M8,14 H16</Geometry>
+    <Geometry x:Key="Icon.Lock">M5,11 H19 A2,2 0 0 1 21,13 V20 A2,2 0 0 1 19,22 H5 A2,2 0 0 1 3,20 V13 A2,2 0 0 1 5,11 Z M7,11 V7 A5,5 0 0 1 17,7 V11</Geometry>
+    <Geometry x:Key="Icon.Unlock">M5,11 H19 A2,2 0 0 1 21,13 V20 A2,2 0 0 1 19,22 H5 A2,2 0 0 1 3,20 V13 A2,2 0 0 1 5,11 Z M7,11 V7 A5,5 0 0 1 16.9,6</Geometry>
 </ResourceDictionary>

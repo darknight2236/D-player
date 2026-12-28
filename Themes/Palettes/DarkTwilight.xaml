@@ -95,6 +95,18 @@
         <GradientStop Color="#00A98CFF" Offset="1"/>
     </RadialGradientBrush>
 
+    <!-- Phase 44：沉浸播放页柔暗幕布与悬浮玻璃控制栏 -->
+    <LinearGradientBrush x:Key="NowPlayingBackdropScrimBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#990C0E1E" Offset="0.0"/>
+        <GradientStop Color="#B30A0C18" Offset="0.55"/>
+        <GradientStop Color="#CC070812" Offset="1.0"/>
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="NowPlayingDockBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#731C1F38" Offset="0.0"/>
+        <GradientStop Color="#8C101224" Offset="1.0"/>
+    </LinearGradientBrush>
+
     <!-- 描边与分隔 -->
     <LinearGradientBrush x:Key="BorderElevationBrush" StartPoint="0,0" EndPoint="0,1">
         <GradientStop Color="#22FFFFFF" Offset="0"/>

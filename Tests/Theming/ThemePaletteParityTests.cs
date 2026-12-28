@@ -42,6 +42,8 @@ public sealed class ThemePaletteParityTests
         "TransportDockBackground",
         "DrawerScrimBrush",
         "DefaultAmbientGlowBrush",
+        "NowPlayingBackdropScrimBrush",
+        "NowPlayingDockBackground",
 
         // Borders and dividers
         "BorderElevationBrush",

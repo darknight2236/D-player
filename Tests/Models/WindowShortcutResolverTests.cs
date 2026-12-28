@@ -12,7 +12,8 @@ public sealed class WindowShortcutResolverTests
         bool isSpaceConsumerFocused = false,
         bool isLibraryViewActive = false,
         bool isRepeat = false,
-        bool isPlayQueueOpen = false)
+        bool isPlayQueueOpen = false,
+        bool isNowPlayingOpen = false)
         => new(
             IsBlockedByModalOrMenu: isBlockedByModalOrMenu,
             IsTextInputFocused: isTextInputFocused,
@@ -20,7 +21,8 @@ public sealed class WindowShortcutResolverTests
             IsSpaceConsumerFocused: isSpaceConsumerFocused,
             IsLibraryViewActive: isLibraryViewActive,
             IsRepeat: isRepeat,
-            IsPlayQueueOpen: isPlayQueueOpen);
+            IsPlayQueueOpen: isPlayQueueOpen,
+            IsNowPlayingOpen: isNowPlayingOpen);
 
     [Theory]
     [InlineData(ShortcutKey.Space, ShortcutModifiers.None, false, WindowShortcutAction.TogglePlayPause)]
@@ -167,5 +169,39 @@ public sealed class WindowShortcutResolverTests
             WindowShortcutResolver.Resolve(ShortcutKey.Escape, ShortcutModifiers.None, DefaultContext(isPlayQueueOpen: true, isRepeat: true)));
         Assert.Equal(WindowShortcutAction.None,
             WindowShortcutResolver.Resolve(ShortcutKey.Escape, ShortcutModifiers.None, DefaultContext(isPlayQueueOpen: true, isBlockedByModalOrMenu: true)));
+    }
+
+    [Fact]
+    public void Resolve_NowPlayingShortcuts_HandleCtrlIF11AndLayeredEscapePriority()
+    {
+        // Ctrl+I: 正常与文本聚焦时均允许，连发和模态阻断时拦截
+        Assert.Equal(WindowShortcutAction.ToggleNowPlaying,
+            WindowShortcutResolver.Resolve(ShortcutKey.I, ShortcutModifiers.Control, DefaultContext()));
+        Assert.Equal(WindowShortcutAction.ToggleNowPlaying,
+            WindowShortcutResolver.Resolve(ShortcutKey.I, ShortcutModifiers.Control, DefaultContext(isTextInputFocused: true)));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.I, ShortcutModifiers.Control, DefaultContext(isRepeat: true)));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.I, ShortcutModifiers.Control, DefaultContext(isBlockedByModalOrMenu: true)));
+
+        // F11: 正常与文本聚焦时均允许，连发和模态阻断时拦截
+        Assert.Equal(WindowShortcutAction.ToggleNowPlayingFullscreen,
+            WindowShortcutResolver.Resolve(ShortcutKey.F11, ShortcutModifiers.None, DefaultContext()));
+        Assert.Equal(WindowShortcutAction.ToggleNowPlayingFullscreen,
+            WindowShortcutResolver.Resolve(ShortcutKey.F11, ShortcutModifiers.None, DefaultContext(isTextInputFocused: true)));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.F11, ShortcutModifiers.None, DefaultContext(isRepeat: true)));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.F11, ShortcutModifiers.None, DefaultContext(isBlockedByModalOrMenu: true)));
+
+        // Layered Esc priority: PlayQueueDrawer takes precedence over Now Playing.
+        Assert.Equal(WindowShortcutAction.ClosePlayQueue,
+            WindowShortcutResolver.Resolve(ShortcutKey.Escape, ShortcutModifiers.None, DefaultContext(isPlayQueueOpen: true, isNowPlayingOpen: true)));
+        Assert.Equal(WindowShortcutAction.CloseNowPlaying,
+            WindowShortcutResolver.Resolve(ShortcutKey.Escape, ShortcutModifiers.None, DefaultContext(isPlayQueueOpen: false, isNowPlayingOpen: true)));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.Escape, ShortcutModifiers.None, DefaultContext(isPlayQueueOpen: false, isNowPlayingOpen: true, isRepeat: true)));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.Escape, ShortcutModifiers.None, DefaultContext(isPlayQueueOpen: false, isNowPlayingOpen: true, isBlockedByModalOrMenu: true)));
     }
 }

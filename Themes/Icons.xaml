@@ -75,4 +75,9 @@
     <!-- Phase 43：智能歌单星芒徽标与编辑规则横滑块图标（24x24 Lucide sparkles / sliders-horizontal） -->
     <Geometry x:Key="Icon.SmartPlaylist">M11,4 L12.6,9.8 A2,2 0 0 0 14.2,11.4 L20,13 L14.2,14.6 A2,2 0 0 0 12.6,16.2 L11,22 L9.4,16.2 A2,2 0 0 0 7.8,14.6 L2,13 L7.8,11.4 A2,2 0 0 0 9.4,9.8 Z M19,2 V7 M16.5,4.5 H21.5</Geometry>
     <Geometry x:Key="Icon.EditRule">M21,4 H14 M10,4 H3 M21,12 H12 M8,12 H3 M21,20 H16 M12,20 H3 M14,2 V6 M8,10 V14 M16,18 V22</Geometry>
+
+    <!-- Phase 44：沉浸播放页入口与全屏切换图标（24x24 Lucide maximize-2 / maximize / minimize） -->
+    <Geometry x:Key="Icon.NowPlaying">M15,3 H21 V9 M9,21 H3 V15 M21,3 L14,10 M3,21 L10,14</Geometry>
+    <Geometry x:Key="Icon.Fullscreen">M8,3 H5 A2,2 0 0 0 3,5 V8 M21,8 V5 A2,2 0 0 0 19,3 H16 M3,16 V19 A2,2 0 0 0 5,21 H8 M16,21 H19 A2,2 0 0 0 21,19 V16</Geometry>
+    <Geometry x:Key="Icon.ExitFullscreen">M8,3 V6 A2,2 0 0 1 6,8 H3 M21,8 H18 A2,2 0 0 1 16,6 V3 M3,16 H6 A2,2 0 0 1 8,18 V21 M16,21 V18 A2,2 0 0 1 18,16 H21</Geometry>
 </ResourceDictionary>

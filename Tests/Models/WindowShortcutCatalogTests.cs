@@ -60,6 +60,8 @@ public sealed class WindowShortcutCatalogTests
             "多媒体键",
             "Ctrl + F",
             "Ctrl + L",
+            "Ctrl + I",
+            "F11",
             "Ctrl + ,",
             "Esc",
             "Enter",

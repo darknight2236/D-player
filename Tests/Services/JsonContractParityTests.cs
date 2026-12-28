@@ -148,11 +148,18 @@ public sealed class JsonContractParityTests
             ReplayGainPreventClipping = false,
             ThemeMode = "System",
             EnableAcrylicBackdrop = false,
+            NowPlayingAutoOpenEnabled = true,
+            NowPlayingAutoOpenIdleSeconds = 300,
         };
 
-        Assert.Equal(
-            JsonSerializer.Serialize(settings, Reflection),
-            JsonSerializer.Serialize(settings, SourceGen));
+        var reflectionJson = JsonSerializer.Serialize(settings, Reflection);
+        var sourceGenJson = JsonSerializer.Serialize(settings, SourceGen);
+        Assert.Equal(reflectionJson, sourceGenJson);
+
+        var legacy = JsonSerializer.Deserialize<AppSettings>("{}", SourceGen);
+        Assert.NotNull(legacy);
+        Assert.False(legacy.NowPlayingAutoOpenEnabled);
+        Assert.Equal(180, legacy.NowPlayingAutoOpenIdleSeconds);
     }
 
     [Fact]

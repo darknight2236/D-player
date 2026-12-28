@@ -45,6 +45,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
     public PlaylistsViewModel Playlists { get; }
 
     public LibraryViewModel Library { get; }
+    internal NowPlayingSessionController NowPlayingSession { get; }
 
     [ObservableProperty]
     private bool _isLibraryViewActive;
@@ -56,6 +57,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
     /// <summary>启动水化与导航恢复完成后才显示中间内容，避免先闪歌单视图。</summary>
     [ObservableProperty]
     private bool _isInitialized;
+
+    public bool IsNowPlayingOpen => NowPlayingSession.IsOpen;
+    public NowPlayingOpenMode NowPlayingOpenMode => NowPlayingSession.OpenMode;
+    public bool IsNowPlayingFullscreen => NowPlayingSession.IsFullscreen;
 
     public MainViewModel(
         PlayerViewModel player,
@@ -81,8 +86,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         ArgumentNullException.ThrowIfNull(settings);
         _settings = settings;
         _replayGainService = replayGainService;
+        var timeProvider = clock ?? TimeProvider.System;
         _smartPlaylists = new SmartPlaylistCoordinator(
-            Playlists, Library, _player, playHistoryService, clock ?? TimeProvider.System);
+            Playlists, Library, _player, playHistoryService, timeProvider);
+        NowPlayingSession = new NowPlayingSessionController(timeProvider);
+        NowPlayingSession.StateChanged += OnNowPlayingStateChanged;
     }
 
     public void ShowLibrary(LibraryPage page)
@@ -104,6 +112,27 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
     private void TogglePlayQueue() => IsPlayQueueOpen = !IsPlayQueueOpen;
 
     public void ClosePlayQueue() => IsPlayQueueOpen = false;
+
+    public void OpenNowPlayingManual() => NowPlayingSession.OpenManual();
+
+    [RelayCommand]
+    public void ToggleNowPlaying() => NowPlayingSession.ToggleManual();
+
+    [RelayCommand]
+    public void ToggleNowPlayingFullscreen() => NowPlayingSession.ToggleFullscreen();
+
+    [RelayCommand]
+    public void CloseNowPlaying() => NowPlayingSession.Close();
+
+    public void ApplyNowPlayingAutoOpenSettings(bool enabled, int idleSeconds)
+        => NowPlayingSession.ConfigureAutoOpen(enabled, idleSeconds);
+
+    private void OnNowPlayingStateChanged()
+    {
+        OnPropertyChanged(nameof(IsNowPlayingOpen));
+        OnPropertyChanged(nameof(NowPlayingOpenMode));
+        OnPropertyChanged(nameof(IsNowPlayingFullscreen));
+    }
 
     // —— Phase 36: 统一传输门面（快捷键 / SMTC / 托盘菜单共用） ——
 
@@ -244,6 +273,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         AppSettings? settings = null;
         try { settings = await _settings.LoadAsync().ConfigureAwait(true); }
         catch { /* 设置读不出来时跳过恢复，不打扰启动 */ }
+
+        if (settings is not null)
+            ApplyNowPlayingAutoOpenSettings(settings.NowPlayingAutoOpenEnabled, settings.NowPlayingAutoOpenIdleSeconds);
 
         RestoreLibraryView(settings);
         var restoreWarning = await RestoreLastPlayedAsync(settings).ConfigureAwait(true);
@@ -428,6 +460,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         var smartPlaylistsCleanup = _smartPlaylists.CleanupAsync();
 
         Playlists.StateChanged -= OnPlaylistsStateChanged;
+        NowPlayingSession.StateChanged -= OnNowPlayingStateChanged;
         _saveCts?.Cancel();
 
         // 等任何 in-flight SaveAfterDelayAsync 收尾, 否则它的旧快照会在我们写完后覆盖。

@@ -1,3 +1,5 @@
+using DPlayer.Models;
+
 namespace DPlayer.Configuration;
 
 /// <summary>
@@ -111,4 +113,12 @@ public sealed record AppSettings
 
     /// <summary>是否启用窗口亚克力半透明材质。</summary>
     public bool EnableAcrylicBackdrop { get; init; } = true;
+
+    // ====== Phase 44: 沉浸播放页与前台闲置自动进入 ======
+
+    /// <summary>前台播放闲置一段时间后是否自动进入沉浸播放页。</summary>
+    public bool NowPlayingAutoOpenEnabled { get; init; } = false;
+
+    /// <summary>前台播放闲置自动进入沉浸播放页的等待秒数（非法值归一化为 180）。</summary>
+    public int NowPlayingAutoOpenIdleSeconds { get; init; } = NowPlayingIdleCatalog.DefaultIdleSeconds;
 }

@@ -12,6 +12,8 @@ public enum ShortcutKey
     M,
     F,
     L,
+    I,
+    F11,
     Comma,
     Escape,
 }
@@ -34,7 +36,8 @@ public readonly record struct ShortcutFocusContext(
     bool IsSpaceConsumerFocused,
     bool IsLibraryViewActive,
     bool IsRepeat,
-    bool IsPlayQueueOpen = false);
+    bool IsPlayQueueOpen = false,
+    bool IsNowPlayingOpen = false);
 
 /// <summary>主窗口快捷键解析后的语义动作。</summary>
 public enum WindowShortcutAction
@@ -52,6 +55,9 @@ public enum WindowShortcutAction
     OpenSettings,
     TogglePlayQueue,
     ClosePlayQueue,
+    ToggleNowPlaying,
+    ToggleNowPlayingFullscreen,
+    CloseNowPlaying,
 }
 
 /// <summary>纯函数主窗口快捷键决策器：统一键位映射、长按连发过滤与智能焦点避让。</summary>
@@ -126,10 +132,24 @@ public static class WindowShortcutResolver
                     ? WindowShortcutAction.None
                     : WindowShortcutAction.TogglePlayQueue,
 
-            (ShortcutKey.Escape, ShortcutModifiers.None) =>
-                context.IsRepeat || !context.IsPlayQueueOpen
+            (ShortcutKey.I, ShortcutModifiers.Control) =>
+                context.IsRepeat
                     ? WindowShortcutAction.None
-                    : WindowShortcutAction.ClosePlayQueue,
+                    : WindowShortcutAction.ToggleNowPlaying,
+
+            (ShortcutKey.F11, ShortcutModifiers.None) =>
+                context.IsRepeat
+                    ? WindowShortcutAction.None
+                    : WindowShortcutAction.ToggleNowPlayingFullscreen,
+
+            (ShortcutKey.Escape, ShortcutModifiers.None) =>
+                context.IsRepeat
+                    ? WindowShortcutAction.None
+                    : context.IsPlayQueueOpen
+                        ? WindowShortcutAction.ClosePlayQueue
+                        : context.IsNowPlayingOpen
+                            ? WindowShortcutAction.CloseNowPlaying
+                            : WindowShortcutAction.None,
 
             _ => WindowShortcutAction.None,
         };
@@ -167,8 +187,10 @@ public static class WindowShortcutCatalog
             [
                 new("Ctrl + F", "聚焦音乐库搜索框", [WindowShortcutAction.FocusLibrarySearch]),
                 new("Ctrl + L", "打开 / 收起正在播放队列", [WindowShortcutAction.TogglePlayQueue]),
+                new("Ctrl + I", "打开 / 收起沉浸播放页", [WindowShortcutAction.ToggleNowPlaying]),
+                new("F11", "沉浸播放页真全屏切换", [WindowShortcutAction.ToggleNowPlayingFullscreen]),
                 new("Ctrl + ,", "打开设置", [WindowShortcutAction.OpenSettings]),
-                new("Esc", "关闭队列抽屉 / 清空搜索", [WindowShortcutAction.ClosePlayQueue]),
+                new("Esc", "关闭队列抽屉 / 退出沉浸播放页 / 清空搜索", [WindowShortcutAction.ClosePlayQueue, WindowShortcutAction.CloseNowPlaying]),
                 new("Enter", "打开选中项 / 播放选中曲目", []),
                 new("Delete", "从当前歌单移除选中曲目", []),
             ]),

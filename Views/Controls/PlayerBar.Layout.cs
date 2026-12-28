@@ -34,6 +34,7 @@ public partial class PlayerBar
             ApplyTransportButtonSizing(WideAuxButtonSize, 6);
             VolumeSlider.Visibility = Visibility.Visible;
             VolumeSlider.Width = WideVolumeWidth;
+            DesktopLyricsButton.Margin = new Thickness(38, 0, 0, 0);
             var wideGap = new Thickness(8, 0, 0, 0);
             OutputDeviceButton.Margin = wideGap;
             EqualizerButton.Margin = wideGap;
@@ -41,6 +42,7 @@ public partial class PlayerBar
             return;
         }
 
+        DesktopLyricsButton.Margin = new Thickness(34, 0, 0, 0);
         var compactGap = new Thickness(2, 0, 0, 0);
         OutputDeviceButton.Margin = compactGap;
         EqualizerButton.Margin = compactGap;

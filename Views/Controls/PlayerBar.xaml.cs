@@ -69,10 +69,18 @@ public partial class PlayerBar : UserControl
 
     internal bool IsVolumePopupOpen => VolumePopup.IsOpen;
 
+    internal bool HasOpenTransientPopup => IsVolumePopupOpen || _activeOutputMenu is { IsOpen: true };
+
     internal void CloseTransientPopups()
     {
         CloseVolumePopupImmediate();
         CloseOutputMenuImmediate();
+    }
+
+    private void NowPlayingBtn_Click(object sender, RoutedEventArgs e)
+    {
+        CloseTransientPopups();
+        (Window.GetWindow(this)?.DataContext as MainViewModel)?.ToggleNowPlaying();
     }
 
     private void PlayQueueBtn_Click(object sender, RoutedEventArgs e)

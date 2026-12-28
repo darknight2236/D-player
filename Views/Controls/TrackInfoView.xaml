@@ -79,6 +79,88 @@
             </Setter>
         </Style>
 
+        <!-- 封面点击进入沉浸播放页的透明热区样式（展开态附带悬停徽标） -->
+        <Style x:Key="ExpandedCoverHitTargetStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent">
+                            <Border x:Name="hoverTint"
+                                    CornerRadius="{StaticResource CornerRadiusLargeCover}"
+                                    Background="Transparent"/>
+                            <Border x:Name="expandBadge"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Bottom"
+                                    Width="28"
+                                    Height="28"
+                                    Margin="0,0,8,8"
+                                    CornerRadius="{StaticResource CornerRadiusControl}"
+                                    Background="{DynamicResource SurfaceCardBackground}"
+                                    BorderBrush="{DynamicResource BorderElevationBrush}"
+                                    BorderThickness="1"
+                                    Opacity="0"
+                                    IsHitTestVisible="False">
+                                <ContentPresenter HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center"/>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="hoverTint" Property="Background" Value="{DynamicResource HoverFillBrush}"/>
+                                <Setter TargetName="expandBadge" Property="Opacity" Value="0.92"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="hoverTint" Property="Background" Value="{DynamicResource PressedFillBrush}"/>
+                                <Setter TargetName="expandBadge" Property="Opacity" Value="1"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 收起态 40×40 缩略图点击热区样式 -->
+        <Style x:Key="CollapsedCoverHitTargetStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent">
+                            <ContentPresenter/>
+                            <Border x:Name="hoverOverlay"
+                                    CornerRadius="{StaticResource CornerRadiusControl}"
+                                    Background="Transparent"
+                                    BorderBrush="Transparent"
+                                    BorderThickness="1"
+                                    IsHitTestVisible="False"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="hoverOverlay" Property="Background" Value="{DynamicResource HoverFillBrush}"/>
+                                <Setter TargetName="hoverOverlay" Property="BorderBrush" Value="{DynamicResource BorderInteractiveBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="hoverOverlay" Property="Background" Value="{DynamicResource PressedFillBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- 歌词行外框：仅同步行悬停高亮并显示手型光标 -->
         <Style x:Key="LyricRowBorderStyle" TargetType="Border">
             <Setter Property="Background" Value="Transparent"/>
@@ -288,6 +370,21 @@
                                 </Grid>
                             </Viewbox>
 
+                            <!-- 置于 CollapseCoverButton 之前，确保右上角收起按钮始终位于 Z-order 顶层且不误触沉浸播放页 -->
+                            <Button x:Name="ExpandedCoverHitTarget"
+                                    Style="{StaticResource ExpandedCoverHitTargetStyle}"
+                                    HorizontalAlignment="Stretch"
+                                    VerticalAlignment="Stretch"
+                                    Cursor="Hand"
+                                    ToolTip="打开沉浸播放页 (Ctrl+I)"
+                                    AutomationProperties.Name="打开沉浸播放页"
+                                    Click="CoverHitTarget_Click">
+                                <Path Style="{StaticResource IconPath}"
+                                      Width="13" Height="13"
+                                      Data="{StaticResource Icon.NowPlaying}"
+                                      Stroke="{DynamicResource ForegroundPrimary}"/>
+                            </Button>
+
                             <Button x:Name="CollapseCoverButton"
                                     HorizontalAlignment="Right"
                                     VerticalAlignment="Top"
@@ -414,7 +511,16 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
-                    <Grid Grid.Column="0" Width="40" Height="40">
+                    <Button x:Name="CollapsedCoverHitTarget"
+                            Grid.Column="0"
+                            Width="40"
+                            Height="40"
+                            Style="{StaticResource CollapsedCoverHitTargetStyle}"
+                            Cursor="Hand"
+                            ToolTip="打开沉浸播放页 (Ctrl+I)"
+                            AutomationProperties.Name="打开沉浸播放页"
+                            Click="CoverHitTarget_Click">
+                    <Grid Width="40" Height="40">
                         <Border CornerRadius="{StaticResource CornerRadiusControl}"
                                 Background="{DynamicResource HoverFillBrush}">
                             <Path Style="{StaticResource IconPath}"
@@ -460,6 +566,7 @@
                                 BorderThickness="1"
                                 IsHitTestVisible="False"/>
                     </Grid>
+                    </Button>
 
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,8,0">
                         <TextBlock Text="{Binding CurrentTrack.Title, FallbackValue=''}"
@@ -548,7 +655,7 @@
             </Grid>
 
             <!-- 下半部分：频谱可视化 -->
-            <local:SpectrumView x:Name="SpectrumViewControl"
+            <local:SpectrumView x:Name="BottomSpectrumView"
                                 Grid.Row="1"
                                 Height="120"
                                 Margin="0,8,0,0"

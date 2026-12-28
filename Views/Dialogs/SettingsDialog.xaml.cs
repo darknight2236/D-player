@@ -97,6 +97,9 @@ public partial class SettingsDialog : Window
         SmoothingSlider.ValueChanged += (_, args) =>
             SmoothingValue.Text = args.NewValue.ToString("F2");
 
+        NowPlayingIdleTimeoutComboBox.ItemsSource = NowPlayingIdleCatalog.All;
+        NowPlayingIdleTimeoutComboBox.SelectedValue = NowPlayingIdleCatalog.DefaultIdleSeconds;
+
         Loaded += OnLoaded;
     }
 
@@ -214,6 +217,8 @@ public partial class SettingsDialog : Window
             VolumeSlider.Value = settings.DefaultVolume;
             VolumePercent.Text = $"{settings.DefaultVolume:P0}";
             CloseToTrayCheckBox.IsChecked = settings.CloseToTray;
+            NowPlayingAutoOpenCheckBox.IsChecked = settings.NowPlayingAutoOpenEnabled;
+            NowPlayingIdleTimeoutComboBox.SelectedValue = NowPlayingIdleCatalog.NormalizeSeconds(settings.NowPlayingAutoOpenIdleSeconds);
 
             SpectrumEnabledCheckBox.IsChecked = settings.SpectrumEnabled;
             SensitivitySlider.Value = settings.SpectrumSensitivity;
@@ -299,6 +304,9 @@ public partial class SettingsDialog : Window
 
             var volume = (float)VolumeSlider.Value;
             var closeToTray = CloseToTrayCheckBox.IsChecked ?? false;
+            var autoOpenEnabled = NowPlayingAutoOpenCheckBox.IsChecked == true;
+            var autoOpenSeconds = NowPlayingIdleCatalog.NormalizeSeconds(
+                NowPlayingIdleTimeoutComboBox.SelectedValue is int v ? v : NowPlayingIdleCatalog.DefaultIdleSeconds);
             var spectrumEnabled = SpectrumEnabledCheckBox.IsChecked ?? true;
             var spectrumSensitivity = SensitivitySlider.Value;
             var spectrumColorTheme = ColorThemeComboBox.SelectedIndex;
@@ -311,6 +319,8 @@ public partial class SettingsDialog : Window
 
                 DefaultVolume = volume,
                 CloseToTray = closeToTray,
+                NowPlayingAutoOpenEnabled = autoOpenEnabled,
+                NowPlayingAutoOpenIdleSeconds = autoOpenSeconds,
 
                 SpectrumEnabled = spectrumEnabled,
                 SpectrumSensitivity = spectrumSensitivity,
@@ -333,9 +343,10 @@ public partial class SettingsDialog : Window
             if (appearanceDraft.IsLoaded)
                 ThemeManager.Apply(appearanceDraft.ThemeMode, appearanceDraft.EnableAcrylicBackdrop);
 
-            // 同步更新 PlayerViewModel 属性，使 UI 立即反映新设置；持久化已由上面的 UpdateAsync 完成。
+            // 同步更新 PlayerViewModel 与 MainViewModel 属性，使 UI 与自动进入设置立即反映新值；持久化已由上面的 UpdateAsync 完成。
             _playerViewModel?.ApplyDialogSettings(
                 volume, spectrumEnabled, spectrumSensitivity, spectrumColorTheme, spectrumSmoothing, closeToTray);
+            (Owner?.DataContext as MainViewModel)?.ApplyNowPlayingAutoOpenSettings(autoOpenEnabled, autoOpenSeconds);
 
             if (replayGainDraft is { } savedRgConfig)
                 _playerViewModel?.ApplyReplayGainSettings(savedRgConfig);

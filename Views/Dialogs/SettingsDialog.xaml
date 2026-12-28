@@ -156,7 +156,7 @@
                           HorizontalScrollBarVisibility="Disabled"
                           Padding="20,16,20,12">
                 <Grid>
-                    <!-- 页 0：常规（外观 + 通用） -->
+                    <!-- 页 0：常规（外观 + 通用 + 沉浸播放页） -->
                     <StackPanel x:Name="PageGeneral" Visibility="Visible">
                         <dialogs:AppearanceSettingsSection x:Name="AppearanceSection"/>
 
@@ -165,7 +165,8 @@
                                    Margin="0,0,0,8"/>
 
                         <Border Style="{StaticResource ElevatedGlassCardBorderStyle}"
-                                Padding="16">
+                                Padding="16"
+                                Margin="0,0,0,16">
                             <StackPanel>
                                 <Grid>
                                     <TextBlock Text="默认音量"
@@ -186,6 +187,37 @@
                                           Content="点击关闭按钮时最小化到系统托盘"
                                           Foreground="{DynamicResource ForegroundPrimary}"
                                           Margin="0,12,0,0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="沉浸播放页"
+                                   Style="{StaticResource HeaderText}"
+                                   Margin="0,0,0,8"/>
+
+                        <Border Style="{StaticResource ElevatedGlassCardBorderStyle}"
+                                Padding="16">
+                            <StackPanel>
+                                <CheckBox x:Name="NowPlayingAutoOpenCheckBox"
+                                          Content="前台播放无操作时自动打开沉浸播放页"
+                                          AutomationProperties.Name="前台播放无操作时自动打开沉浸播放页"
+                                          Style="{StaticResource FluentToggleCheckBoxStyle}"/>
+                                <DockPanel Margin="0,12,0,0" LastChildFill="True">
+                                    <TextBlock Text="空闲等待时长"
+                                               Style="{StaticResource BodyText}"
+                                               Width="96"
+                                               VerticalAlignment="Center"
+                                               DockPanel.Dock="Left"/>
+                                    <ComboBox x:Name="NowPlayingIdleTimeoutComboBox"
+                                              AutomationProperties.Name="空闲等待时长"
+                                              DisplayMemberPath="DisplayText"
+                                              SelectedValuePath="Seconds"
+                                              IsEnabled="{Binding IsChecked, ElementName=NowPlayingAutoOpenCheckBox}"
+                                              VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <TextBlock Style="{StaticResource CaptionText}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,10,0,0"
+                                           Text="仅当 D-player 位于前台且正在播放、无打开弹窗时计时；自动进入后移动鼠标或按键即可返回"/>
                             </StackPanel>
                         </Border>
                     </StackPanel>

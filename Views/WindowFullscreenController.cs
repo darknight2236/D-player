@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Shell;
 using DPlayer.Models;
 using DPlayer.Views.Controls;
+using DPlayer.Views.Theming;
 
 namespace DPlayer.Views;
 
@@ -64,14 +65,22 @@ internal sealed class WindowFullscreenController
         TitleBar.SetIsTrueFullscreen(_window, true);
         (_titleBarElement as TitleBar)?.RefreshWindowState();
 
-        WindowChrome.SetWindowChrome(_window, new WindowChrome
-        {
-            CaptionHeight = 0,
-            ResizeBorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(0),
-            GlassFrameThickness = new Thickness(0),
-            UseAeroCaptionButtons = false,
-        });
+        // 必须保持 GlassFrameThickness = -1（扩展 DWM 玻璃帧；非 DWM 环境卸载 WindowChrome），
+        // 否则 WPF WindowChromeWorker 会在 Maximized 下调用 _SetRoundingRegion 按 WorkArea 施加 HRGN 裁剪，
+        // 导致底部任务栏高度区域被裁空并遮切播放控制坞。
+        WindowChrome.SetWindowChrome(
+            _window,
+            WindowBackdropHelper.IsDwmCompositionActive
+                ? new WindowChrome
+                {
+                    CaptionHeight = 0,
+                    ResizeBorderThickness = new Thickness(0),
+                    CornerRadius = new CornerRadius(0),
+                    GlassFrameThickness = new Thickness(-1),
+                    UseAeroCaptionButtons = false,
+                }
+                : null);
+        WindowBackdropHelper.ApplyFullscreenCornerPreference(_window, isFullscreen: true);
 
         // 已最大化窗口须先短暂退回 Normal，再切换 WindowStyle.None + Maximized 才能盖住任务栏。
         if (WindowFullscreenPlan.RequiresIntermediateNormalState(_restoreState.WasMaximized))
@@ -97,6 +106,7 @@ internal sealed class WindowFullscreenController
         _titleBarElement.Visibility = Visibility.Visible;
 
         WindowChrome.SetWindowChrome(_window, _originalWindowChrome ?? CreateDefaultMainWindowChrome());
+        WindowBackdropHelper.ApplyFullscreenCornerPreference(_window, isFullscreen: false);
         _window.WindowStyle = WindowStyle.SingleBorderWindow;
         _window.ResizeMode = ResizeMode.CanResize;
 

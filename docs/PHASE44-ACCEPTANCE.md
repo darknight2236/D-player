@@ -1,8 +1,8 @@
 # Phase 44 验收记录（沉浸播放页 Now Playing、真全屏与前台闲置自动进入 · Core + WPF，2026-12-28）
 
 - **日期**：2026-12-28
-- **分支**：`feat/phase44-now-playing`（隔离 worktree `.worktrees/feat-phase44-now-playing`，基线 `master` @ `d81dfd4`）
-- **范围（Tasks 1–5 + 两项体验/窗口修复 + 终审修复波，共计 41 文件变更）**：
+- **分支**：`master`（自隔离 worktree `feat/phase44-now-playing` 合入，基线 `d81dfd4`）
+- **范围（Tasks 1–5 + 三项体验/窗口修复 + 终审修复波，共计 42 文件变更）**：
   - **会话状态机、快捷键、配置与双主题令牌（Task 1 / `7f5b34b`）**：`D-player.Core/Models/NowPlayingModels.cs` 新增 `NowPlayingOpenMode`（`Closed` / `Manual` / `AutoIdle`）、`NowPlayingIdleOption` 与 `NowPlayingIdleCatalog`（默认 `180` 秒，固定档位 `30 / 60 / 180 / 300 / 600` 秒，抖动阈值 `2.0 DIP`、自动进入唤醒位移阈值 `12.0 DIP`）；`AppSettings` 新增 `NowPlayingAutoOpenEnabled`（默认 `false`）与 `NowPlayingAutoOpenIdleSeconds`（默认 `180`）；`WindowShortcutAction` / `WindowShortcutResolver` / `WindowShortcutCatalog` 扩展 `Ctrl+I`（切换沉浸播放页）、`F11`（沉浸播放页真全屏切换）与 `Esc`（优先关闭队列抽屉，其次退出沉浸播放页）；新增纯同步状态机 `NowPlayingSessionController`（由宿主 `TimeProvider` 驱动，零后台计时器），并在 `MainViewModel` 接入 `NowPlayingSession`、`IsNowPlayingOpen` / `NowPlayingOpenMode` / `IsNowPlayingFullscreen` 与 `OpenNowPlayingManual` / `ToggleNowPlaying` / `ToggleNowPlayingFullscreen` / `CloseNowPlaying` / `ApplyNowPlayingAutoOpenSettings`；`Themes/Icons.xaml` 新增 `Icon.NowPlaying`、`Icon.Fullscreen`、`Icon.ExitFullscreen`（全集为 `37` 个 `Icon.*` Geometry + `1` 个 `IconPath` 样式，共 `38` 项资源键），`DarkTwilight.xaml` / `LightFrost.xaml` 对称新增 `NowPlayingBackdropScrimBrush` 与 `NowPlayingDockBackground`。
   - **柔化封面背景、自适应频谱、真全屏控制器与闲置监控（Task 2 / `14035b4`、`0d53667`）**：`D-player.Core/Models/CoverBoxBlurCalculator.cs` 提供纯托管 BGRA32 可分离盒式模糊（边缘钳位、强制不透明 Alpha）；`Views/Theming/SoftenedCoverBackdropCache.cs` 以 `48px` 缩略解码 + `radius=4, passes=2` 两遍盒式模糊 + 五段采样 FNV-1a 快速哈希与 `16` 项 LRU 缓存生成背景（零 WPF `BlurEffect`）；`SpectrumView` 扩展 `UseAdaptiveLayout`（32 源分桶平滑插值为 48 条自适应高度柱）与 `IsRenderingSuspended`（与右栏 `BottomSpectrumView` 严格互斥，避免双份渲染开销）；新增 `WindowFullscreenRestoreState` / `WindowFullscreenPlan` 与 `WindowFullscreenController`（联动 `TitleBar.IsTrueFullscreen`、`WindowChrome` 与 `WindowStyle.None`），进入与退出真全屏时均在 `Maximized` 状态下经由 `Normal` 中间态过渡以正确覆盖或恢复任务栏且不丢失正常窗口几何；新增 `ForegroundIdleMonitor`（仅在开启自动进入且沉浸页关闭时运行 `1s` `DispatcherTimer`，区分多媒体键不唤醒自动进入）。
   - **歌词平滑居中抽离与主界面多入口（Task 3 / `25f10e7`）**：从 `TrackInfoView.xaml.cs` 抽离共享 `LyricsSmoothScrollController`（复用 Phase 37 的 `220ms` cubic ease-out 居中、DPI 像素对齐、半视口垂直留白、4s 手动翻看让位及单击歌词行跳转恢复跟随）；`PlayerBar` 左侧新增 `NowPlayingButton`（`Icon.NowPlaying`，活跃态强调色高亮）；`TrackInfoView` 展开态与折叠态封面均新增透明热区按钮（`CoverHitTarget_Click`），悬停显示展开徽标。
@@ -29,7 +29,7 @@
 | 项 | 方法 / 命令 | 实测结果（2026-12-28） |
 |---|---|---|
 | 门禁 1（Core+WPF+Tests 构建） | `pwsh -NoProfile -ExecutionPolicy Bypass -File tools/verify-gates.ps1 -Full`（Gate 1） | **0 警告 / 0 错误**（2.16 s） |
-| 门禁 2（默认测试） | `dotnet test D-player.slnf -c Debug -v q --filter "Category!=AudioDevice"` | **1092 通过 / 0 失败 / 0 跳过**（4 s 839 ms；dll 4 s 587 ms） |
+| 门禁 2（默认测试） | `dotnet test D-player.slnf -c Debug -v q --filter "Category!=AudioDevice"` | **1093 通过 / 0 失败 / 0 跳过** |
 | 真实音频回归 | `dotnet test D-player.slnf -c Debug -v q --filter "Category=AudioDevice"` | **9 通过 / 0 失败 / 0 跳过**（8 s 841 ms；dll 8 s 608 ms） |
 | 门禁 3（WinUI 编译与零改动） | `pwsh -NoProfile -ExecutionPolicy Bypass -File tools/verify-gates.ps1 -Full`（Gate 3） | **0 警告 / 0 错误**（10.17 s）；`git diff d81dfd4 -- D-player.WinUI/` = **0 行** |
 | Release 框架依赖发布 | `dotnet publish D-player.csproj -c Release -r win-x64 --nologo -v q`（`da093b5` 实测） | **0 警告 / 0 错误**；28 个文件：引导 `D-player.exe`（`89,600 B`）+ 22 个纯托管 `.dll` + 5 个配置/调试文件，**0 个第三方原生 DLL** |
@@ -37,7 +37,7 @@
 | 零新包 / 零新抑制 | `git diff d81dfd4 -- . ':!docs/'`（排除 `docs/`，仅扫代码与工程文件）扫描 `<PackageReference`、`#pragma warning disable`、`<NoWarn>` | **0 / 0 / 0** |
 | Core 零 WPF 依赖 | 扫描 `D-player.Core/**/*.cs`（排除 `obj`/`bin`） | **0 命中** |
 
-- 全量测试口径：**1101 = 1092 默认 + 9 真实音频**。说明：Phase 43 收官（`bc57c72`）为 `1013 + 9 = 1022`；其后至基线 `d81dfd4` 的智能歌单三态排序、多碟排序修正与侧栏多选批量操作合计 `+15` 条默认测试（基线 `1028 + 9 = 1037`）；**Phase 44 本身净增 +64 条默认测试**（`CoverBoxBlurCalculatorTests` +15、`NowPlayingIdleCatalogTests` +12、`WindowShortcutResolverTests` +2、`NowPlayingSessionControllerTests` +16、`NowPlayingEntrypointsXamlTests` +2、`NowPlayingOverlayAndMainWindowContractTests` +9、`NowPlayingSettingsXamlTests` +3、`WindowFullscreenPlanTests` +5，并扩充 `WindowShortcutCatalogTests`、`JsonContractParityTests` 与 `ThemePaletteParityTests`）。
+- 全量测试口径：**1102 = 1093 默认 + 9 真实音频**。说明：Phase 43 收官（`bc57c72`）为 `1013 + 9 = 1022`；其后至基线 `d81dfd4` 的智能歌单三态排序、多碟排序修正与侧栏多选批量操作合计 `+15` 条默认测试（基线 `1028 + 9 = 1037`）；**Phase 44 本身净增 +65 条默认测试**（`CoverBoxBlurCalculatorTests` +15、`NowPlayingIdleCatalogTests` +12、`WindowShortcutResolverTests` +2、`NowPlayingSessionControllerTests` +16、`NowPlayingEntrypointsXamlTests` +2、`NowPlayingOverlayAndMainWindowContractTests` +9、`NowPlayingSettingsXamlTests` +3、`WindowFullscreenPlanTests` +6，并扩充 `WindowShortcutCatalogTests`、`JsonContractParityTests` 与 `ThemePaletteParityTests`）。实机联调追加修复了真全屏 `WindowChrome` `GlassFrameThickness = 0` 触发 `WorkArea` `HRGN` 底部任务栏高度裁切及 Win11 全屏四角圆角漏边问题（全屏保持 `GlassFrameThickness = -1` 并切换 `DWMWCP_DONOTROUND`）。
 
 ---
 

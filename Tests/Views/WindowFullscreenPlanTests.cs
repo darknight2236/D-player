@@ -75,6 +75,36 @@ public sealed class WindowFullscreenPlanTests
         Assert.True(maximizedIdx > resizeIdx);
     }
 
+    [Fact]
+    public void WindowFullscreenControllerSource_AvoidsWorkAreaRegionClipAndTogglesFullscreenCornerPreference()
+    {
+        var repoRoot = FindRepoRoot();
+        var controllerPath = Path.Combine(repoRoot, "Views", "WindowFullscreenController.cs");
+        var backdropPath = Path.Combine(repoRoot, "Views", "Theming", "WindowBackdropHelper.cs");
+        Assert.True(File.Exists(controllerPath));
+        Assert.True(File.Exists(backdropPath));
+
+        var controllerSource = File.ReadAllText(controllerPath);
+        var enterStart = controllerSource.IndexOf("private void EnterFullscreen()", StringComparison.Ordinal);
+        var exitStart = controllerSource.IndexOf("private void ExitFullscreen()", StringComparison.Ordinal);
+        var exitEnd = controllerSource.IndexOf("private Rect ResolveNormalBoundsSnapshot()", exitStart, StringComparison.Ordinal);
+        Assert.True(enterStart >= 0 && exitStart > enterStart && exitEnd > exitStart);
+
+        var enterBody = controllerSource[enterStart..exitStart];
+        var exitBody = controllerSource[exitStart..exitEnd];
+
+        // GlassFrameThickness = 0 on a maximized WindowChrome triggers WPF WindowChromeWorker._SetRoundingRegion
+        // to apply an HRGN clipped to SystemParameters.WorkArea (exposing a blank taskbar-height strip at the bottom).
+        Assert.DoesNotContain("GlassFrameThickness = new Thickness(0)", enterBody, StringComparison.Ordinal);
+        Assert.Contains("GlassFrameThickness = new Thickness(-1)", enterBody, StringComparison.Ordinal);
+        Assert.Contains("WindowBackdropHelper.ApplyFullscreenCornerPreference(_window, isFullscreen: true)", enterBody, StringComparison.Ordinal);
+        Assert.Contains("WindowBackdropHelper.ApplyFullscreenCornerPreference(_window, isFullscreen: false)", exitBody, StringComparison.Ordinal);
+
+        var backdropSource = File.ReadAllText(backdropPath);
+        Assert.Contains("DwmwcpDoNotRound = 1", backdropSource, StringComparison.Ordinal);
+        Assert.Contains("FullscreenWindows.TryGetValue(window", backdropSource, StringComparison.Ordinal);
+    }
+
     private static string FindRepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

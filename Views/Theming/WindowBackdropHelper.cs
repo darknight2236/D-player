@@ -25,6 +25,7 @@ internal static class WindowBackdropHelper
     private const int DwmwaBorderColor = 34;
     private const int DwmwaSystemBackdropType = 38;
 
+    private const int DwmwcpDoNotRound = 1;
     private const int DwmwcpRound = 2;
     private const int DwmsbtNone = 1;
     private const int DwmsbtTransientWindow = 3; // Acrylic
@@ -35,7 +36,12 @@ internal static class WindowBackdropHelper
     private static readonly Version Win11RtmVersion = new(10, 0, 22000);
     private static readonly Version Win11BackdropVersion = new(10, 0, 22621);
     private static readonly ConditionalWeakTable<Window, object> SysMenuStrippedWindows = new();
+    private static readonly ConditionalWeakTable<Window, object> FullscreenWindows = new();
     private static readonly object SysMenuSentinel = new();
+
+    /// <summary>当前环境是否启用了 DWM 桌面合成。</summary>
+    internal static bool IsDwmCompositionActive =>
+        OperatingSystem.IsWindows() && IsDwmCompositionEnabled();
 
     /// <summary>当前系统是否支持 Windows 11 原生圆角与 DWM 边框着色。</summary>
     internal static bool IsWin11RoundedCornersSupported =>
@@ -77,7 +83,7 @@ internal static class WindowBackdropHelper
             window.Background = Brushes.Transparent;
             SetHwndTargetBackgroundColor(hwnd, Colors.Transparent);
 
-            TrySetCommonDwmAttributes(hwnd, isDarkTheme, borderColorRef);
+            TrySetCommonDwmAttributes(window, hwnd, isDarkTheme, borderColorRef);
 
             var acrylicType = DwmsbtTransientWindow;
             if (DwmSetWindowAttribute(hwnd, DwmwaSystemBackdropType, ref acrylicType, sizeof(int)) != SOk)
@@ -108,7 +114,7 @@ internal static class WindowBackdropHelper
 
         if (IsWin11RoundedCornersSupported)
         {
-            TrySetCommonDwmAttributes(hwnd, isDarkTheme, borderColorRef);
+            TrySetCommonDwmAttributes(window, hwnd, isDarkTheme, borderColorRef);
             // Win11 SingleBorderWindow 下保留全玻璃帧并覆以不透明 ShellFallbackBackground，
             // 可保留原生圆角与外阴影且避免顶部 1px 白线。
             SetGlassFrameThickness(window, new Thickness(-1));
@@ -122,10 +128,33 @@ internal static class WindowBackdropHelper
         SetHwndTargetBackgroundColor(hwnd, TryGetFallbackBackgroundColor() ?? Colors.Transparent);
     }
 
-    private static void TrySetCommonDwmAttributes(nint hwnd, bool isDarkTheme, int? borderColorRef)
+    /// <summary>
+    /// 切换真全屏状态下的 Windows 11 窗口圆角策略（全屏期间禁用圆角避免四角露出桌面，退出后恢复圆角）。
+    /// </summary>
+    internal static void ApplyFullscreenCornerPreference(Window window, bool isFullscreen)
     {
+        ArgumentNullException.ThrowIfNull(window);
+
+        if (isFullscreen)
+            FullscreenWindows.AddOrUpdate(window, SysMenuSentinel);
+        else
+            FullscreenWindows.Remove(window);
+
+        if (!IsWin11RoundedCornersSupported)
+            return;
+
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == nint.Zero)
+            return;
+
+        TryDwmSetIntAttribute(hwnd, DwmwaWindowCornerPreference, isFullscreen ? DwmwcpDoNotRound : DwmwcpRound);
+    }
+
+    private static void TrySetCommonDwmAttributes(Window window, nint hwnd, bool isDarkTheme, int? borderColorRef)
+    {
+        var cornerPreference = FullscreenWindows.TryGetValue(window, out _) ? DwmwcpDoNotRound : DwmwcpRound;
         TryDwmSetIntAttribute(hwnd, DwmwaUseImmersiveDarkMode, isDarkTheme ? 1 : 0);
-        TryDwmSetIntAttribute(hwnd, DwmwaWindowCornerPreference, DwmwcpRound);
+        TryDwmSetIntAttribute(hwnd, DwmwaWindowCornerPreference, cornerPreference);
         if (borderColorRef is { } colorRef)
             TryDwmSetIntAttribute(hwnd, DwmwaBorderColor, colorRef);
     }

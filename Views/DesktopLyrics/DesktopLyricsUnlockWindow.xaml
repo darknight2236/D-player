@@ -1,0 +1,57 @@
+<Window x:Class="DPlayer.Views.DesktopLyrics.DesktopLyricsUnlockWindow"
+        x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        Focusable="False"
+        Width="28"
+        Height="28"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <Button x:Name="UnlockButton"
+            Width="28"
+            Height="28"
+            Padding="0"
+            Background="Transparent"
+            BorderThickness="0"
+            Cursor="Hand"
+            Focusable="False"
+            IsTabStop="False"
+            FocusVisualStyle="{x:Null}"
+            ToolTip="解锁桌面歌词"
+            AutomationProperties.Name="解锁桌面歌词"
+            Click="UnlockButton_Click">
+        <Button.Template>
+            <ControlTemplate TargetType="Button">
+                <Border x:Name="surface"
+                        CornerRadius="7"
+                        Background="{DynamicResource DesktopLyricsToolbarBackground}"
+                        BorderBrush="{DynamicResource DesktopLyricsToolbarBorderBrush}"
+                        BorderThickness="1"
+                        SnapsToDevicePixels="True">
+                    <ContentPresenter HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"/>
+                </Border>
+                <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="surface" Property="Background" Value="{DynamicResource DesktopLyricsUnlockHoverBrush}"/>
+                    </Trigger>
+                    <Trigger Property="IsPressed" Value="True">
+                        <Setter TargetName="surface" Property="Background" Value="{DynamicResource DesktopLyricsHoverSurfaceBrush}"/>
+                    </Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate>
+        </Button.Template>
+        <Path Style="{StaticResource IconPath}"
+              Width="14"
+              Height="14"
+              StrokeThickness="1.75"
+              Data="{StaticResource Icon.Unlock}"
+              Stroke="{DynamicResource ForegroundPrimary}"/>
+    </Button>
+</Window>

@@ -15,6 +15,7 @@ public sealed class NowPlayingSessionController
     private bool _hasModalOrPopupBlocking;
     private bool _isPlayQueueOpen;
     private bool _isPlayingWithTrack;
+    private bool _enteredDirectlyInFullscreen;
 
     public NowPlayingSessionController(TimeProvider? clock = null)
     {
@@ -53,6 +54,7 @@ public sealed class NowPlayingSessionController
         {
             OpenMode = NowPlayingOpenMode.Closed;
             IsFullscreen = false;
+            _enteredDirectlyInFullscreen = false;
             _autoIdleAnchor = null;
             changed = true;
         }
@@ -79,6 +81,7 @@ public sealed class NowPlayingSessionController
         {
             OpenMode = NowPlayingOpenMode.Closed;
             IsFullscreen = false;
+            _enteredDirectlyInFullscreen = false;
             _autoIdleAnchor = null;
             stateChanged = true;
         }
@@ -91,9 +94,11 @@ public sealed class NowPlayingSessionController
 
     public void OpenManual(bool fullscreen = false)
     {
+        var wasClosed = OpenMode == NowPlayingOpenMode.Closed;
         var changed = OpenMode != NowPlayingOpenMode.Manual || IsFullscreen != fullscreen;
         OpenMode = NowPlayingOpenMode.Manual;
         IsFullscreen = fullscreen;
+        _enteredDirectlyInFullscreen = fullscreen && (wasClosed || _enteredDirectlyInFullscreen);
         _autoIdleAnchor = null;
         _idleOriginTimestamp = null;
 
@@ -117,8 +122,15 @@ public sealed class NowPlayingSessionController
                 OpenManual(fullscreen: true);
                 break;
             case NowPlayingOpenMode.Manual:
-                IsFullscreen = !IsFullscreen;
-                StateChanged?.Invoke();
+                if (IsFullscreen && _enteredDirectlyInFullscreen)
+                {
+                    Close();
+                }
+                else
+                {
+                    IsFullscreen = !IsFullscreen;
+                    StateChanged?.Invoke();
+                }
                 break;
             case NowPlayingOpenMode.AutoIdle:
                 Close();
@@ -131,6 +143,7 @@ public sealed class NowPlayingSessionController
         var changed = OpenMode != NowPlayingOpenMode.Closed || IsFullscreen;
         OpenMode = NowPlayingOpenMode.Closed;
         IsFullscreen = false;
+        _enteredDirectlyInFullscreen = false;
         _autoIdleAnchor = null;
         ResetIdleClockIfEligible();
 
@@ -213,6 +226,7 @@ public sealed class NowPlayingSessionController
 
         OpenMode = NowPlayingOpenMode.AutoIdle;
         IsFullscreen = false;
+        _enteredDirectlyInFullscreen = false;
         _idleOriginTimestamp = null;
         _autoIdleAnchor = _lastKnownPointerPosition;
         StateChanged?.Invoke();

@@ -378,6 +378,16 @@ public sealed class NowPlayingOverlayAndMainWindowContractTests
         Assert.False(vm.IsNowPlayingOpen);
         Assert.Equal(NowPlayingOpenMode.Closed, vm.NowPlayingOpenMode);
         Assert.False(vm.IsNowPlayingFullscreen);
+
+        // Direct F11 from Closed -> F11 returns directly to Closed (normal main UI)
+        vm.ToggleNowPlayingFullscreen();
+        Assert.True(vm.IsNowPlayingOpen);
+        Assert.True(vm.IsNowPlayingFullscreen);
+
+        vm.ToggleNowPlayingFullscreen();
+        Assert.False(vm.IsNowPlayingOpen);
+        Assert.Equal(NowPlayingOpenMode.Closed, vm.NowPlayingOpenMode);
+        Assert.False(vm.IsNowPlayingFullscreen);
     }
 
     private static MainViewModel CreateMainViewModel(ISettingsPersistence settings)

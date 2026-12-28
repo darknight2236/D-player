@@ -67,12 +67,21 @@ public sealed class NowPlayingSessionControllerTests
         Assert.False(controller.IsOpen);
         Assert.False(controller.IsFullscreen);
 
-        // Calling F11 from Closed enters Manual fullscreen directly.
+        // Calling F11 from Closed enters Manual fullscreen directly;
+        // pressing F11 a second time exits directly back to Closed (main UI).
         controller.ToggleFullscreen();
         Assert.Equal(NowPlayingOpenMode.Manual, controller.OpenMode);
         Assert.True(controller.IsFullscreen);
 
-        // ToggleManual while open closes and resets fullscreen.
+        controller.ToggleFullscreen();
+        Assert.Equal(NowPlayingOpenMode.Closed, controller.OpenMode);
+        Assert.False(controller.IsOpen);
+        Assert.False(controller.IsFullscreen);
+
+        // Entering fullscreen from Closed and closing via ToggleManual also resets cleanly.
+        controller.ToggleFullscreen();
+        Assert.Equal(NowPlayingOpenMode.Manual, controller.OpenMode);
+        Assert.True(controller.IsFullscreen);
         controller.ToggleManual();
         Assert.Equal(NowPlayingOpenMode.Closed, controller.OpenMode);
         Assert.False(controller.IsFullscreen);
@@ -81,6 +90,34 @@ public sealed class NowPlayingSessionControllerTests
         var beforeRedundantClose = stateChanges;
         controller.Close();
         Assert.Equal(beforeRedundantClose, stateChanges);
+    }
+
+    [Fact]
+    public void ToggleFullscreen_SymmetricReturnDependsOnWhetherEnteredFromClosedOrInWindowManual()
+    {
+        var controller = new NowPlayingSessionController(new FakeTimeProvider());
+
+        // Path 1: Closed -> F11 (true fullscreen) -> F11 => directly back to Closed
+        controller.ToggleFullscreen();
+        Assert.Equal(NowPlayingOpenMode.Manual, controller.OpenMode);
+        Assert.True(controller.IsFullscreen);
+
+        controller.ToggleFullscreen();
+        Assert.Equal(NowPlayingOpenMode.Closed, controller.OpenMode);
+        Assert.False(controller.IsFullscreen);
+
+        // Path 2: Closed -> OpenManual (in-window) -> F11 (fullscreen) -> F11 => back to in-window Manual
+        controller.OpenManual(fullscreen: false);
+        Assert.Equal(NowPlayingOpenMode.Manual, controller.OpenMode);
+        Assert.False(controller.IsFullscreen);
+
+        controller.ToggleFullscreen();
+        Assert.Equal(NowPlayingOpenMode.Manual, controller.OpenMode);
+        Assert.True(controller.IsFullscreen);
+
+        controller.ToggleFullscreen();
+        Assert.Equal(NowPlayingOpenMode.Manual, controller.OpenMode);
+        Assert.False(controller.IsFullscreen);
     }
 
     [Theory]

@@ -184,14 +184,18 @@ internal sealed partial class DesktopLyricsWindow : Window
 
     private void BeginPointerInteraction(UIElement? target, PointerInteractionMode mode, MouseButtonEventArgs e)
     {
-        if (_isLocked || target is null || !DesktopLyricsWin32Interop.TryGetCursorPhysicalPoint(out _dragStartCursorX, out _dragStartCursorY))
+        if (_isLocked || target is null || !DesktopLyricsWin32Interop.TryGetCursorPhysicalPoint(out var startX, out var startY))
+            return;
+
+        if (!target.CaptureMouse())
             return;
 
         _interactionMode = mode;
+        _dragStartCursorX = startX;
+        _dragStartCursorY = startY;
         _dragStartLeft = Left;
         _dragStartTop = Top;
         _dragStartWidth = Width;
-        _ = target.CaptureMouse();
         e.Handled = true;
     }
 
@@ -242,13 +246,13 @@ internal sealed partial class DesktopLyricsWindow : Window
 
     private void CompletePointerInteraction(UIElement? capturedElement)
     {
-        var shouldRaise = _interactionMode != PointerInteractionMode.None;
+        var boundsChanged = _interactionMode != PointerInteractionMode.None && HasBoundsChanged();
         _interactionMode = PointerInteractionMode.None;
 
         if (capturedElement is not null && capturedElement.IsMouseCaptured)
             capturedElement.ReleaseMouseCapture();
 
-        if (shouldRaise)
+        if (boundsChanged)
             UserBoundsChanged?.Invoke(Left, Top, Width);
 
         if (!_isLocked && !RootGrid.IsMouseOver)
@@ -257,10 +261,20 @@ internal sealed partial class DesktopLyricsWindow : Window
 
     private void FinishInteractionState()
     {
+        var boundsChanged = _interactionMode != PointerInteractionMode.None && HasBoundsChanged();
         _interactionMode = PointerInteractionMode.None;
+
+        if (boundsChanged)
+            UserBoundsChanged?.Invoke(Left, Top, Width);
+
         if (!_isLocked && !RootGrid.IsMouseOver)
             SetHoverChromeVisible(false, immediate: false);
     }
+
+    private bool HasBoundsChanged()
+        => Math.Abs(Left - _dragStartLeft) > 0.01
+           || Math.Abs(Top - _dragStartTop) > 0.01
+           || Math.Abs(Width - _dragStartWidth) > 0.01;
 
     private void CancelPointerInteraction()
     {

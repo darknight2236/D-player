@@ -163,6 +163,67 @@ public sealed class DesktopLyricsWindowsContractTests
         Assert.DoesNotContain("WS_EX_TRANSPARENT", unlockCode, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void DesktopLyricsWindow_ToolbarAllowsTitleCompressionAndGuardsMouseCapture()
+    {
+        var doc = XDocument.Load(ResolveRepoFile("Views/DesktopLyrics/DesktopLyricsWindow.xaml"));
+        var toolbarBorder = doc.Descendants(PresentationNs + "Border")
+            .SingleOrDefault(b => b.Attribute(XamlNs + "Name")?.Value == "HoverToolbarBorder");
+        Assert.NotNull(toolbarBorder);
+
+        // Must use a 2-column Grid (* title + Auto actions) so long titles compress at MinWidth=420 without clipping CloseButton.
+        var toolbarGrid = toolbarBorder.Elements().SingleOrDefault();
+        Assert.NotNull(toolbarGrid);
+        Assert.Equal("Grid", toolbarGrid.Name.LocalName);
+
+        var colDefs = toolbarGrid.Element(PresentationNs + "Grid.ColumnDefinitions")?
+            .Elements(PresentationNs + "ColumnDefinition").ToList();
+        Assert.NotNull(colDefs);
+        Assert.Equal(2, colDefs.Count);
+        Assert.Equal("*", colDefs[0].Attribute("Width")?.Value);
+        Assert.Equal("Auto", colDefs[1].Attribute("Width")?.Value);
+
+        var title = toolbarGrid.Elements(PresentationNs + "TextBlock")
+            .SingleOrDefault(e => e.Attribute(XamlNs + "Name")?.Value == "ToolbarTitleText");
+        Assert.NotNull(title);
+        Assert.Equal("0", title.Attribute("Grid.Column")?.Value ?? "0");
+        Assert.Equal("160", title.Attribute("MaxWidth")?.Value);
+        Assert.Equal("CharacterEllipsis", title.Attribute("TextTrimming")?.Value);
+
+        var actionsPanel = toolbarGrid.Elements(PresentationNs + "StackPanel")
+            .SingleOrDefault(e => e.Attribute("Grid.Column")?.Value == "1");
+        Assert.NotNull(actionsPanel);
+        foreach (var btnName in new[] { "PrevButton", "PlayPauseButton", "NextButton", "FontDecButton", "FontIncButton", "LockButton", "CloseButton" })
+        {
+            Assert.Contains(actionsPanel.Elements(PresentationNs + "Button"), b => b.Attribute(XamlNs + "Name")?.Value == btnName);
+        }
+
+        // Verify CaptureMouse() return check precedes _interactionMode assignment, and LostMouseCapture flushes changed bounds.
+        var code = File.ReadAllText(ResolveRepoFile("Views/DesktopLyrics/DesktopLyricsWindow.xaml.cs"));
+
+        var beginStart = code.IndexOf("private void BeginPointerInteraction(", StringComparison.Ordinal);
+        var applyStart = code.IndexOf("private void ApplyPointerDelta(", beginStart, StringComparison.Ordinal);
+        Assert.True(beginStart >= 0 && applyStart > beginStart);
+        var beginBody = code[beginStart..applyStart];
+        var captureIdx = beginBody.IndexOf("if (!target.CaptureMouse())", StringComparison.Ordinal);
+        var modeAssignIdx = beginBody.IndexOf("_interactionMode = mode;", StringComparison.Ordinal);
+        Assert.True(captureIdx >= 0 && modeAssignIdx > captureIdx,
+            "BeginPointerInteraction must check target.CaptureMouse() before mutating _interactionMode.");
+
+        var completeStart = code.IndexOf("private void CompletePointerInteraction(", StringComparison.Ordinal);
+        var finishStart = code.IndexOf("private void FinishInteractionState(", completeStart, StringComparison.Ordinal);
+        var hasChangedStart = code.IndexOf("private bool HasBoundsChanged(", finishStart, StringComparison.Ordinal);
+        Assert.True(completeStart >= 0 && finishStart > completeStart && hasChangedStart > finishStart);
+
+        var completeBody = code[completeStart..finishStart];
+        Assert.Contains("HasBoundsChanged()", completeBody);
+        Assert.Contains("UserBoundsChanged?.Invoke(Left, Top, Width);", completeBody);
+
+        var finishBody = code[finishStart..hasChangedStart];
+        Assert.Contains("HasBoundsChanged()", finishBody);
+        Assert.Contains("UserBoundsChanged?.Invoke(Left, Top, Width);", finishBody);
+    }
+
     private static void AssertFloatingWindowAttributes(XElement root)
     {
         Assert.Equal("None", root.Attribute("WindowStyle")?.Value);

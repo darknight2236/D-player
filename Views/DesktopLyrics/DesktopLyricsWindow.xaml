@@ -90,8 +90,14 @@
                     BorderThickness="1"
                     Opacity="0"
                     IsHitTestVisible="False">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Grid VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
                     <TextBlock x:Name="ToolbarTitleText"
+                               Grid.Column="0"
                                MaxWidth="160"
                                TextTrimming="CharacterEllipsis"
                                IsHitTestVisible="False"
@@ -99,110 +105,114 @@
                                FontSize="12"
                                VerticalAlignment="Center"/>
 
-                    <Border Width="1"
-                            Height="14"
-                            Margin="8,0"
-                            Background="{DynamicResource BorderInteractiveBrush}"
-                            IsHitTestVisible="False"/>
+                    <StackPanel Grid.Column="1"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center">
+                        <Border Width="1"
+                                Height="14"
+                                Margin="8,0"
+                                Background="{DynamicResource BorderInteractiveBrush}"
+                                IsHitTestVisible="False"/>
 
-                    <Button x:Name="PrevButton"
-                            Style="{StaticResource ToolbarIconButtonStyle}"
-                            Focusable="False"
-                            ToolTip="上一首"
-                            AutomationProperties.Name="上一首"
-                            Click="PrevButton_Click">
-                        <Path Style="{StaticResource IconPath}"
-                              Width="13"
-                              Height="13"
-                              StrokeThickness="1.75"
-                              Data="{StaticResource Icon.Prev}"
-                              Stroke="{DynamicResource ForegroundPrimary}"/>
-                    </Button>
+                        <Button x:Name="PrevButton"
+                                Style="{StaticResource ToolbarIconButtonStyle}"
+                                Focusable="False"
+                                ToolTip="上一首"
+                                AutomationProperties.Name="上一首"
+                                Click="PrevButton_Click">
+                            <Path Style="{StaticResource IconPath}"
+                                  Width="13"
+                                  Height="13"
+                                  StrokeThickness="1.75"
+                                  Data="{StaticResource Icon.Prev}"
+                                  Stroke="{DynamicResource ForegroundPrimary}"/>
+                        </Button>
 
-                    <Button x:Name="PlayPauseButton"
-                            Style="{StaticResource ToolbarIconButtonStyle}"
-                            Margin="2,0"
-                            Focusable="False"
-                            ToolTip="播放 / 暂停"
-                            AutomationProperties.Name="播放或暂停"
-                            Click="PlayPauseButton_Click">
-                        <Path x:Name="PlayPauseIconPath"
-                              Style="{StaticResource IconPath}"
-                              Width="13"
-                              Height="13"
-                              StrokeThickness="1.75"
-                              Data="{StaticResource Icon.Play}"
-                              Stroke="{DynamicResource ForegroundPrimary}"/>
-                    </Button>
+                        <Button x:Name="PlayPauseButton"
+                                Style="{StaticResource ToolbarIconButtonStyle}"
+                                Margin="2,0"
+                                Focusable="False"
+                                ToolTip="播放 / 暂停"
+                                AutomationProperties.Name="播放或暂停"
+                                Click="PlayPauseButton_Click">
+                            <Path x:Name="PlayPauseIconPath"
+                                  Style="{StaticResource IconPath}"
+                                  Width="13"
+                                  Height="13"
+                                  StrokeThickness="1.75"
+                                  Data="{StaticResource Icon.Play}"
+                                  Stroke="{DynamicResource ForegroundPrimary}"/>
+                        </Button>
 
-                    <Button x:Name="NextButton"
-                            Style="{StaticResource ToolbarIconButtonStyle}"
-                            Focusable="False"
-                            ToolTip="下一首"
-                            AutomationProperties.Name="下一首"
-                            Click="NextButton_Click">
-                        <Path Style="{StaticResource IconPath}"
-                              Width="13"
-                              Height="13"
-                              StrokeThickness="1.75"
-                              Data="{StaticResource Icon.Next}"
-                              Stroke="{DynamicResource ForegroundPrimary}"/>
-                    </Button>
+                        <Button x:Name="NextButton"
+                                Style="{StaticResource ToolbarIconButtonStyle}"
+                                Focusable="False"
+                                ToolTip="下一首"
+                                AutomationProperties.Name="下一首"
+                                Click="NextButton_Click">
+                            <Path Style="{StaticResource IconPath}"
+                                  Width="13"
+                                  Height="13"
+                                  StrokeThickness="1.75"
+                                  Data="{StaticResource Icon.Next}"
+                                  Stroke="{DynamicResource ForegroundPrimary}"/>
+                        </Button>
 
-                    <Border Width="1"
-                            Height="14"
-                            Margin="8,0"
-                            Background="{DynamicResource BorderInteractiveBrush}"
-                            IsHitTestVisible="False"/>
+                        <Border Width="1"
+                                Height="14"
+                                Margin="8,0"
+                                Background="{DynamicResource BorderInteractiveBrush}"
+                                IsHitTestVisible="False"/>
 
-                    <Button x:Name="FontDecButton"
-                            Style="{StaticResource ToolbarFontButtonStyle}"
-                            Focusable="False"
-                            Content="A-"
-                            ToolTip="减小字号"
-                            AutomationProperties.Name="减小字号"
-                            Click="FontDecButton_Click"/>
+                        <Button x:Name="FontDecButton"
+                                Style="{StaticResource ToolbarFontButtonStyle}"
+                                Focusable="False"
+                                Content="A-"
+                                ToolTip="减小字号"
+                                AutomationProperties.Name="减小字号"
+                                Click="FontDecButton_Click"/>
 
-                    <Button x:Name="FontIncButton"
-                            Style="{StaticResource ToolbarFontButtonStyle}"
-                            Margin="1,0,2,0"
-                            Focusable="False"
-                            Content="A+"
-                            ToolTip="增大字号"
-                            AutomationProperties.Name="增大字号"
-                            Click="FontIncButton_Click"/>
+                        <Button x:Name="FontIncButton"
+                                Style="{StaticResource ToolbarFontButtonStyle}"
+                                Margin="1,0,2,0"
+                                Focusable="False"
+                                Content="A+"
+                                ToolTip="增大字号"
+                                AutomationProperties.Name="增大字号"
+                                Click="FontIncButton_Click"/>
 
-                    <Button x:Name="LockButton"
-                            Style="{StaticResource ToolbarIconButtonStyle}"
-                            Width="26"
-                            Height="26"
-                            Margin="0,0,1,0"
-                            Focusable="False"
-                            ToolTip="锁定桌面歌词（鼠标穿透）"
-                            AutomationProperties.Name="锁定桌面歌词"
-                            Click="LockButton_Click">
-                        <Path Style="{StaticResource IconPath}"
-                              Width="14"
-                              Height="14"
-                              StrokeThickness="1.75"
-                              Data="{StaticResource Icon.Lock}"
-                              Stroke="{DynamicResource ForegroundPrimary}"/>
-                    </Button>
+                        <Button x:Name="LockButton"
+                                Style="{StaticResource ToolbarIconButtonStyle}"
+                                Width="26"
+                                Height="26"
+                                Margin="0,0,1,0"
+                                Focusable="False"
+                                ToolTip="锁定桌面歌词（鼠标穿透）"
+                                AutomationProperties.Name="锁定桌面歌词"
+                                Click="LockButton_Click">
+                            <Path Style="{StaticResource IconPath}"
+                                  Width="14"
+                                  Height="14"
+                                  StrokeThickness="1.75"
+                                  Data="{StaticResource Icon.Lock}"
+                                  Stroke="{DynamicResource ForegroundPrimary}"/>
+                        </Button>
 
-                    <Button x:Name="CloseButton"
-                            Style="{StaticResource ToolbarIconButtonStyle}"
-                            Focusable="False"
-                            ToolTip="关闭桌面歌词"
-                            AutomationProperties.Name="关闭桌面歌词"
-                            Click="CloseButton_Click">
-                        <Path Style="{StaticResource IconPath}"
-                              Width="13"
-                              Height="13"
-                              StrokeThickness="1.75"
-                              Data="{StaticResource Icon.Close}"
-                              Stroke="{DynamicResource ForegroundPrimary}"/>
-                    </Button>
-                </StackPanel>
+                        <Button x:Name="CloseButton"
+                                Style="{StaticResource ToolbarIconButtonStyle}"
+                                Focusable="False"
+                                ToolTip="关闭桌面歌词"
+                                AutomationProperties.Name="关闭桌面歌词"
+                                Click="CloseButton_Click">
+                            <Path Style="{StaticResource IconPath}"
+                                  Width="13"
+                                  Height="13"
+                                  StrokeThickness="1.75"
+                                  Data="{StaticResource Icon.Close}"
+                                  Stroke="{DynamicResource ForegroundPrimary}"/>
+                        </Button>
+                    </StackPanel>
+                </Grid>
             </Border>
 
             <!-- 固定高度双行歌词区（副行恒 Visible，禁止折叠导致窗口高度跳变） -->

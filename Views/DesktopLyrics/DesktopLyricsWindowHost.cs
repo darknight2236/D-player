@@ -28,8 +28,9 @@ internal sealed class DesktopLyricsWindowHost : IDisposable
     private DesktopLyricsUnlockWindow? _unlockWindow;
     private INotifyCollectionChanged? _lyricItemsCollection;
     private (double Left, double Top, double Width)? _pendingBounds;
+    private PhysicalRect? _lastUnlockAnchorRect;
     private bool _needsInitialHeightClamp;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public DesktopLyricsWindowHost(MainViewModel vm)
     {
@@ -253,6 +254,7 @@ internal sealed class DesktopLyricsWindowHost : IDisposable
 
     private void HideUnlockWindow()
     {
+        _lastUnlockAnchorRect = null;
         if (_unlockWindow is { IsVisible: true })
             _unlockWindow.Hide();
     }
@@ -295,7 +297,12 @@ internal sealed class DesktopLyricsWindowHost : IDisposable
         if (shouldShowUnlock)
         {
             var unlockWindow = EnsureUnlockWindow();
-            unlockWindow.PositionAbove(_lyricsWindow);
+            if (!unlockWindow.IsVisible || _lastUnlockAnchorRect != lyricsRect)
+            {
+                unlockWindow.PositionAbove(_lyricsWindow);
+                _lastUnlockAnchorRect = lyricsRect;
+            }
+
             if (!unlockWindow.IsVisible)
                 unlockWindow.Show();
         }
@@ -326,6 +333,31 @@ internal sealed class DesktopLyricsWindowHost : IDisposable
                 height,
                 GetPrimaryWorkArea(),
                 virtualScreen);
+            if (!_disposed && _lyricsWindow is not null)
+            {
+                var changed = false;
+                if (!double.IsFinite(_lyricsWindow.Left) || Math.Abs(_lyricsWindow.Left - clamped.Left) > 0.01)
+                {
+                    _lyricsWindow.Left = clamped.Left;
+                    changed = true;
+                }
+
+                if (!double.IsFinite(_lyricsWindow.Top) || Math.Abs(_lyricsWindow.Top - clamped.Top) > 0.01)
+                {
+                    _lyricsWindow.Top = clamped.Top;
+                    changed = true;
+                }
+
+                if (!double.IsFinite(_lyricsWindow.Width) || Math.Abs(_lyricsWindow.Width - clamped.Width) > 0.01)
+                {
+                    _lyricsWindow.Width = clamped.Width;
+                    changed = true;
+                }
+
+                if (changed)
+                    RepositionUnlockIfVisible();
+            }
+
             _vm.DesktopLyrics.UpdateSavedBounds(clamped.Left, clamped.Top, clamped.Width, persist: true);
             return;
         }
@@ -396,7 +428,10 @@ internal sealed class DesktopLyricsWindowHost : IDisposable
     private void RepositionUnlockIfVisible()
     {
         if (_unlockWindow is { IsVisible: true } && _lyricsWindow is not null)
+        {
             _unlockWindow.PositionAbove(_lyricsWindow);
+            _lastUnlockAnchorRect = null;
+        }
     }
 
     private void RefreshSnapshotIfActive()
@@ -443,6 +478,7 @@ internal sealed class DesktopLyricsWindowHost : IDisposable
 
     private void DisposeUnlockWindow()
     {
+        _lastUnlockAnchorRect = null;
         if (_unlockWindow is null)
             return;
 

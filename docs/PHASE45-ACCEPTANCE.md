@@ -40,19 +40,19 @@
 
 | 项 | 方法 / 命令 | 实测结果（2026-12-29） |
 |---|---|---|
-| 门禁 1（Core+WPF+Tests 构建） | `pwsh -NoProfile -File tools/verify-gates.ps1 -Full`（Gate 1） | **0 个警告 / 0 个错误**（3.12 s） |
-| 门禁 2（默认测试） | `dotnet test D-player.slnf -c Debug -v q --filter "Category!=AudioDevice"` | **1122 通过 / 0 失败 / 0 跳过**（4 s 867 ms；dll 4 s 568 ms） |
-| 真实音频回归 | `dotnet test D-player.slnf -c Debug -v q --filter "Category=AudioDevice"` | **9 通过 / 0 失败 / 0 跳过**（13 s 234 ms；dll 12 s 994 ms） |
-| 门禁 3（WinUI 编译与零改动） | `pwsh -NoProfile -File tools/verify-gates.ps1 -Full`（Gate 3） | **0 个警告 / 0 个错误**（10.79 s）；`git diff --stat ddf5ffa..HEAD -- D-player.WinUI/` = **空（0 diff）** |
+| 门禁 1（Core+WPF+Tests 构建） | `pwsh -NoProfile -File tools/verify-gates.ps1 -Full`（Gate 1） | **0 个警告 / 0 个错误**（2.91 s） |
+| 门禁 2（默认测试） | `dotnet test D-player.slnf -c Debug -v q --filter "Category!=AudioDevice"` | **1123 通过 / 0 失败 / 0 跳过**（4 s 711 ms；dll 4 s 458 ms） |
+| 真实音频回归 | `dotnet test D-player.slnf -c Debug -v q --filter "Category=AudioDevice"` | **9 通过 / 0 失败 / 0 跳过**（13 s 584 ms；dll 13 s 332 ms） |
+| 门禁 3（WinUI 编译与零改动） | `pwsh -NoProfile -File tools/verify-gates.ps1 -Full`（Gate 3） | **0 个警告 / 0 个错误**（10.76 s）；`git diff --stat ddf5ffa..HEAD -- D-player.WinUI/` = **空（0 diff）** |
 | Release 单文件发布 | `dotnet publish D-player.csproj -c Release -r win-x64 --self-contained false /p:PublishSingleFile=true` | **0 警告 / 0 错误**；单文件产物 `D-player.exe` = **`30,447,996 B`**（`30.45 MB` / `29.04 MiB`，较 Phase 44 `30,351,740 B` 增 **`+96,256 B`** / `+94.0 KB`）；发布目录共 4 个文件（`appsettings.json`、`D-player.Core.pdb`、`D-player.exe`、`D-player.pdb`），**0 个 `.dll` / 0 个第三方原生 DLL** |
 | 零新包 / 零新抑制 | `git diff ddf5ffa..HEAD -- . ':!docs/'` 扫描 `<PackageReference`、`#pragma warning disable`、`<NoWarn>` | **0 / 0 / 0** |
 | Core 零 WPF / WinRT 依赖 | 扫描 `D-player.Core/**/*.cs`（排除 `obj`/`bin`） | **0 命中** |
 
-- 全量测试口径：**1131 = 1122 默认 + 9 真实音频**。说明：Phase 44 收官为 `1094 + 9 = 1103`；**Phase 45 净增 +28 条默认测试**（`DesktopLyricsModelsAndResolverTests` +5、`DesktopLyricsSessionControllerTests` +6、`DesktopLyricsEntrypointsContractTests` +3、`DesktopLyricsHostAndMainWindowContractTests` +5、`DesktopLyricsSettingsXamlTests` +4、`DesktopLyricsWindowsContractTests` +4、`WindowShortcutResolverTests` +1，并扩充 `WindowShortcutCatalogTests`、`JsonContractParityTests` 与 `ThemePaletteParityTests`）。
+- 全量测试口径：**1132 = 1123 默认 + 9 真实音频**。说明：Phase 44 收官为 `1094 + 9 = 1103`；**Phase 45 净增 +29 条默认测试**（`DesktopLyricsModelsAndResolverTests` +6、`DesktopLyricsSessionControllerTests` +6、`DesktopLyricsEntrypointsContractTests` +3、`DesktopLyricsHostAndMainWindowContractTests` +5、`DesktopLyricsSettingsXamlTests` +4、`DesktopLyricsWindowsContractTests` +4、`WindowShortcutResolverTests` +1，并扩充 `WindowShortcutCatalogTests`、`JsonContractParityTests` 与 `ThemePaletteParityTests`）。
 - Release 单文件发布目录（`bin\Release\net11.0-windows10.0.19041.0\win-x64\publish`）文件清单：
   - `D-player.exe`：`30,447,996 B`（`30.45 MB` / `29.04 MiB`）
-  - `D-player.Core.pdb`：`383,032 B`
-  - `D-player.pdb`：`249,728 B`
+  - `D-player.Core.pdb`：`383,028 B`
+  - `D-player.pdb`：`249,844 B`
   - `appsettings.json`：`338 B`
 
 ---
@@ -67,7 +67,7 @@
 | `M3 layer violations` | `0 violations` | **`0 violations`** |
 | `M4 IPlaybackService` | `25 members` | **`25 members`** |
 | `M4 IPlaylistService / ISettingsPersistence / ITrackMetadataReader / ILibraryScannerService / ILibraryCache` | `2 / 2 / 2 / 3 / 2` | **`2 / 2 / 2 / 3 / 2`** |
-| `M5` Core + WPF `> 600 LOC` | `0 个` | **`0 个`**（Top 5：`PlaylistsViewModel.cs` `588`、`PlayQueueDrawer.xaml.cs` `588`、`PlaylistViewModel.cs` `581`、`ReplayGainScanWorkerPool.cs` `575`、`MainViewModel.cs` `569`；`MainWindow.xaml.cs` `567`；Phase 45 最大新增 C# 文件为 `DesktopLyricsWindowHost.cs` `542`、`DesktopLyricsModels.cs` `379`、`DesktopLyricsWindow.xaml.cs` `335`、`OutlinedLyricTextControl.cs` `290`） |
+| `M5` Core + WPF `> 600 LOC` | `0 个` | **`0 个`**（Top 5：`PlaylistsViewModel.cs` `588`、`PlayQueueDrawer.xaml.cs` `588`、`PlaylistViewModel.cs` `581`、`DesktopLyricsWindowHost.cs` `578`、`ReplayGainScanWorkerPool.cs` `575`；`MainWindow.xaml.cs` `567`；Phase 45 最大新增 C# 文件为 `DesktopLyricsWindowHost.cs` `578`、`DesktopLyricsModels.cs` `377`、`DesktopLyricsWindow.xaml.cs` `335`、`OutlinedLyricTextControl.cs` `290`） |
 | `M5` 全仓 `> 600 LOC` | `1 个`（冻结 `D-player.WinUI\Views\PlayerBar.xaml.cs` `665`） | **`1 个`**（仅冻结 `D-player.WinUI\Views\PlayerBar.xaml.cs` `665`） |
 | `M6` 未消费注册服务 | `none` | **`none`** |
 

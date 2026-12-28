@@ -155,22 +155,20 @@ public static class DesktopLyricsLayoutPolicy
         var height = double.IsFinite(windowHeight) && windowHeight >= 0 ? windowHeight : 0.0;
         var hasWorkAreaWidth = double.IsFinite(primaryWorkArea.Width) && primaryWorkArea.Width > 0;
         var hasVirtualWidth = double.IsFinite(virtualScreen.Width) && virtualScreen.Width > 0;
-        var availableWidth = (hasWorkAreaWidth, hasVirtualWidth) switch
-        {
-            (true, true) => Math.Min(primaryWorkArea.Width, virtualScreen.Width),
-            (true, false) => primaryWorkArea.Width,
-            (false, true) => virtualScreen.Width,
-            _ => MaxWidth,
-        };
+        var hasSavedPosition = savedLeft.HasValue && double.IsFinite(savedLeft.GetValueOrDefault())
+                               && savedTop.HasValue && double.IsFinite(savedTop.GetValueOrDefault());
+        var availableWidth = hasSavedPosition
+            ? (hasVirtualWidth ? virtualScreen.Width : hasWorkAreaWidth ? primaryWorkArea.Width : MaxWidth)
+            : (hasWorkAreaWidth ? primaryWorkArea.Width : hasVirtualWidth ? virtualScreen.Width : MaxWidth);
 
         var width = ClampWidth(savedWidth, availableWidth);
         double left;
         double top;
 
-        if (savedLeft is double sl && double.IsFinite(sl) && savedTop is double st && double.IsFinite(st))
+        if (hasSavedPosition)
         {
-            left = sl;
-            top = st;
+            left = savedLeft.GetValueOrDefault();
+            top = savedTop.GetValueOrDefault();
         }
         else
         {

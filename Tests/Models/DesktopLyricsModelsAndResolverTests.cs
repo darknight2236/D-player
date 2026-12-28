@@ -153,6 +153,58 @@ public sealed class DesktopLyricsModelsAndResolverTests
     }
 
     [Fact]
+    public void LayoutPolicy_AsymmetricDualMonitor_UsesVirtualWidthForPositionedAndPrimaryForDefault()
+    {
+        var primaryWorkArea = new DesktopRect(0, 0, 1280, 680);
+        var virtualScreen = new DesktopRect(0, 0, 3200, 1080);
+
+        // User-positioned window on wider external monitor preserves MaxWidth=1400.
+        var positioned = DesktopLyricsLayoutPolicy.ResolveBounds(
+            savedLeft: 1400,
+            savedTop: 800,
+            savedWidth: 1400,
+            windowHeight: 120,
+            primaryWorkArea: primaryWorkArea,
+            virtualScreen: virtualScreen);
+
+        Assert.Equal(1400, positioned.Width);
+        Assert.Equal(1400, positioned.Left);
+        Assert.Equal(800, positioned.Top);
+        Assert.True(positioned.Left >= virtualScreen.Left);
+        Assert.True(positioned.Right <= virtualScreen.Right);
+        Assert.True(positioned.Top >= virtualScreen.Top);
+        Assert.True(positioned.Bottom <= virtualScreen.Bottom);
+
+        // Default unpositioned window still clamps to primary monitor width - 32 = 1248 centered.
+        var unpositioned = DesktopLyricsLayoutPolicy.ResolveBounds(
+            savedLeft: null,
+            savedTop: null,
+            savedWidth: 1400,
+            windowHeight: 120,
+            primaryWorkArea: primaryWorkArea,
+            virtualScreen: virtualScreen);
+
+        Assert.Equal(1248, unpositioned.Width);
+        Assert.Equal((1280 - 1248) / 2.0, unpositioned.Left);
+        Assert.Equal(680 - 120 - 48, unpositioned.Top);
+
+        // Single narrow monitor still clamps positioned window down to 1248.
+        var singleNarrowVirtual = new DesktopRect(0, 0, 1280, 720);
+        var singleNarrow = DesktopLyricsLayoutPolicy.ResolveBounds(
+            savedLeft: 0,
+            savedTop: 500,
+            savedWidth: 1400,
+            windowHeight: 120,
+            primaryWorkArea: primaryWorkArea,
+            virtualScreen: singleNarrowVirtual);
+
+        Assert.Equal(1248, singleNarrow.Width);
+        Assert.Equal(0, singleNarrow.Left);
+        Assert.Equal(500, singleNarrow.Top);
+        Assert.True(singleNarrow.Right <= singleNarrowVirtual.Right);
+    }
+
+    [Fact]
     public void LineResolver_CoversBilingualMonolingualInterludeIntroUnsyncedAndNullTrack()
     {
         var track = MakeTrack();

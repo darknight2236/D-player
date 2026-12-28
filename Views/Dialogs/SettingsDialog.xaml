@@ -156,7 +156,7 @@
                           HorizontalScrollBarVisibility="Disabled"
                           Padding="20,16,20,12">
                 <Grid>
-                    <!-- 页 0：常规（外观 + 通用 + 沉浸播放页） -->
+                    <!-- 页 0：常规（外观 + 通用 + 沉浸播放页 + 桌面歌词） -->
                     <StackPanel x:Name="PageGeneral" Visibility="Visible">
                         <dialogs:AppearanceSettingsSection x:Name="AppearanceSection"/>
 
@@ -220,6 +220,8 @@
                                            Text="仅当 D-player 位于前台且正在播放、无打开弹窗时计时；自动进入后移动鼠标或按键即可返回"/>
                             </StackPanel>
                         </Border>
+
+                        <dialogs:DesktopLyricsSettingsSection x:Name="DesktopLyricsSection" Margin="0,16,0,0"/>
                     </StackPanel>
 
                     <!-- 页 1：音频（音频输出 + 响度均衡） -->

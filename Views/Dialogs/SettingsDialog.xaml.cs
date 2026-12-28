@@ -24,6 +24,7 @@ public partial class SettingsDialog : Window
     private bool _volumeChangedSinceOpen;
     private readonly AppThemeMode _initialThemeMode;
     private readonly bool _initialEnableAcrylic;
+    private DesktopLyricsDialogSnapshot? _initialDesktopLyricsSnapshot;
 
     private AudioOutputDeviceOption? _savedOutputSelection;
     private string? _savedAsioDriver;
@@ -80,6 +81,7 @@ public partial class SettingsDialog : Window
         Height = Math.Min(560, maxHeight);
 
         AppearanceSection.PreviewRequested += OnAppearancePreviewRequested;
+        DesktopLyricsSection.PreviewRequested += OnDesktopLyricsPreviewRequested;
 
         LibraryFoldersEditor.FileDialogService = fileDialog;
         LyricsFoldersEditor.FileDialogService = fileDialog;
@@ -163,12 +165,19 @@ public partial class SettingsDialog : Window
                 _playbackService.Volume = _initialPlaybackVolume;
 
             ThemeManager.Apply(_initialThemeMode, _initialEnableAcrylic);
+
+            if (_initialDesktopLyricsSnapshot is DesktopLyricsDialogSnapshot snapshot)
+            {
+                ResolveMainViewModel()?.DesktopLyrics.RestoreSnapshot(snapshot);
+                _initialDesktopLyricsSnapshot = null;
+            }
         }
     }
 
     protected override void OnClosed(EventArgs e)
     {
         AppearanceSection.PreviewRequested -= OnAppearancePreviewRequested;
+        DesktopLyricsSection.PreviewRequested -= OnDesktopLyricsPreviewRequested;
         AudioOutputSection.ControlPanelBusyChanged -= OnControlPanelBusyChanged;
         ReplayGainSection.Cleanup();
         base.OnClosed(e);
@@ -219,6 +228,8 @@ public partial class SettingsDialog : Window
             CloseToTrayCheckBox.IsChecked = settings.CloseToTray;
             NowPlayingAutoOpenCheckBox.IsChecked = settings.NowPlayingAutoOpenEnabled;
             NowPlayingIdleTimeoutComboBox.SelectedValue = NowPlayingIdleCatalog.NormalizeSeconds(settings.NowPlayingAutoOpenIdleSeconds);
+            _initialDesktopLyricsSnapshot = ResolveMainViewModel()?.DesktopLyrics.CaptureSnapshot();
+            DesktopLyricsSection.Load(settings);
 
             SpectrumEnabledCheckBox.IsChecked = settings.SpectrumEnabled;
             SensitivitySlider.Value = settings.SpectrumSensitivity;
@@ -240,6 +251,12 @@ public partial class SettingsDialog : Window
 
     private static void OnAppearancePreviewRequested(AppThemeMode mode, bool enableAcrylic)
         => ThemeManager.Apply(mode, enableAcrylic);
+
+    private MainViewModel? ResolveMainViewModel() => Owner?.DataContext as MainViewModel;
+
+    private void OnDesktopLyricsPreviewRequested(DesktopLyricsSettingsDraft draft)
+        => ResolveMainViewModel()?.DesktopLyrics.PreviewSettings(
+            draft.IsEnabled, draft.IsLocked, draft.FontSize, draft.PaletteKey, draft.ResetPosition);
 
     private void OnControlPanelBusyChanged(object? sender, bool busy)
     {
@@ -298,6 +315,7 @@ public partial class SettingsDialog : Window
         try
         {
             var appearanceDraft = AppearanceSection.CaptureDraft();
+            var desktopLyricsDraft = DesktopLyricsSection.CaptureDraft();
             var outputDraft = AudioOutputSection.CaptureDraft();
             var replayGainDraft = ReplayGainSection.CaptureDraft();
             var lyricsFoldersChanged = LyricsFoldersEditor.HasChanges;
@@ -321,6 +339,14 @@ public partial class SettingsDialog : Window
                 CloseToTray = closeToTray,
                 NowPlayingAutoOpenEnabled = autoOpenEnabled,
                 NowPlayingAutoOpenIdleSeconds = autoOpenSeconds,
+
+                DesktopLyricsEnabled = desktopLyricsDraft.IsLoaded ? desktopLyricsDraft.IsEnabled : s.DesktopLyricsEnabled,
+                DesktopLyricsLocked = desktopLyricsDraft.IsLoaded ? desktopLyricsDraft.IsLocked : s.DesktopLyricsLocked,
+                DesktopLyricsFontSize = desktopLyricsDraft.IsLoaded ? desktopLyricsDraft.FontSize : s.DesktopLyricsFontSize,
+                DesktopLyricsPalette = desktopLyricsDraft.IsLoaded ? desktopLyricsDraft.PaletteKey : s.DesktopLyricsPalette,
+                DesktopLyricsLeft = desktopLyricsDraft.IsLoaded && desktopLyricsDraft.ResetPosition ? null : s.DesktopLyricsLeft,
+                DesktopLyricsTop = desktopLyricsDraft.IsLoaded && desktopLyricsDraft.ResetPosition ? null : s.DesktopLyricsTop,
+                DesktopLyricsWidth = desktopLyricsDraft.IsLoaded && desktopLyricsDraft.ResetPosition ? DesktopLyricsLayoutPolicy.DefaultWidth : s.DesktopLyricsWidth,
 
                 SpectrumEnabled = spectrumEnabled,
                 SpectrumSensitivity = spectrumSensitivity,
@@ -346,7 +372,14 @@ public partial class SettingsDialog : Window
             // 同步更新 PlayerViewModel 与 MainViewModel 属性，使 UI 与自动进入设置立即反映新值；持久化已由上面的 UpdateAsync 完成。
             _playerViewModel?.ApplyDialogSettings(
                 volume, spectrumEnabled, spectrumSensitivity, spectrumColorTheme, spectrumSmoothing, closeToTray);
-            (Owner?.DataContext as MainViewModel)?.ApplyNowPlayingAutoOpenSettings(autoOpenEnabled, autoOpenSeconds);
+            var mainViewModel = ResolveMainViewModel();
+            mainViewModel?.ApplyNowPlayingAutoOpenSettings(autoOpenEnabled, autoOpenSeconds);
+            if (desktopLyricsDraft.IsLoaded)
+            {
+                mainViewModel?.DesktopLyrics.ApplySavedSettings(
+                    desktopLyricsDraft.IsEnabled, desktopLyricsDraft.IsLocked, desktopLyricsDraft.FontSize, desktopLyricsDraft.PaletteKey, desktopLyricsDraft.ResetPosition);
+                _initialDesktopLyricsSnapshot = null;
+            }
 
             if (replayGainDraft is { } savedRgConfig)
                 _playerViewModel?.ApplyReplayGainSettings(savedRgConfig);

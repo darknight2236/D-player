@@ -205,7 +205,7 @@
                            HorizontalAlignment="Left"/>
             </Grid>
 
-            <!-- Row 1：左对齐沉浸播放页入口 + 中央玻璃胶囊播控坞（居中） + 功能工具栏（右对齐） -->
+            <!-- Row 1：左对齐沉浸播放页与桌面歌词入口 + 中央玻璃胶囊播控坞（居中） + 功能工具栏（右对齐） -->
             <Grid Grid.Row="1" MinHeight="52">
                 <Button x:Name="NowPlayingButton"
                         HorizontalAlignment="Left"
@@ -223,6 +223,31 @@
                                 <Setter Property="Stroke" Value="{DynamicResource ForegroundSecondary}"/>
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding DataContext.IsNowPlayingOpen, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                                        <Setter Property="Stroke" Value="{DynamicResource AccentPrimary}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Path.Style>
+                    </Path>
+                </Button>
+
+                <Button x:Name="DesktopLyricsButton"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Center"
+                        Margin="38,0,0,0"
+                        Width="32" Height="32"
+                        Style="{StaticResource TransportAuxButtonStyle}"
+                        Focusable="False"
+                        Click="DesktopLyricsBtn_Click"
+                        ToolTip="桌面歌词 (Ctrl+D)"
+                        AutomationProperties.Name="桌面歌词">
+                    <Path Width="16" Height="16"
+                          Data="{StaticResource Icon.DesktopLyrics}">
+                        <Path.Style>
+                            <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                <Setter Property="Stroke" Value="{DynamicResource ForegroundSecondary}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding DataContext.IsDesktopLyricsEnabled, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
                                         <Setter Property="Stroke" Value="{DynamicResource AccentPrimary}"/>
                                     </DataTrigger>
                                 </Style.Triggers>

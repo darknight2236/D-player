@@ -83,6 +83,12 @@ public partial class PlayerBar : UserControl
         (Window.GetWindow(this)?.DataContext as MainViewModel)?.ToggleNowPlaying();
     }
 
+    private void DesktopLyricsBtn_Click(object sender, RoutedEventArgs e)
+    {
+        CloseTransientPopups();
+        (Window.GetWindow(this)?.DataContext as MainViewModel)?.ToggleDesktopLyrics();
+    }
+
     private void PlayQueueBtn_Click(object sender, RoutedEventArgs e)
         => CloseTransientPopups();
 

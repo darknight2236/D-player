@@ -17,6 +17,25 @@ public partial class TitleBar : UserControl
     private const int SmCySizeFrame = 33;
     private const int SmCxPaddedBorder = 92;
 
+    public static readonly DependencyProperty IsTrueFullscreenProperty =
+        DependencyProperty.RegisterAttached(
+            "IsTrueFullscreen",
+            typeof(bool),
+            typeof(TitleBar),
+            new PropertyMetadata(false));
+
+    public static bool GetIsTrueFullscreen(Window window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        return (bool)window.GetValue(IsTrueFullscreenProperty);
+    }
+
+    public static void SetIsTrueFullscreen(Window window, bool value)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        window.SetValue(IsTrueFullscreenProperty, value);
+    }
+
     public static readonly DependencyProperty TitleProperty =
         DependencyProperty.Register(nameof(Title), typeof(string), typeof(TitleBar), new PropertyMetadata(string.Empty));
 
@@ -76,6 +95,8 @@ public partial class TitleBar : UserControl
         MaxRestoreButton.Visibility = vis;
     }
 
+    internal void RefreshWindowState() => ApplyWindowState();
+
     private void OnWindowStateChanged(object? sender, EventArgs e) => ApplyWindowState();
 
     private void ApplyWindowState()
@@ -87,6 +108,12 @@ public partial class TitleBar : UserControl
 
         if (_window.Content is FrameworkElement root)
         {
+            if (GetIsTrueFullscreen(_window))
+            {
+                root.Margin = new Thickness(0);
+                return;
+            }
+
             if (!maximized)
             {
                 root.Margin = new Thickness(0);

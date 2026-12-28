@@ -9,36 +9,46 @@ using DPlayer.Views.Theming;
 namespace DPlayer.Views.Controls;
 
 /// <summary>
-/// 音频频谱可视化控件 —— 显示 32 条垂直频谱柱，自适应深/浅双主题与多种配色方案。
-/// 按需挂接 CompositionTarget.Rendering：柱体收敛或控件不可见/卸载时自动解绑（空闲 0% 开销）。
+/// 音频频谱可视化控件 —— 默认显示 32 条垂直频谱柱，开启 UseAdaptiveLayout 时平滑插值为 48 条自适应高度柱。
+/// 按需挂接 CompositionTarget.Rendering：柱体收敛、被挂起或控件不可见/卸载时自动解绑（空闲 0% 开销）。
 /// </summary>
 public partial class SpectrumView : UserControl
 {
-    private const int BarCount = 32;
-    private const double BarSpacing = 2.0;
+    private const int SourceBinCount = 32;
+    private const int AdaptiveBarCount = 48;
+    private const double DefaultBarSpacing = 2.0;
+    private const double AdaptiveBarSpacing = 3.0;
+    private const double DefaultCanvasHeight = 120.0;
     private const double MinBarHeight = 0.0;
-    private const double MaxBarHeight = 118.0;
+    private const double DefaultMaxBarHeight = 118.0;
+    private const double MinAdaptiveMaxHeight = 24.0;
     private const double IdleSnapThreshold = 0.4;
     private const double AnimationSmoothFactor = 0.3;
     private const double ConvergenceEpsilon = 0.25;
 
-    private readonly Rectangle[] _bars = new Rectangle[BarCount];
+    private Rectangle[] _bars = [];
     private readonly LinearGradientBrush[] _darkGradients = new LinearGradientBrush[3];
     private readonly LinearGradientBrush[] _lightGradients = new LinearGradientBrush[3];
-    private readonly SolidColorBrush[] _darkRainbowBrushes = new SolidColorBrush[BarCount];
-    private readonly SolidColorBrush[] _lightRainbowBrushes = new SolidColorBrush[BarCount];
-    private readonly double[] _targetHeights = new double[BarCount];
+    private readonly SolidColorBrush[] _darkRainbowBrushes = CreateRainbowBrushes(SourceBinCount, 1.0f);
+    private readonly SolidColorBrush[] _lightRainbowBrushes = CreateRainbowBrushes(SourceBinCount, 0.72f);
+    private readonly SolidColorBrush[] _darkAdaptiveRainbowBrushes = CreateRainbowBrushes(AdaptiveBarCount, 1.0f);
+    private readonly SolidColorBrush[] _lightAdaptiveRainbowBrushes = CreateRainbowBrushes(AdaptiveBarCount, 0.72f);
+    private double[] _targetHeights = new double[SourceBinCount];
     private bool _isDarkTheme = ThemeManager.IsDarkEffective;
     private bool _isThemeSubscribed;
     private bool _isRenderingHooked;
 
     internal bool IsRenderingAttached => _isRenderingHooked;
 
+    private int ActiveBarCount => UseAdaptiveLayout ? AdaptiveBarCount : SourceBinCount;
+    private double CurrentBarSpacing => UseAdaptiveLayout ? AdaptiveBarSpacing : DefaultBarSpacing;
+    private double CurrentMaxBarHeight => UseAdaptiveLayout ? Math.Max(MinAdaptiveMaxHeight, ActualHeight - 2.0) : DefaultMaxBarHeight;
+
     public SpectrumView()
     {
         InitializeComponent();
-        InitializeBars();
         InitializeGradients();
+        SizeChanged += (_, _) => RecalculateBarLayout();
 
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -46,8 +56,7 @@ public partial class SpectrumView : UserControl
         {
             if (IsVisible)
             {
-                if (NeedsAnimation())
-                    AttachRendering();
+                if (NeedsAnimation()) AttachRendering();
             }
             else
             {
@@ -71,8 +80,7 @@ public partial class SpectrumView : UserControl
             ApplyColorTheme(ColorTheme);
         }
 
-        if (NeedsAnimation())
-            AttachRendering();
+        if (NeedsAnimation()) AttachRendering();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
@@ -93,60 +101,72 @@ public partial class SpectrumView : UserControl
         InvalidateVisual();
     }
 
-    private void InitializeBars()
+    private void RebuildForLayoutMode()
     {
-        // 等待 ActualWidth 可用
-        SizeChanged += (_, _) => RecalculateBarLayout();
+        SpectrumCanvas.Height = UseAdaptiveLayout ? double.NaN : DefaultCanvasHeight;
+        _bars = [];
+        _targetHeights = new double[ActiveBarCount];
+        SpectrumCanvas.Children.Clear();
+        UpdateTargetsFromData(SpectrumData);
+        RecalculateBarLayout();
     }
 
     private void RecalculateBarLayout()
     {
         if (ActualWidth <= 0) return;
 
-        double barWidth = Math.Max(0, (ActualWidth - (BarCount - 1) * BarSpacing) / BarCount);
+        int barCount = ActiveBarCount;
+        double spacing = CurrentBarSpacing;
+        double barWidth = Math.Max(0, (ActualWidth - (barCount - 1) * spacing) / barCount);
 
-        if (_bars[0] == null)
+        if (_bars.Length != barCount)
         {
+            _bars = new Rectangle[barCount];
+            if (_targetHeights.Length != barCount)
+                _targetHeights = new double[barCount];
+
             SpectrumCanvas.Children.Clear();
-            for (int i = 0; i < BarCount; i++)
+            double radius = UseAdaptiveLayout ? 2.5 : 2.0;
+            for (int i = 0; i < barCount; i++)
             {
                 var bar = new Rectangle
                 {
                     Width = barWidth,
                     Height = MinBarHeight,
                     Visibility = Visibility.Collapsed,
-                    RadiusX = 2,
-                    RadiusY = 2
+                    RadiusX = radius,
+                    RadiusY = radius
                 };
 
-                Canvas.SetLeft(bar, i * (barWidth + BarSpacing));
+                Canvas.SetLeft(bar, i * (barWidth + spacing));
                 Canvas.SetBottom(bar, 0);
-
                 SpectrumCanvas.Children.Add(bar);
                 _bars[i] = bar;
             }
 
             ApplyColorTheme(ColorTheme);
+            UpdateTargetsFromData(SpectrumData);
         }
         else
         {
             // 原地更新宽度与位置，保留每根柱子的 Fill（ColorTheme）与当前 Height。
-            for (int i = 0; i < BarCount; i++)
+            for (int i = 0; i < barCount; i++)
             {
                 var bar = _bars[i];
-                if (bar == null) continue;
                 bar.Width = barWidth;
-                Canvas.SetLeft(bar, i * (barWidth + BarSpacing));
+                Canvas.SetLeft(bar, i * (barWidth + spacing));
             }
+
+            if (UseAdaptiveLayout)
+                UpdateTargetsFromData(SpectrumData);
         }
 
-        if (NeedsAnimation())
-            AttachRendering();
+        if (NeedsAnimation()) AttachRendering();
     }
 
     private void AttachRendering()
     {
-        if (_isRenderingHooked || !IsLoaded || !IsVisible)
+        if (_isRenderingHooked || IsRenderingSuspended || !IsLoaded || !IsVisible)
             return;
 
         CompositionTarget.Rendering += OnRendering;
@@ -155,8 +175,7 @@ public partial class SpectrumView : UserControl
 
     private void DetachRendering()
     {
-        if (!_isRenderingHooked)
-            return;
+        if (!_isRenderingHooked) return;
 
         CompositionTarget.Rendering -= OnRendering;
         _isRenderingHooked = false;
@@ -164,20 +183,16 @@ public partial class SpectrumView : UserControl
 
     private bool NeedsAnimation()
     {
-        if (!IsLoaded || !IsVisible || _bars[0] == null)
+        if (IsRenderingSuspended || !IsLoaded || !IsVisible || _bars.Length == 0)
             return false;
 
-        for (int i = 0; i < BarCount; i++)
+        double maxHeight = CurrentMaxBarHeight;
+        for (int i = 0; i < _bars.Length; i++)
         {
-            var bar = _bars[i];
-            if (bar == null) continue;
-
-            double targetHeight = SanitizeTargetHeight(_targetHeights[i]);
-            double currentHeight = double.IsFinite(bar.Height) ? bar.Height : MinBarHeight;
-            if (Math.Abs(targetHeight - currentHeight) >= ConvergenceEpsilon)
-                return true;
-
-            if (targetHeight == MinBarHeight && currentHeight > MinBarHeight)
+            double targetHeight = SanitizeTargetHeight(_targetHeights[i], maxHeight);
+            double currentHeight = double.IsFinite(_bars[i].Height) ? _bars[i].Height : MinBarHeight;
+            if (Math.Abs(targetHeight - currentHeight) >= ConvergenceEpsilon ||
+                (targetHeight == MinBarHeight && currentHeight > MinBarHeight))
                 return true;
         }
         return false;
@@ -185,101 +200,110 @@ public partial class SpectrumView : UserControl
 
     private void InitializeGradients()
     {
-        // 深色主题（柔和亮紫 / 冰蓝 / 翡翠绿）
         _darkGradients[0] = CreateGradient(Color.FromRgb(0x7C, 0x4D, 0xFF), Color.FromRgb(0xB8, 0x9E, 0xFF));
         _darkGradients[1] = CreateGradient(Color.FromRgb(0x21, 0x96, 0xF3), Color.FromRgb(0x7A, 0xC7, 0xFF));
         _darkGradients[2] = CreateGradient(Color.FromRgb(0x38, 0xA1, 0x69), Color.FromRgb(0x86, 0xE0, 0xA3));
 
-        // 浅色主题（加深下端饱和度与明度对比，避免在霜白底上发淡）
         _lightGradients[0] = CreateGradient(Color.FromRgb(0x51, 0x2D, 0xA8), Color.FromRgb(0x7C, 0x4D, 0xFF));
         _lightGradients[1] = CreateGradient(Color.FromRgb(0x0D, 0x47, 0xA1), Color.FromRgb(0x21, 0x96, 0xF3));
         _lightGradients[2] = CreateGradient(Color.FromRgb(0x1B, 0x5E, 0x20), Color.FromRgb(0x43, 0xA0, 0x47));
+    }
 
-        // 彩虹主题 (index 3)：从左(红)到右(紫)均匀渐变，深/浅主题分别控制亮度
-        for (int i = 0; i < BarCount; i++)
+    private static SolidColorBrush[] CreateRainbowBrushes(int count, float value)
+    {
+        var brushes = new SolidColorBrush[count];
+        float denom = Math.Max(1, count - 1);
+        for (int i = 0; i < count; i++)
         {
-            float hue = 0f + (300f / 31f) * i;
-
-            var darkBrush = new SolidColorBrush(HsvToRgb(hue, 0.90f, 1.0f));
-            darkBrush.Freeze();
-            _darkRainbowBrushes[i] = darkBrush;
-
-            var lightBrush = new SolidColorBrush(HsvToRgb(hue, 0.90f, 0.72f));
-            lightBrush.Freeze();
-            _lightRainbowBrushes[i] = lightBrush;
+            var brush = new SolidColorBrush(HsvToRgb(300f / denom * i, 0.90f, value));
+            brush.Freeze();
+            brushes[i] = brush;
         }
+        return brushes;
     }
 
     private static LinearGradientBrush CreateGradient(Color bottom, Color top)
     {
-        var brush = new LinearGradientBrush
-        {
-            StartPoint = new Point(0, 1),
-            EndPoint = new Point(0, 0)
-        };
+        var brush = new LinearGradientBrush { StartPoint = new Point(0, 1), EndPoint = new Point(0, 0) };
         brush.GradientStops.Add(new GradientStop(bottom, 0));
         brush.GradientStops.Add(new GradientStop(top, 1));
         brush.Freeze();
         return brush;
     }
 
-    /// <summary>HSV 转 RGB（h: 0-360, s: 0-1, v: 0-1）</summary>
     private static Color HsvToRgb(float h, float s, float v)
     {
         float c = v * s;
         float x = c * (1 - MathF.Abs(h / 60 % 2 - 1));
         float m = v - c;
         float r, g, b;
-
         if (h < 60) { r = c; g = x; b = 0; }
         else if (h < 120) { r = x; g = c; b = 0; }
         else if (h < 180) { r = 0; g = c; b = x; }
         else if (h < 240) { r = 0; g = x; b = c; }
         else if (h < 300) { r = x; g = 0; b = c; }
         else { r = c; g = 0; b = x; }
-
-        return Color.FromRgb(
-            (byte)((r + m) * 255),
-            (byte)((g + m) * 255),
-            (byte)((b + m) * 255));
+        return Color.FromRgb((byte)((r + m) * 255), (byte)((g + m) * 255), (byte)((b + m) * 255));
     }
 
-    private static double ComputeTargetHeight(float sample)
-    {
-        if (!float.IsFinite(sample) || sample <= 0f)
-            return MinBarHeight;
+    private static float SanitizeSample(float sample) =>
+        float.IsFinite(sample) ? Math.Clamp(sample, 0f, 1f) : 0f;
 
-        double height = Math.Clamp((double)sample, 0.0, 1.0) * MaxBarHeight;
+    private static double ComputeTargetHeight(float sample, double maxHeight)
+    {
+        double clamped = SanitizeSample(sample);
+        if (clamped <= 0.0) return MinBarHeight;
+        double height = clamped * maxHeight;
         return height < IdleSnapThreshold ? MinBarHeight : height;
     }
 
-    private static double SanitizeTargetHeight(double value)
-    {
-        if (!double.IsFinite(value) || value < IdleSnapThreshold)
-            return MinBarHeight;
+    private static double SanitizeTargetHeight(double value, double maxHeight) =>
+        !double.IsFinite(value) || value < IdleSnapThreshold
+            ? MinBarHeight
+            : Math.Clamp(value, MinBarHeight, maxHeight);
 
-        return Math.Clamp(value, MinBarHeight, MaxBarHeight);
-    }
-
-    private static void SetBarHeight(Rectangle bar, double height, double targetHeight)
+    private static void SetBarHeight(Rectangle bar, double height, double targetHeight, double maxHeight)
     {
         double resolved = !double.IsFinite(height) ||
                           height <= MinBarHeight ||
                           (targetHeight == MinBarHeight && height < IdleSnapThreshold)
             ? MinBarHeight
-            : Math.Clamp(height, MinBarHeight, MaxBarHeight);
+            : Math.Clamp(height, MinBarHeight, maxHeight);
 
         bar.Height = resolved;
         bar.Visibility = resolved > MinBarHeight ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    // 依赖属性：频谱数据
+    private void UpdateTargetsFromData(float[]? data)
+    {
+        if (data is null || data.Length < SourceBinCount) return;
+
+        int barCount = ActiveBarCount;
+        if (_targetHeights.Length != barCount)
+            _targetHeights = new double[barCount];
+
+        double maxHeight = CurrentMaxBarHeight;
+        if (barCount == SourceBinCount)
+        {
+            for (int i = 0; i < SourceBinCount; i++)
+                _targetHeights[i] = ComputeTargetHeight(data[i], maxHeight);
+            return;
+        }
+
+        for (int i = 0; i < barCount; i++)
+        {
+            double srcPos = i * (SourceBinCount - 1.0) / (barCount - 1.0);
+            int lo = (int)srcPos;
+            int hi = Math.Min(lo + 1, SourceBinCount - 1);
+            double frac = srcPos - lo;
+            float interpolated = (float)(SanitizeSample(data[lo]) * (1.0 - frac) + SanitizeSample(data[hi]) * frac);
+            _targetHeights[i] = ComputeTargetHeight(interpolated, maxHeight);
+        }
+    }
+
     public static readonly DependencyProperty SpectrumDataProperty =
-        DependencyProperty.Register(
-            nameof(SpectrumData),
-            typeof(float[]),
-            typeof(SpectrumView),
-            new PropertyMetadata(new float[32], OnSpectrumDataChanged));
+        DependencyProperty.Register(nameof(SpectrumData), typeof(float[]), typeof(SpectrumView),
+            new PropertyMetadata(new float[SourceBinCount], OnSpectrumDataChanged));
 
     public float[] SpectrumData
     {
@@ -287,12 +311,8 @@ public partial class SpectrumView : UserControl
         set => SetValue(SpectrumDataProperty, value);
     }
 
-    // 依赖属性：颜色主题
     public static readonly DependencyProperty ColorThemeProperty =
-        DependencyProperty.Register(
-            nameof(ColorTheme),
-            typeof(int),
-            typeof(SpectrumView),
+        DependencyProperty.Register(nameof(ColorTheme), typeof(int), typeof(SpectrumView),
             new PropertyMetadata(0, OnColorThemeChanged));
 
     public int ColorTheme
@@ -301,15 +321,32 @@ public partial class SpectrumView : UserControl
         set => SetValue(ColorThemeProperty, value);
     }
 
+    public static readonly DependencyProperty UseAdaptiveLayoutProperty =
+        DependencyProperty.Register(nameof(UseAdaptiveLayout), typeof(bool), typeof(SpectrumView),
+            new PropertyMetadata(false, OnUseAdaptiveLayoutChanged));
+
+    public bool UseAdaptiveLayout
+    {
+        get => (bool)GetValue(UseAdaptiveLayoutProperty);
+        set => SetValue(UseAdaptiveLayoutProperty, value);
+    }
+
+    public static readonly DependencyProperty IsRenderingSuspendedProperty =
+        DependencyProperty.Register(nameof(IsRenderingSuspended), typeof(bool), typeof(SpectrumView),
+            new PropertyMetadata(false, OnIsRenderingSuspendedChanged));
+
+    public bool IsRenderingSuspended
+    {
+        get => (bool)GetValue(IsRenderingSuspendedProperty);
+        set => SetValue(IsRenderingSuspendedProperty, value);
+    }
+
     private static void OnSpectrumDataChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
-        if (d is SpectrumView view && e.NewValue is float[] data && data.Length >= BarCount)
+        if (d is SpectrumView view && e.NewValue is float[] data && data.Length >= SourceBinCount)
         {
-            for (int i = 0; i < BarCount; i++)
-                view._targetHeights[i] = ComputeTargetHeight(data[i]);
-
-            if (view.NeedsAnimation())
-                view.AttachRendering();
+            view.UpdateTargetsFromData(data);
+            if (view.NeedsAnimation()) view.AttachRendering();
         }
     }
 
@@ -319,50 +356,64 @@ public partial class SpectrumView : UserControl
             view.ApplyColorTheme(theme);
     }
 
+    private static void OnUseAdaptiveLayoutChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is SpectrumView view)
+            view.RebuildForLayoutMode();
+    }
+
+    private static void OnIsRenderingSuspendedChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is not SpectrumView view) return;
+        if (e.NewValue is true)
+        {
+            view.DetachRendering();
+        }
+        else if (view.NeedsAnimation())
+        {
+            view.AttachRendering();
+            view.InvalidateVisual();
+        }
+    }
+
     private void ApplyColorTheme(int theme)
     {
-        if (theme == 3) // 彩虹主题：每个柱子不同颜色
+        if (theme == 3)
         {
-            var rainbow = _isDarkTheme ? _darkRainbowBrushes : _lightRainbowBrushes;
-            for (int i = 0; i < BarCount; i++)
-            {
-                if (_bars[i] != null)
-                    _bars[i].Fill = rainbow[i];
-            }
+            var rainbow = UseAdaptiveLayout
+                ? (_isDarkTheme ? _darkAdaptiveRainbowBrushes : _lightAdaptiveRainbowBrushes)
+                : (_isDarkTheme ? _darkRainbowBrushes : _lightRainbowBrushes);
+            for (int i = 0; i < _bars.Length && i < rainbow.Length; i++)
+                _bars[i].Fill = rainbow[i];
+            return;
         }
-        else
-        {
-            var gradients = _isDarkTheme ? _darkGradients : _lightGradients;
-            var brush = gradients[Math.Clamp(theme, 0, 2)];
-            foreach (var bar in _bars)
-            {
-                if (bar != null)
-                    bar.Fill = brush;
-            }
-        }
+
+        var gradients = _isDarkTheme ? _darkGradients : _lightGradients;
+        var brush = gradients[Math.Clamp(theme, 0, 2)];
+        foreach (var bar in _bars)
+            bar.Fill = brush;
     }
 
     private void OnRendering(object? sender, EventArgs e)
     {
-        if (!IsLoaded || !IsVisible || _bars[0] == null)
+        if (IsRenderingSuspended || !IsLoaded || !IsVisible || _bars.Length == 0)
         {
             DetachRendering();
             return;
         }
 
+        double maxHeight = CurrentMaxBarHeight;
         bool anyMoving = false;
-        for (int i = 0; i < BarCount; i++)
+        for (int i = 0; i < _bars.Length; i++)
         {
             var bar = _bars[i];
-            if (bar == null) continue;
-
-            double targetHeight = SanitizeTargetHeight(_targetHeights[i]);
+            double targetHeight = SanitizeTargetHeight(_targetHeights[i], maxHeight);
             double currentHeight = double.IsFinite(bar.Height) ? bar.Height : MinBarHeight;
             double delta = targetHeight - currentHeight;
 
             if (Math.Abs(delta) < ConvergenceEpsilon)
             {
-                SetBarHeight(bar, targetHeight, targetHeight);
+                SetBarHeight(bar, targetHeight, targetHeight, maxHeight);
                 continue;
             }
 
@@ -370,16 +421,15 @@ public partial class SpectrumView : UserControl
             if (Math.Abs(targetHeight - newHeight) < ConvergenceEpsilon ||
                 (targetHeight == MinBarHeight && newHeight < IdleSnapThreshold))
             {
-                SetBarHeight(bar, targetHeight, targetHeight);
+                SetBarHeight(bar, targetHeight, targetHeight, maxHeight);
             }
             else
             {
-                SetBarHeight(bar, newHeight, targetHeight);
+                SetBarHeight(bar, newHeight, targetHeight, maxHeight);
                 anyMoving = true;
             }
         }
 
-        if (!anyMoving)
-            DetachRendering();
+        if (!anyMoving) DetachRendering();
     }
 }

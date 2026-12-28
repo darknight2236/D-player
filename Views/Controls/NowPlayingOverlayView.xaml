@@ -525,7 +525,7 @@
                            MaxWidth="520"
                            Margin="0,6,0,0"/>
 
-                <WrapPanel HorizontalAlignment="Center" Margin="0,12,0,0">
+                <WrapPanel x:Name="FocusBadgesPanel" HorizontalAlignment="Center" Margin="0,12,0,0">
                     <Border Style="{StaticResource SampleRatePillStyle}" Margin="3,2">
                         <TextBlock Text="{Binding Player.SampleRateText}"
                                    FontFamily="{StaticResource SmallFont}"

@@ -286,27 +286,34 @@ public partial class NowPlayingOverlayView : UserControl
         if (width <= 0 || height <= 0) return;
 
         var isCompact = width < CompactWidthThreshold;
-        double stageMarginH = isCompact ? 14.0 : 28.0, top = isCompact ? 42.0 : 50.0, bottom = isCompact ? 98.0 : 112.0;
+        double stageMarginH = isCompact ? 14.0 : 28.0, top = isCompact ? 42.0 : 50.0, bottom = isCompact ? 102.0 : 112.0;
         StageContentGrid.Margin = new Thickness(stageMarginH, top, stageMarginH, bottom);
         DualMetaPanel.Margin = new Thickness(0, 0, isCompact ? 8.0 : 18.0, 0);
         LyricsScrollViewer.Margin = new Thickness(isCompact ? 8.0 : 24.0, 0, 0, 0);
         DualTitleText.Margin = new Thickness(0, isCompact ? 12.0 : 18.0, 0, 0);
+        DualSubtitleText.Margin = new Thickness(0, isCompact ? 4.0 : 6.0, 0, 0);
         DualBadgesPanel.Margin = new Thickness(0, isCompact ? 8.0 : 12.0, 0, 0);
+        FocusTitleText.Margin = new Thickness(0, isCompact ? 12.0 : 20.0, 0, 0);
+        FocusSubtitleText.Margin = new Thickness(0, isCompact ? 4.0 : 6.0, 0, 0);
+        FocusBadgesPanel.Margin = new Thickness(0, isCompact ? 8.0 : 12.0, 0, 0);
 
         var stageH = Math.Max(220.0, height - top - bottom);
         var leftW = Math.Min(1360.0, Math.Max(320.0, width - stageMarginH * 2)) * (5.0 / 12.0);
-        var dualCover = Math.Clamp(Math.Min(leftW - 28.0, stageH - 134.0), isCompact ? 150.0 : 200.0, isCompact ? 185.0 : 340.0);
-        if (dualCover > stageH - 134.0) dualCover = Math.Max(136.0, stageH - 134.0);
+        var dualCover = Math.Clamp(Math.Min(leftW - 28.0, stageH - 164.0), isCompact ? 150.0 : 200.0, isCompact ? 185.0 : 340.0);
+        if (dualCover > stageH - 156.0) dualCover = Math.Max(136.0, stageH - 156.0);
 
         DualCoverHost.Width = DualCoverHost.Height = dualCover;
         DualTitleText.MaxWidth = DualSubtitleText.MaxWidth = Math.Max(170.0, leftW - 20.0);
         ApplyTwoLineTitleSizing(DualTitleText, isCompact ? 16.5 : Math.Round(Math.Clamp(19.0 + (width - 720.0) / 560.0 * 4.0, 19.0, 23.0), 1));
+        ApplySubtitleLayout(DualSubtitleText, isCompact, isCompact ? 12.5 : 13.5);
 
         var focusCover = isCompact
-            ? Math.Clamp(stageH - 145.0, 144.0, 204.0)
-            : Math.Clamp(Math.Min(width * 0.34, stageH - 145.0), 200.0, 300.0);
+            ? Math.Clamp(stageH - 168.0, 144.0, 204.0)
+            : Math.Clamp(Math.Min(width * 0.34, stageH - 155.0), 200.0, 300.0);
+        if (focusCover > stageH - 155.0) focusCover = Math.Max(136.0, stageH - 155.0);
         FocusCoverHost.Width = FocusCoverHost.Height = focusCover;
         ApplyTwoLineTitleSizing(FocusTitleText, isCompact ? 19.0 : 24.0);
+        ApplySubtitleLayout(FocusSubtitleText, isCompact, isCompact ? 12.5 : 14.0);
         EmptyCoverPlaceholder.Width = EmptyCoverPlaceholder.Height = Math.Clamp(stageH - 90.0, 128.0, 180.0);
 
         Resources["ImmersiveActivePrimarySize"] = isCompact ? 18.5 : Math.Round(Math.Clamp(21.0 + (width - 720.0) / 560.0 * 3.0, 21.0, 24.0), 1);
@@ -323,5 +330,13 @@ public partial class NowPlayingOverlayView : UserControl
         block.FontSize = fontSize;
         block.LineHeight = lineHeight;
         block.MaxHeight = Math.Ceiling(lineHeight * 2.0 + 1.0);
+    }
+
+    private static void ApplySubtitleLayout(TextBlock block, bool isCompact, double fontSize)
+    {
+        block.FontSize = fontSize;
+        block.TextWrapping = isCompact ? TextWrapping.NoWrap : TextWrapping.Wrap;
+        block.TextTrimming = TextTrimming.CharacterEllipsis;
+        block.MaxHeight = isCompact ? Math.Ceiling(fontSize * 1.45 + 1.0) : double.PositiveInfinity;
     }
 }

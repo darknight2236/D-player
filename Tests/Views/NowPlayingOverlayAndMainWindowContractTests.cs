@@ -152,6 +152,50 @@ public sealed class NowPlayingOverlayAndMainWindowContractTests
     }
 
     [Fact]
+    public void NowPlayingOverlayView_GuardsCompact600x500VerticalBudgetForDualAndFocusStages()
+    {
+        var doc = LoadDocument("Views/Controls/NowPlayingOverlayView.xaml");
+        var code = File.ReadAllText(ResolveRepoFile("Views/Controls/NowPlayingOverlayView.xaml.cs"));
+
+        // Named badge containers and ellipsis subtitles must exist in both stages.
+        foreach (var name in new[] { "DualBadgesPanel", "FocusBadgesPanel", "DualSubtitleText", "FocusSubtitleText" })
+        {
+            Assert.Contains(doc.Descendants(), e => e.Attribute(XamlNs + "Name")?.Value == name);
+        }
+
+        // Compact layout reserves full GlassDock height (bottom >= 102) and tightens Focus/Dual margins.
+        Assert.Contains("bottom = isCompact ? 102.0 : 112.0", code);
+        Assert.Contains("DualSubtitleText.Margin = new Thickness(0, isCompact ? 4.0 : 6.0, 0, 0);", code);
+        Assert.Contains("FocusTitleText.Margin = new Thickness(0, isCompact ? 12.0 : 20.0, 0, 0);", code);
+        Assert.Contains("FocusSubtitleText.Margin = new Thickness(0, isCompact ? 4.0 : 6.0, 0, 0);", code);
+        Assert.Contains("FocusBadgesPanel.Margin = new Thickness(0, isCompact ? 8.0 : 12.0, 0, 0);", code);
+
+        // Subtitles collapse to single ellipsized line in compact mode with explicit MaxHeight cap.
+        Assert.Contains("ApplySubtitleLayout(DualSubtitleText, isCompact,", code);
+        Assert.Contains("ApplySubtitleLayout(FocusSubtitleText, isCompact,", code);
+        Assert.Contains("TextWrapping.NoWrap", code);
+        Assert.Contains("TextTrimming.CharacterEllipsis", code);
+        Assert.Contains("block.MaxHeight = isCompact ?", code);
+
+        // Verify worst-case 600x500 (overlay height 464 DIP) vertical sum fits strictly inside stageH.
+        const double stageH = 464.0 - 42.0 - 102.0; // 320 DIP
+        Assert.Contains("stageH - 164.0", code);
+        Assert.Contains("stageH - 168.0", code);
+
+        double dualCover = Math.Clamp(stageH - 164.0, 150.0, 185.0); // 156 DIP
+        double dualTitleMaxH = Math.Ceiling(Math.Round(16.5 * 1.28, 1) * 2.0 + 1.0); // 44 DIP
+        double subtitleMaxH = Math.Ceiling(12.5 * 1.45 + 1.0); // 20 DIP
+        const double twoWrappedBadgeRows = 50.0; // 2 * (15 + 2 + 4 + 4)
+        double dualWorstCase = dualCover + (12.0 + dualTitleMaxH) + (4.0 + subtitleMaxH) + (8.0 + twoWrappedBadgeRows);
+        Assert.True(dualWorstCase < stageH, $"Dual worst-case height {dualWorstCase} must fit within {stageH}.");
+
+        double focusCover = Math.Clamp(stageH - 168.0, 144.0, 204.0); // 152 DIP
+        double focusTitleMaxH = Math.Ceiling(Math.Round(19.0 * 1.28, 1) * 2.0 + 1.0); // 50 DIP
+        double focusWorstCase = focusCover + (12.0 + focusTitleMaxH) + (4.0 + subtitleMaxH) + (8.0 + twoWrappedBadgeRows);
+        Assert.True(focusWorstCase < stageH, $"Focus worst-case height {focusWorstCase} must fit within {stageH}.");
+    }
+
+    [Fact]
     public void MainWindowCodeBehind_WiresFullscreenIdleGuardShortcutsAndCleanup()
     {
         var source = File.ReadAllText(ResolveRepoFile("Views/MainWindow.xaml.cs"));

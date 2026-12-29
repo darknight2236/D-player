@@ -3,11 +3,12 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shell;
+using DPlayer.ViewModels;
 
 namespace DPlayer.Views.Controls;
 
 /// <summary>
-/// 自绘标题栏（Phase 17 / Phase 41 升级）。依赖属性 Title / ShowMaximize。
+/// 自绘标题栏（Phase 17 / Phase 41 / Phase 46 升级）。依赖属性 Title / ShowMaximize / ShowMiniMode。
 /// 动作经 SystemCommands 作用于父 Window；SingleBorderWindow 最大化时仅补偿 DWM 隐藏 resize frame 溢出，
 /// WindowStyle.None 保留原有 WorkArea 差值逻辑；Maximized 时切换 Maximize/Restore 图标。
 /// </summary>
@@ -55,6 +56,16 @@ public partial class TitleBar : UserControl
         set => SetValue(ShowMaximizeProperty, value);
     }
 
+    public static readonly DependencyProperty ShowMiniModeProperty =
+        DependencyProperty.Register(nameof(ShowMiniMode), typeof(bool), typeof(TitleBar),
+            new PropertyMetadata(false, OnShowMiniModeChanged));
+
+    public bool ShowMiniMode
+    {
+        get => (bool)GetValue(ShowMiniModeProperty);
+        set => SetValue(ShowMiniModeProperty, value);
+    }
+
     private Window? _window;
 
     public TitleBar()
@@ -70,6 +81,7 @@ public partial class TitleBar : UserControl
             _window.StateChanged -= OnWindowStateChanged;
 
         _window = Window.GetWindow(this);
+        ApplyShowMiniMode();
         if (_window is null) return;
         _window.StateChanged += OnWindowStateChanged;
         ApplyShowMaximize();
@@ -93,6 +105,14 @@ public partial class TitleBar : UserControl
         var vis = ShowMaximize ? Visibility.Visible : Visibility.Collapsed;
         MinButton.Visibility = vis;
         MaxRestoreButton.Visibility = vis;
+    }
+
+    private static void OnShowMiniModeChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        => ((TitleBar)d).ApplyShowMiniMode();
+
+    private void ApplyShowMiniMode()
+    {
+        MiniModeButton.Visibility = ShowMiniMode ? Visibility.Visible : Visibility.Collapsed;
     }
 
     internal void RefreshWindowState() => ApplyWindowState();
@@ -149,6 +169,11 @@ public partial class TitleBar : UserControl
 
     [DllImport("user32.dll")]
     private static extern int GetSystemMetricsForDpi(int nIndex, uint dpi);
+
+    private void MiniMode_Click(object sender, RoutedEventArgs e)
+    {
+        (_window?.DataContext as MainViewModel)?.EnterMiniPlayer();
+    }
 
     private void Minimize_Click(object sender, RoutedEventArgs e)
     {

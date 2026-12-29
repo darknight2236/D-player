@@ -51,6 +51,7 @@ internal sealed class SystemTrayHost : IDisposable
     private readonly MenuItem _prevItem;
     private readonly MenuItem _nextItem;
     private readonly MenuItem _muteItem;
+    private readonly MenuItem _miniPlayerItem;
     private readonly MenuItem _desktopLyricsItem;
     private readonly MenuItem _lockDesktopLyricsItem;
     private readonly MenuItem _showItem;
@@ -85,7 +86,7 @@ internal sealed class SystemTrayHost : IDisposable
         _requestExit = requestExit;
         _wmTaskbarCreated = RegisterWindowMessageW("TaskbarCreated");
 
-        (_menu, _playPauseItem, _prevItem, _nextItem, _muteItem, _desktopLyricsItem, _lockDesktopLyricsItem, _showItem, _exitItem) = BuildDarkMenu();
+        (_menu, _playPauseItem, _prevItem, _nextItem, _muteItem, _miniPlayerItem, _desktopLyricsItem, _lockDesktopLyricsItem, _showItem, _exitItem) = BuildDarkMenu();
         _menu.Closed += (_, _) =>
         {
             if (!_disposed && _hwnd != 0)
@@ -175,6 +176,8 @@ internal sealed class SystemTrayHost : IDisposable
         _nextItem.IsEnabled = !hasModal && _vm.CanNextTrack;
         _muteItem.IsChecked = _vm.Player.IsMuted;
         _muteItem.IsEnabled = !hasModal;
+        _miniPlayerItem.IsChecked = _vm.IsMiniPlayerOpen;
+        _miniPlayerItem.IsEnabled = !hasModal;
         _desktopLyricsItem.IsChecked = _vm.IsDesktopLyricsEnabled;
         _desktopLyricsItem.IsEnabled = !hasModal;
         _lockDesktopLyricsItem.IsChecked = _vm.IsDesktopLyricsLocked;
@@ -186,7 +189,7 @@ internal sealed class SystemTrayHost : IDisposable
         _menu.IsOpen = true;
     }
 
-    private (ContextMenu Menu, MenuItem PlayPause, MenuItem Prev, MenuItem Next, MenuItem Mute, MenuItem DesktopLyrics, MenuItem LockDesktopLyrics, MenuItem Show, MenuItem Exit) BuildDarkMenu()
+    private (ContextMenu Menu, MenuItem PlayPause, MenuItem Prev, MenuItem Next, MenuItem Mute, MenuItem MiniPlayer, MenuItem DesktopLyrics, MenuItem LockDesktopLyrics, MenuItem Show, MenuItem Exit) BuildDarkMenu()
     {
         const string xaml = """
             <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -279,6 +282,8 @@ internal sealed class SystemTrayHost : IDisposable
         next.Click += (_, _) => _vm.NextTrack();
         var mute = new MenuItem { Header = "静音" };
         mute.Click += (_, _) => _vm.Player.ToggleMuteCommand.Execute(null);
+        var miniPlayer = new MenuItem { Header = "迷你悬浮窗", IsCheckable = false };
+        miniPlayer.Click += (_, _) => _vm.ToggleMiniPlayer();
         var desktopLyrics = new MenuItem { Header = "桌面歌词" };
         desktopLyrics.Click += (_, _) => _vm.ToggleDesktopLyrics();
         var lockDesktopLyrics = new MenuItem { Header = "锁定桌面歌词" };
@@ -293,12 +298,13 @@ internal sealed class SystemTrayHost : IDisposable
         menu.Items.Add(next);
         menu.Items.Add(mute);
         menu.Items.Add(new Separator { Style = (Style)dict["TraySepStyle"] });
+        menu.Items.Add(miniPlayer);
         menu.Items.Add(desktopLyrics);
         menu.Items.Add(lockDesktopLyrics);
         menu.Items.Add(new Separator { Style = (Style)dict["TraySepStyle"] });
         menu.Items.Add(show);
         menu.Items.Add(exit);
-        return (menu, playPause, prev, next, mute, desktopLyrics, lockDesktopLyrics, show, exit);
+        return (menu, playPause, prev, next, mute, miniPlayer, desktopLyrics, lockDesktopLyrics, show, exit);
     }
 
     private void AddOrUpdateTrayIcon(uint message, uint flags, string tip)

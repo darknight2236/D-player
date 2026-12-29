@@ -68,7 +68,7 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <controls:TitleBar x:Name="WindowTitleBar" Grid.Row="0" Title="D-player" ShowMaximize="True"/>
+            <controls:TitleBar x:Name="WindowTitleBar" Grid.Row="0" Title="D-player" ShowMaximize="True" ShowMiniMode="True"/>
 
             <Grid x:Name="ContentGrid" Grid.Row="1" SizeChanged="ContentGrid_SizeChanged">
                 <Grid.ColumnDefinitions>

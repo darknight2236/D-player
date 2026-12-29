@@ -213,6 +213,8 @@
                         <MenuItem Header="加入歌单…" Click="AddAlbumToPlaylist_Click"/>
                         <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
                         <MenuItem Header="扫描专辑响度" Click="ScanReplayGainFromLibrary_Click"/>
+                        <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
+                        <MenuItem Header="在资源管理器中显示" Click="RevealAlbumFromLibrary_Click"/>
                     </ContextMenu>
                 </StackPanel.ContextMenu>
                 <Grid Width="140" Height="140" HorizontalAlignment="Center">

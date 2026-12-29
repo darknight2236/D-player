@@ -9,6 +9,7 @@ using System.Windows.Threading;
 using DPlayer.Models;
 using DPlayer.Services;
 using DPlayer.ViewModels;
+using DPlayer.Views.Dialogs;
 using MediaTrack = DPlayer.Models.Track;
 
 namespace DPlayer.Views.Controls;
@@ -396,6 +397,32 @@ public partial class LibrarySearchView : UserControl
         if (request is { Groups.Count: > 0 })
             ReplayGainScanRequested?.Invoke(request);
     }
+
+    private void RevealAlbumInExplorer_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is LibraryAlbum album)
+            TrackPropertiesDialogLauncher.RevealAlbum(Window.GetWindow(this), album.Tracks);
+    }
+
+    private void RevealTrackInExplorer_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is MediaTrack track)
+            TrackPropertiesDialogLauncher.RevealTracks(Window.GetWindow(this), [track], track);
+    }
+
+    private void OpenTrackProperties_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is MediaTrack track)
+            TrackPropertiesDialogLauncher.ShowForSingleTrack(Window.GetWindow(this), track);
+    }
+
+    internal IReadOnlyList<MediaTrack> GetSelectedTracksForShortcut()
+        => SearchResultsList.SelectedItem switch
+        {
+            LibrarySearchRow { Item: MediaTrack track } => [track],
+            LibrarySearchRow { Item: LibraryAlbum album } => album.Tracks,
+            _ => [],
+        };
 
     private static IReadOnlyList<MediaTrack> ResolveTracks(object sender)
         => (sender as FrameworkElement)?.DataContext switch

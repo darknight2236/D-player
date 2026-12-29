@@ -121,6 +121,18 @@
                         Orientation="Horizontal"
                         VerticalAlignment="Center"
                         Margin="0,0,6,0">
+                <Button x:Name="MiniModeButton"
+                        Style="{StaticResource TitleBarCaptionButtonStyle}"
+                        Visibility="Collapsed"
+                        Focusable="False"
+                        Click="MiniMode_Click"
+                        shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                        ToolTip="迷你悬浮窗 (Ctrl+Shift+M)"
+                        AutomationProperties.Name="迷你悬浮窗">
+                    <Path Style="{StaticResource IconPath}" Width="12" Height="12" StrokeThickness="1.5"
+                          Data="{StaticResource Icon.MiniPlayer}"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                </Button>
                 <Button x:Name="MinButton"
                         Style="{StaticResource TitleBarCaptionButtonStyle}"
                         Click="Minimize_Click"

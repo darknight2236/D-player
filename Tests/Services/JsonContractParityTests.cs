@@ -157,6 +157,9 @@ public sealed class JsonContractParityTests
             DesktopLyricsLeft = 240.5,
             DesktopLyricsTop = 820.25,
             DesktopLyricsWidth = 920.0,
+            MiniPlayerAutoOpenOnMinimize = true,
+            MiniPlayerLeft = 1480.5,
+            MiniPlayerTop = 24.75,
         };
 
         var reflectionJson = JsonSerializer.Serialize(settings, Reflection);
@@ -174,6 +177,9 @@ public sealed class JsonContractParityTests
         Assert.Null(legacy.DesktopLyricsLeft);
         Assert.Null(legacy.DesktopLyricsTop);
         Assert.Equal(760.0, legacy.DesktopLyricsWidth);
+        Assert.False(legacy.MiniPlayerAutoOpenOnMinimize);
+        Assert.Null(legacy.MiniPlayerLeft);
+        Assert.Null(legacy.MiniPlayerTop);
     }
 
     [Fact]

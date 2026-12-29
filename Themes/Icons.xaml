@@ -85,4 +85,8 @@
     <Geometry x:Key="Icon.DesktopLyrics">M4,5 H20 A2,2 0 0 1 22,7 V17 A2,2 0 0 1 20,19 H4 A2,2 0 0 1 2,17 V7 A2,2 0 0 1 4,5 Z M6,10 H18 M8,14 H16</Geometry>
     <Geometry x:Key="Icon.Lock">M5,11 H19 A2,2 0 0 1 21,13 V20 A2,2 0 0 1 19,22 H5 A2,2 0 0 1 3,20 V13 A2,2 0 0 1 5,11 Z M7,11 V7 A5,5 0 0 1 17,7 V11</Geometry>
     <Geometry x:Key="Icon.Unlock">M5,11 H19 A2,2 0 0 1 21,13 V20 A2,2 0 0 1 19,22 H5 A2,2 0 0 1 3,20 V13 A2,2 0 0 1 5,11 Z M7,11 V7 A5,5 0 0 1 16.9,6</Geometry>
+
+    <!-- Phase 46：迷你悬浮窗画中画入口与展开还原图标（24x24 Lucide 风格） -->
+    <Geometry x:Key="Icon.MiniPlayer">M21,9 V6 A2,2 0 0 0 19,4 H4 A2,2 0 0 0 2,6 V16 A2,2 0 0 0 4,18 H8 M14,13 H20 A2,2 0 0 1 22,15 V19 A2,2 0 0 1 20,21 H14 A2,2 0 0 1 12,19 V15 A2,2 0 0 1 14,13 Z</Geometry>
+    <Geometry x:Key="Icon.ExpandWindow">M15,4 H20 V9 M9,20 H4 V15 M20,4 L13.5,10.5 M4,20 L10.5,13.5</Geometry>
 </ResourceDictionary>

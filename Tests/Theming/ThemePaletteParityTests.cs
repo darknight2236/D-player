@@ -86,7 +86,14 @@ public sealed class ThemePaletteParityTests
         "DesktopLyricsHoverBorderBrush",
         "DesktopLyricsToolbarBackground",
         "DesktopLyricsToolbarBorderBrush",
-        "DesktopLyricsUnlockHoverBrush"
+        "DesktopLyricsUnlockHoverBrush",
+
+        // Mini player
+        "MiniPlayerSurfaceBackground",
+        "MiniPlayerBorderBrush",
+        "MiniPlayerOuterShadowBrush",
+        "MiniPlayerInnerShadowBrush",
+        "MiniPlayerHudBackground"
     ];
 
     private static readonly Regex StaticResourceRegex = new(

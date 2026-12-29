@@ -144,4 +144,15 @@ public sealed record AppSettings
 
     /// <summary>桌面歌词上次保存的窗口宽度（DIP）。</summary>
     public double DesktopLyricsWidth { get; init; } = DesktopLyricsLayoutPolicy.DefaultWidth;
+
+    // ====== Phase 46: 琉璃迷你悬浮窗 ======
+
+    /// <summary>最小化主窗口时是否自动切换为迷你悬浮窗（默认关闭）。</summary>
+    public bool MiniPlayerAutoOpenOnMinimize { get; init; } = false;
+
+    /// <summary>迷你悬浮窗上次保存的外框左上角 X 坐标（DIP）；null 表示停靠主屏工作区右上角默认位置。</summary>
+    public double? MiniPlayerLeft { get; init; }
+
+    /// <summary>迷你悬浮窗上次保存的外框左上角 Y 坐标（DIP）；null 表示停靠主屏工作区右上角默认位置。</summary>
+    public double? MiniPlayerTop { get; init; }
 }

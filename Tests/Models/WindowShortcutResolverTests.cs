@@ -233,4 +233,31 @@ public sealed class WindowShortcutResolverTests
         Assert.Equal(WindowShortcutAction.None,
             WindowShortcutResolver.Resolve(ShortcutKey.D, ShortcutModifiers.Control, DefaultContext(isBlockedByModalOrMenu: true)));
     }
+
+    [Fact]
+    public void Resolve_MiniPlayerShortcut_HandlesCtrlShiftMWithRepeatModalTextFocusAndModifierIsolation()
+    {
+        const ShortcutModifiers ctrlShift = ShortcutModifiers.Control | ShortcutModifiers.Shift;
+
+        Assert.Equal(WindowShortcutAction.EnterMiniPlayer,
+            WindowShortcutResolver.Resolve(ShortcutKey.M, ctrlShift, DefaultContext()));
+        Assert.Equal(WindowShortcutAction.EnterMiniPlayer,
+            WindowShortcutResolver.Resolve(ShortcutKey.M, ctrlShift, DefaultContext(isTextInputFocused: true)));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.M, ctrlShift, DefaultContext(isRepeat: true)));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.M, ctrlShift, DefaultContext(isBlockedByModalOrMenu: true)));
+
+        // Non-matching Shift / Alt combos remain None so list multi-select and system shortcuts are untouched.
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.Space, ShortcutModifiers.Shift, DefaultContext()));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.Left, ShortcutModifiers.Shift, DefaultContext()));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.M, ShortcutModifiers.Alt, DefaultContext()));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.M, ShortcutModifiers.Shift, DefaultContext()));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.M, ctrlShift | ShortcutModifiers.Alt, DefaultContext()));
+    }
 }

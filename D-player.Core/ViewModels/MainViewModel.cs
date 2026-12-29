@@ -93,6 +93,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         NowPlayingSession.StateChanged += OnNowPlayingStateChanged;
         DesktopLyrics = new DesktopLyricsSessionController(_settings);
         DesktopLyrics.StateChanged += OnDesktopLyricsStateChanged;
+        MiniPlayer = new MiniPlayerSessionController(_settings);
+        MiniPlayer.StateChanged += OnMiniPlayerStateChanged;
     }
 
     public void ShowLibrary(LibraryPage page)
@@ -134,7 +136,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         OnPropertyChanged(nameof(IsNowPlayingOpen));
         OnPropertyChanged(nameof(NowPlayingOpenMode));
         OnPropertyChanged(nameof(IsNowPlayingFullscreen));
-        DesktopLyrics.SetSuppressedByNowPlaying(NowPlayingSession.IsOpen);
+        SyncDesktopLyricsSuppression();
     }
 
     // —— Phase 36: 统一传输门面（快捷键 / SMTC / 托盘菜单共用） ——
@@ -281,6 +283,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         {
             ApplyNowPlayingAutoOpenSettings(settings.NowPlayingAutoOpenEnabled, settings.NowPlayingAutoOpenIdleSeconds);
             DesktopLyrics.Initialize(settings);
+            MiniPlayer.Initialize(settings);
         }
 
         RestoreLibraryView(settings);
@@ -468,6 +471,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         Playlists.StateChanged -= OnPlaylistsStateChanged;
         NowPlayingSession.StateChanged -= OnNowPlayingStateChanged;
         DesktopLyrics.StateChanged -= OnDesktopLyricsStateChanged;
+        MiniPlayer.StateChanged -= OnMiniPlayerStateChanged;
         _saveCts?.Cancel();
 
         // 等任何 in-flight SaveAfterDelayAsync 收尾, 否则它的旧快照会在我们写完后覆盖。

@@ -57,6 +57,7 @@ public enum WindowShortcutAction
     TogglePlayQueue,
     ClosePlayQueue,
     ToggleDesktopLyrics,
+    EnterMiniPlayer,
     ToggleNowPlaying,
     ToggleNowPlayingFullscreen,
     CloseNowPlaying,
@@ -73,8 +74,8 @@ public static class WindowShortcutResolver
         if (context.IsBlockedByModalOrMenu)
             return WindowShortcutAction.None;
 
-        // 仅接受精确修饰键集合（无修饰或纯 Control），避免劫持 ListBox Shift/Ctrl+Space 多选及系统 Alt 组合键
-        if (modifiers is not (ShortcutModifiers.None or ShortcutModifiers.Control))
+        // 仅接受精确修饰键集合（无修饰、纯 Control 或 Control+Shift），避免劫持 ListBox Shift/Ctrl+Space 多选及系统 Alt 组合键
+        if (modifiers is not (ShortcutModifiers.None or ShortcutModifiers.Control or (ShortcutModifiers.Control | ShortcutModifiers.Shift)))
             return WindowShortcutAction.None;
 
         return (key, modifiers) switch
@@ -139,6 +140,11 @@ public static class WindowShortcutResolver
                     ? WindowShortcutAction.None
                     : WindowShortcutAction.ToggleDesktopLyrics,
 
+            (ShortcutKey.M, ShortcutModifiers.Control | ShortcutModifiers.Shift) =>
+                context.IsRepeat
+                    ? WindowShortcutAction.None
+                    : WindowShortcutAction.EnterMiniPlayer,
+
             (ShortcutKey.I, ShortcutModifiers.Control) =>
                 context.IsRepeat
                     ? WindowShortcutAction.None
@@ -194,6 +200,7 @@ public static class WindowShortcutCatalog
             [
                 new("Ctrl + F", "聚焦音乐库搜索框", [WindowShortcutAction.FocusLibrarySearch]),
                 new("Ctrl + D", "开启 / 关闭桌面歌词", [WindowShortcutAction.ToggleDesktopLyrics]),
+                new("Ctrl + Shift + M", "切换迷你悬浮窗", [WindowShortcutAction.EnterMiniPlayer]),
                 new("Ctrl + L", "打开 / 收起正在播放队列", [WindowShortcutAction.TogglePlayQueue]),
                 new("Ctrl + I", "打开 / 收起沉浸播放页", [WindowShortcutAction.ToggleNowPlaying]),
                 new("F11", "沉浸播放页真全屏切换", [WindowShortcutAction.ToggleNowPlayingFullscreen]),

@@ -189,4 +189,21 @@
     <SolidColorBrush x:Key="DesktopLyricsToolbarBackground"  Color="#CC161830"/>
     <SolidColorBrush x:Key="DesktopLyricsToolbarBorderBrush" Color="#3DFFFFFF"/>
     <SolidColorBrush x:Key="DesktopLyricsUnlockHoverBrush"   Color="#E0242848"/>
+
+    <!-- Phase 46：琉璃迷你悬浮窗分层表面、高光描边、无位图柔影与滚轮音量胶囊 -->
+    <LinearGradientBrush x:Key="MiniPlayerSurfaceBackground" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#DC1A1D35" Offset="0.0"/>
+        <GradientStop Color="#E6131528" Offset="0.55"/>
+        <GradientStop Color="#EB0E1020" Offset="1.0"/>
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="MiniPlayerBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#42FFFFFF" Offset="0.0"/>
+        <GradientStop Color="#22D8CCFF" Offset="0.45"/>
+        <GradientStop Color="#18FFFFFF" Offset="1.0"/>
+    </LinearGradientBrush>
+
+    <SolidColorBrush x:Key="MiniPlayerOuterShadowBrush" Color="#2405060E"/>
+    <SolidColorBrush x:Key="MiniPlayerInnerShadowBrush" Color="#4205060E"/>
+    <SolidColorBrush x:Key="MiniPlayerHudBackground"    Color="#E6181B34"/>
 </ResourceDictionary>

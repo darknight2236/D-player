@@ -321,12 +321,27 @@ public partial class PlaylistsSidebarView : UserControl
                     menuItem.Header = count <= 1 ? "扫描歌单响度" : "扫描所选歌单响度";
                     menuItem.IsEnabled = hasAnyTracks;
                     break;
+                case "RevealFolder":
+                    menuItem.Visibility = count == 1 && selected[0].HasSourceFolder
+                        ? Visibility.Visible
+                        : Visibility.Collapsed;
+                    break;
                 case "Delete":
                     menuItem.Header = count <= 1 ? "删除歌单" : $"删除选中的 {count} 个歌单";
                     menuItem.IsEnabled = count > 0;
                     break;
             }
         }
+    }
+
+    private void RevealPlaylistFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var selected = ResolveContextTargets(sender as FrameworkElement);
+        if (selected.Count != 1
+            || selected[0] is not { HasSourceFolder: true } playlist)
+            return;
+
+        TrackPropertiesDialogLauncher.RevealFolder(Window.GetWindow(this), playlist.SourceFolder);
     }
 
     private void EditSmartPlaylistRule_Click(object sender, RoutedEventArgs e)

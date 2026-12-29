@@ -272,6 +272,7 @@
                                              Opened="PlaylistContextMenu_Opened">
                                     <MenuItem Tag="EditSmartRule" Header="编辑智能规则…" Click="EditSmartPlaylistRule_Click"/>
                                     <MenuItem Tag="ScanReplayGain" Header="扫描歌单响度" Click="ScanPlaylistReplayGain_Click"/>
+                                    <MenuItem Tag="RevealFolder" Header="在资源管理器中显示" Click="RevealPlaylistFolder_Click"/>
                                     <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
                                     <MenuItem Tag="Delete" Header="删除歌单" Click="DeleteSelectedPlaylists_Click"/>
                                 </ContextMenu>

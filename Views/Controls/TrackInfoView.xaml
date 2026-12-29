@@ -240,6 +240,16 @@
                 </MultiDataTrigger>
             </Style.Triggers>
         </Style>
+
+        <!-- 展开态与收起态头部共享的曲目右键菜单 -->
+        <ContextMenu x:Key="TrackHeaderContextMenu"
+                     Style="{StaticResource DarkContextMenuStyle}">
+            <MenuItem Header="在资源管理器中显示"
+                      Click="RevealCurrentTrackInExplorer_Click"/>
+            <MenuItem Header="曲目属性…"
+                      InputGestureText="Alt+Enter"
+                      Click="ShowCurrentTrackProperties_Click"/>
+        </ContextMenu>
     </UserControl.Resources>
 
     <Border Background="{DynamicResource RightPaneBackground}"
@@ -310,7 +320,12 @@
                             </Style.Triggers>
                         </Style>
                     </ScrollViewer.Style>
-                    <StackPanel VerticalAlignment="Top" HorizontalAlignment="Stretch" Margin="0,16,0,6">
+                    <StackPanel VerticalAlignment="Top"
+                                HorizontalAlignment="Stretch"
+                                Margin="0,16,0,6"
+                                Background="Transparent"
+                                ContextMenu="{StaticResource TrackHeaderContextMenu}"
+                                ContextMenuOpening="TrackHeader_ContextMenuOpening">
                         <!-- 封面容器：Viewbox 自适应缩放，收起按钮固定尺寸悬浮右上角 -->
                         <Grid x:Name="ExpandedCoverContainer"
                               MaxWidth="250"
@@ -494,7 +509,12 @@
                 </ScrollViewer>
 
                 <!-- 收起态头部：40×40 圆角封面 + 曲名/副信息 + 右对齐展开按钮 -->
-                <Grid x:Name="CollapsedHeaderGrid" Grid.Row="0" Margin="12,12,12,8">
+                <Grid x:Name="CollapsedHeaderGrid"
+                      Grid.Row="0"
+                      Margin="12,12,12,8"
+                      Background="Transparent"
+                      ContextMenu="{StaticResource TrackHeaderContextMenu}"
+                      ContextMenuOpening="TrackHeader_ContextMenuOpening">
                     <Grid.Style>
                         <Style TargetType="Grid">
                             <Setter Property="Visibility" Value="Collapsed"/>

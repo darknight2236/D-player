@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using DPlayer.Models;
 using DPlayer.ViewModels;
+using DPlayer.Views.Dialogs;
 using DPlayer.Views.Theming;
 
 namespace DPlayer.Views.Controls;
@@ -129,6 +130,28 @@ public partial class TrackInfoView : UserControl
 
     private void CoverHitTarget_Click(object sender, RoutedEventArgs e)
         => (Window.GetWindow(this)?.DataContext as MainViewModel)?.OpenNowPlayingManual();
+
+    private void TrackHeader_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (_vm?.CurrentTrack is null)
+            e.Handled = true;
+    }
+
+    private void RevealCurrentTrackInExplorer_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm?.CurrentTrack is not { } track)
+            return;
+
+        TrackPropertiesDialogLauncher.RevealTracks(Window.GetWindow(this), [track], track);
+    }
+
+    private void ShowCurrentTrackProperties_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm?.CurrentTrack is not { } track)
+            return;
+
+        TrackPropertiesDialogLauncher.ShowForSingleTrack(Window.GetWindow(this), track);
+    }
 
     private void UpdateExpandedHeaderMaxHeight()
     {

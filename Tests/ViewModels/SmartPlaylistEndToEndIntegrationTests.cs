@@ -343,15 +343,18 @@ public sealed class SmartPlaylistEndToEndIntegrationTests : IDisposable
         Assert.Equal("PlaylistContextMenu_Opened", (string?)contextMenu.Attribute("Opened"));
 
         var menuItems = contextMenu.Elements(p + "MenuItem").ToList();
-        Assert.Equal(3, menuItems.Count);
+        Assert.Equal(4, menuItems.Count);
         Assert.Equal("EditSmartRule", (string?)menuItems[0].Attribute("Tag"));
         Assert.Equal("编辑智能规则…", (string?)menuItems[0].Attribute("Header"));
         Assert.Equal("EditSmartPlaylistRule_Click", (string?)menuItems[0].Attribute("Click"));
         Assert.Equal("ScanReplayGain", (string?)menuItems[1].Attribute("Tag"));
         Assert.Equal("扫描歌单响度", (string?)menuItems[1].Attribute("Header"));
-        Assert.Equal("Delete", (string?)menuItems[2].Attribute("Tag"));
-        Assert.Equal("删除歌单", (string?)menuItems[2].Attribute("Header"));
-        Assert.Equal("DeleteSelectedPlaylists_Click", (string?)menuItems[2].Attribute("Click"));
+        Assert.Equal("RevealFolder", (string?)menuItems[2].Attribute("Tag"));
+        Assert.Equal("在资源管理器中显示", (string?)menuItems[2].Attribute("Header"));
+        Assert.Equal("RevealPlaylistFolder_Click", (string?)menuItems[2].Attribute("Click"));
+        Assert.Equal("Delete", (string?)menuItems[3].Attribute("Tag"));
+        Assert.Equal("删除歌单", (string?)menuItems[3].Attribute("Header"));
+        Assert.Equal("DeleteSelectedPlaylists_Click", (string?)menuItems[3].Attribute("Click"));
     }
 
     [Fact]

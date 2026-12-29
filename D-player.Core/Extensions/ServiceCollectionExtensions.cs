@@ -62,6 +62,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IPlayHistoryStore, JsonPlayHistoryStore>();
         services.AddSingleton<IPlayHistoryService, PlayHistoryService>();
 
+        // Phase 47: 按需只读曲目属性检视与资源管理器文件定位规划服务
+        services.AddSingleton<ITrackInspectorService, TrackInspectorService>();
+
         // Phase 10: 库扫描 + 元数据缓存
         services.AddSingleton<ILibraryScannerService, LibraryScannerService>();
         services.AddSingleton<ILibraryCache, JsonLibraryCache>();

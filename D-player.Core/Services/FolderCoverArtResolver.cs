@@ -2,6 +2,9 @@ using System.IO;
 
 namespace DPlayer.Services;
 
+/// <summary>外部目录封面命中结果（归一化完整路径与原始图片字节）。</summary>
+internal readonly record struct ExternalCoverMatch(string FilePath, byte[] Bytes);
+
 /// <summary>
 /// 目录级外部封面回落加载器（仅扫描音频所在当前目录，绝不向上遍历父目录）。
 /// 按文件名优先级（可选 CUE 同名优先，其次常见封面名）与后缀优先级查找首个 &lt;= 10 MB 的图片。
@@ -26,6 +29,9 @@ internal static class FolderCoverArtResolver
         new(Extensions, StringComparer.OrdinalIgnoreCase);
 
     public static byte[]? TryLoad(string audioFilePath, string? cueFilePath = null)
+        => TryResolveMatch(audioFilePath, cueFilePath)?.Bytes;
+
+    internal static ExternalCoverMatch? TryResolveMatch(string audioFilePath, string? cueFilePath = null)
     {
         if (string.IsNullOrWhiteSpace(audioFilePath))
             return null;
@@ -50,7 +56,7 @@ internal static class FolderCoverArtResolver
 
                     var bytes = TryReadImageFile(imagePath);
                     if (bytes is not null)
-                        return bytes;
+                        return new ExternalCoverMatch(Path.GetFullPath(imagePath), bytes);
                 }
             }
 

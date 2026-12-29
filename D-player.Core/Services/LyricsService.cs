@@ -12,6 +12,18 @@ using DPlayer.Services.PlaylistFiles;
 
 namespace DPlayer.Services;
 
+/// <summary>本地歌词命中来源检视快照（同源复用 <see cref="LyricsService"/> 四级查找规则）。</summary>
+internal readonly record struct LyricsSourceInspection(
+    LyricsSource Source,
+    LyricsKind Kind,
+    int LineCount,
+    bool HasTranslation,
+    string? SidecarFilePath,
+    bool IsFromConfiguredLyricsFolder)
+{
+    public static LyricsSourceInspection None => new(LyricsSource.None, LyricsKind.None, 0, false, null, false);
+}
+
 /// <summary>
 /// 纯本地歌词加载实现：同目录外部 .lrc → 自定义 <c>LyricsFolders</c>（精确同名 / 艺术家-曲名 /
 /// 曲名-艺术家 / 曲名，复用 <see cref="PlaylistFileEncoding.Decode"/> 编码探测，限额 2 MB）
@@ -43,25 +55,60 @@ public sealed partial class LyricsService : ILyricsService
     public Task<LyricsDocument> LoadAsync(string audioFilePath, CancellationToken ct = default)
         => Task.Run(() => LoadCoreAsync(audioFilePath, ct), ct);
 
+    internal Task<LyricsSourceInspection> InspectAsync(string audioFilePath, CancellationToken ct = default)
+        => Task.Run(() => InspectCoreAsync(audioFilePath, ct), ct);
+
     private async Task<LyricsDocument> LoadCoreAsync(string audioFilePath, CancellationToken ct)
+    {
+        var resolved = await ResolveCoreAsync(audioFilePath, ct).ConfigureAwait(false);
+        return resolved.Document;
+    }
+
+    private async Task<LyricsSourceInspection> InspectCoreAsync(string audioFilePath, CancellationToken ct)
+    {
+        var resolved = await ResolveCoreAsync(audioFilePath, ct).ConfigureAwait(false);
+        if (!resolved.Document.HasLyrics)
+            return LyricsSourceInspection.None;
+
+        bool hasTranslation = false;
+        foreach (var line in resolved.Document.Lines)
+        {
+            if (line.HasSecondaryText)
+            {
+                hasTranslation = true;
+                break;
+            }
+        }
+
+        bool isSidecar = resolved.Document.Source == LyricsSource.SidecarLrc;
+        return new LyricsSourceInspection(
+            Source: resolved.Document.Source,
+            Kind: resolved.Document.Kind,
+            LineCount: resolved.Document.Lines.Count,
+            HasTranslation: hasTranslation,
+            SidecarFilePath: isSidecar ? resolved.SidecarFilePath : null,
+            IsFromConfiguredLyricsFolder: isSidecar && resolved.IsFromConfiguredLyricsFolder);
+    }
+
+    private async Task<ResolvedLyrics> ResolveCoreAsync(string audioFilePath, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
 
         if (string.IsNullOrWhiteSpace(audioFilePath))
-            return LyricsDocument.Empty;
+            return ResolvedLyrics.Empty;
 
         if (TrackLocator.TryParseCueTrack(audioFilePath, out _, out _))
-            return await LoadCueTrackLyricsAsync(audioFilePath, ct).ConfigureAwait(false);
+            return await ResolveCueTrackLyricsAsync(audioFilePath, ct).ConfigureAwait(false);
 
         // 优先级 1：同目录精确同名 <audioStem>.lrc（快路径，无需打开 ATL 或读配置）
         var exactPath = Path.ChangeExtension(audioFilePath, ".lrc");
         var exactSidecar = TryLoadSidecarFile(exactPath, audioFilePath, ct);
         if (exactSidecar.HasLyrics)
-            return exactSidecar;
+            return ResolvedLyrics.FromSidecar(exactSidecar, exactPath, isFromConfiguredFolder: false);
 
         ct.ThrowIfCancellationRequested();
         if (!File.Exists(audioFilePath))
-            return LyricsDocument.Empty;
+            return ResolvedLyrics.Empty;
 
         // 只打开一次 ATL.Track，同时用于候选文件名标签与末尾内嵌歌词回落
         var atlTrack = TryOpenAtlTrack(audioFilePath, ct);
@@ -78,8 +125,8 @@ public sealed partial class LyricsService : ILyricsService
                 atlTrack.Artist,
                 includeExactStem: false);
             var matched = TryLoadFirstValid(sameDirCandidates, audioFilePath, ct);
-            if (matched.HasLyrics)
-                return matched;
+            if (matched.Document.HasLyrics)
+                return ResolvedLyrics.FromSidecar(matched.Document, matched.FilePath!, isFromConfiguredFolder: false);
         }
 
         // 优先级 3：设置中配置的外部歌词目录（按顺序查精确同名 + 元数据候选）
@@ -94,18 +141,21 @@ public sealed partial class LyricsService : ILyricsService
                 atlTrack?.Artist,
                 includeExactStem: true);
             var matched = TryLoadFirstValid(folderCandidates, audioFilePath, ct);
-            if (matched.HasLyrics)
-                return matched;
+            if (matched.Document.HasLyrics)
+                return ResolvedLyrics.FromSidecar(matched.Document, matched.FilePath!, isFromConfiguredFolder: true);
         }
 
         // 优先级 4：回落到音频内嵌歌词标签
         if (atlTrack is null)
-            return LyricsDocument.Empty;
+            return ResolvedLyrics.Empty;
 
         ct.ThrowIfCancellationRequested();
         try
         {
-            return LyricsParser.ParseEmbedded(atlTrack.Lyrics);
+            var embedded = LyricsParser.ParseEmbedded(atlTrack.Lyrics);
+            return embedded.HasLyrics
+                ? new ResolvedLyrics(embedded, SidecarFilePath: null, IsFromConfiguredLyricsFolder: false)
+                : ResolvedLyrics.Empty;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -114,18 +164,18 @@ public sealed partial class LyricsService : ILyricsService
         catch (Exception ex)
         {
             Trace.TraceWarning($"Failed to parse embedded lyrics for '{audioFilePath}': {ex.Message}");
-            return LyricsDocument.Empty;
+            return ResolvedLyrics.Empty;
         }
     }
 
-    private async Task<LyricsDocument> LoadCueTrackLyricsAsync(string virtualTrackPath, CancellationToken ct)
+    private async Task<ResolvedLyrics> ResolveCueTrackLyricsAsync(string virtualTrackPath, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (!_cueCache.TrackExists(virtualTrackPath))
-            return LyricsDocument.Empty;
+            return ResolvedLyrics.Empty;
 
         if (!_cueCache.TryGetTrack(virtualTrackPath, out _, out var entry) || entry is null)
-            return LyricsDocument.Empty;
+            return ResolvedLyrics.Empty;
 
         var cueDirectory = TrackLocator.GetDirectory(virtualTrackPath);
         if (!string.IsNullOrWhiteSpace(cueDirectory))
@@ -137,8 +187,8 @@ public sealed partial class LyricsService : ILyricsService
                 entry.Artist,
                 includeExactStem: false);
             var matched = TryLoadFirstValid(sameDirCandidates, virtualTrackPath, ct);
-            if (matched.HasLyrics)
-                return matched;
+            if (matched.Document.HasLyrics)
+                return ResolvedLyrics.FromSidecar(matched.Document, matched.FilePath!, isFromConfiguredFolder: false);
         }
 
         var extraFolders = await LoadNormalizedLyricsFoldersAsync(cueDirectory, ct).ConfigureAwait(false);
@@ -152,12 +202,12 @@ public sealed partial class LyricsService : ILyricsService
                 entry.Artist,
                 includeExactStem: false);
             var matched = TryLoadFirstValid(folderCandidates, virtualTrackPath, ct);
-            if (matched.HasLyrics)
-                return matched;
+            if (matched.Document.HasLyrics)
+                return ResolvedLyrics.FromSidecar(matched.Document, matched.FilePath!, isFromConfiguredFolder: true);
         }
 
         // 整轨音频内嵌歌词通常属于整张专辑而非单个分轨，刻意跳过回落。
-        return LyricsDocument.Empty;
+        return ResolvedLyrics.Empty;
     }
 
     private async Task<IReadOnlyList<string>> LoadNormalizedLyricsFoldersAsync(
@@ -202,7 +252,7 @@ public sealed partial class LyricsService : ILyricsService
         }
     }
 
-    private static LyricsDocument TryLoadFirstValid(
+    private static (LyricsDocument Document, string? FilePath) TryLoadFirstValid(
         IReadOnlyList<string> candidatePaths,
         string audioFilePath,
         CancellationToken ct)
@@ -212,10 +262,10 @@ public sealed partial class LyricsService : ILyricsService
             ct.ThrowIfCancellationRequested();
             var sidecar = TryLoadSidecarFile(candidatePath, audioFilePath, ct);
             if (sidecar.HasLyrics)
-                return sidecar;
+                return (sidecar, candidatePath);
         }
 
-        return LyricsDocument.Empty;
+        return (LyricsDocument.Empty, null);
     }
 
     private static ATL.Track? TryOpenAtlTrack(string audioFilePath, CancellationToken ct)
@@ -405,5 +455,19 @@ public sealed partial class LyricsService : ILyricsService
         Underscore,
         Remove,
         FullWidth,
+    }
+
+    private readonly record struct ResolvedLyrics(
+        LyricsDocument Document,
+        string? SidecarFilePath,
+        bool IsFromConfiguredLyricsFolder)
+    {
+        public static ResolvedLyrics Empty => new(LyricsDocument.Empty, null, false);
+
+        public static ResolvedLyrics FromSidecar(
+            LyricsDocument document,
+            string sidecarPath,
+            bool isFromConfiguredFolder)
+            => new(document, Path.GetFullPath(sidecarPath), isFromConfiguredFolder);
     }
 }

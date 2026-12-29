@@ -29,6 +29,9 @@
                         <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
                         <MenuItem Tag="ScanSelected" Header="扫描曲目响度" Click="ScanReplayGain_Click"/>
                         <MenuItem Tag="ScanAlbum" Header="扫描整张专辑响度" Click="ScanCurrentAlbumReplayGain_Click"/>
+                        <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
+                        <MenuItem Header="在资源管理器中显示" Click="RevealTrackInExplorer_Click"/>
+                        <MenuItem Header="曲目属性…" InputGestureText="Alt+Enter" Click="OpenTrackProperties_Click"/>
                     </ContextMenu>
                 </Grid.ContextMenu>
                 <Grid.ColumnDefinitions>
@@ -84,6 +87,8 @@
                     <MenuItem Header="加入歌单…" Click="AddAlbumToPlaylist_Click"/>
                     <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
                     <MenuItem Header="扫描专辑响度" Click="ScanReplayGain_Click"/>
+                    <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
+                    <MenuItem Header="在资源管理器中显示" Click="RevealSelectedAlbumInExplorer_Click"/>
                 </ContextMenu>
             </Border.ContextMenu>
             <Grid>

@@ -10,10 +10,11 @@
         <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
         <converters:TimeSpanToStringConverter x:Key="TimeSpanToString"/>
 
-        <!-- 抽屉内行样式：复用圆角玻璃行，无虚线焦点框 -->
+        <!-- 抽屉内行样式：复用圆角玻璃行，无虚线焦点框，右键不塌多选，内边距由模板根 Border 承担以覆盖整行命中区 -->
         <Style x:Key="DrawerRowItemStyle" TargetType="ListBoxItem" BasedOn="{StaticResource GlassListRowItemStyle}">
             <Setter Property="Margin" Value="8,1"/>
-            <Setter Property="Padding" Value="8,5"/>
+            <Setter Property="Padding" Value="0"/>
+            <EventSetter Event="PreviewMouseRightButtonDown" Handler="UpNextListItem_PreviewMouseRightButtonDown"/>
         </Style>
 
         <!-- 抽屉内底层列表行样式：右键不塌多选，支持当前播放行高亮，内边距由模板根 Border 承担以覆盖整行命中区 -->
@@ -184,6 +185,12 @@
                                 BorderBrush="{DynamicResource BorderElevationBrush}"
                                 BorderThickness="1"
                                 SnapsToDevicePixels="True">
+                            <Border.ContextMenu>
+                                <ContextMenu Style="{StaticResource DarkContextMenuStyle}">
+                                    <MenuItem Header="在资源管理器中显示" Click="NowPlayingRevealInExplorer_Click"/>
+                                    <MenuItem Header="曲目属性…" InputGestureText="Alt+Enter" Click="NowPlayingProperties_Click"/>
+                                </ContextMenu>
+                            </Border.ContextMenu>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
@@ -296,46 +303,56 @@
                                  Drop="UpNextList_Drop">
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="22"/>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="28"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="PART_IndexText"
-                                                   Grid.Column="0"
-                                                   Style="{StaticResource TabularCaptionText}"
-                                                   HorizontalAlignment="Left"
-                                                   VerticalAlignment="Center"/>
-                                        <StackPanel Grid.Column="1" Margin="2,0,8,0" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Title}"
-                                                       FontFamily="{StaticResource PrimaryFont}"
-                                                       FontSize="12"
-                                                       Foreground="{DynamicResource ForegroundPrimary}"
-                                                       TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding Artist}"
-                                                       FontFamily="{StaticResource PrimaryFont}"
-                                                       FontSize="11"
-                                                       Foreground="{DynamicResource ForegroundSecondary}"
-                                                       TextTrimming="CharacterEllipsis"/>
-                                        </StackPanel>
-                                        <TextBlock Grid.Column="2"
-                                                   Text="{Binding Duration, Converter={StaticResource TimeSpanToString}}"
-                                                   Style="{StaticResource TabularCaptionText}"
-                                                   VerticalAlignment="Center"/>
-                                        <Button Grid.Column="3"
-                                                Margin="6,0,0,0"
-                                                Style="{StaticResource DrawerRemoveRowButtonStyle}"
-                                                ToolTip="移除"
-                                                AutomationProperties.Name="移除插队曲目"
-                                                Click="RemoveUpNextRow_Click">
-                                            <Path Style="{StaticResource IconPath}"
-                                                  Width="9" Height="9"
-                                                  Data="{StaticResource Icon.Close}"
-                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                                        </Button>
-                                    </Grid>
+                                    <Border Background="Transparent" Padding="8,5">
+                                        <Border.ContextMenu>
+                                            <ContextMenu Style="{StaticResource DarkContextMenuStyle}">
+                                                <MenuItem Header="在资源管理器中显示" Click="UpNextRevealInExplorer_Click"/>
+                                                <MenuItem Header="曲目属性…" InputGestureText="Alt+Enter" Click="UpNextProperties_Click"/>
+                                                <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
+                                                <MenuItem Header="移除" Click="UpNextRemove_Click"/>
+                                            </ContextMenu>
+                                        </Border.ContextMenu>
+                                        <Grid Background="Transparent">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="22"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="28"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="PART_IndexText"
+                                                       Grid.Column="0"
+                                                       Style="{StaticResource TabularCaptionText}"
+                                                       HorizontalAlignment="Left"
+                                                       VerticalAlignment="Center"/>
+                                            <StackPanel Grid.Column="1" Margin="2,0,8,0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Title}"
+                                                           FontFamily="{StaticResource PrimaryFont}"
+                                                           FontSize="12"
+                                                           Foreground="{DynamicResource ForegroundPrimary}"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding Artist}"
+                                                           FontFamily="{StaticResource PrimaryFont}"
+                                                           FontSize="11"
+                                                           Foreground="{DynamicResource ForegroundSecondary}"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="2"
+                                                       Text="{Binding Duration, Converter={StaticResource TimeSpanToString}}"
+                                                       Style="{StaticResource TabularCaptionText}"
+                                                       VerticalAlignment="Center"/>
+                                            <Button Grid.Column="3"
+                                                    Margin="6,0,0,0"
+                                                    Style="{StaticResource DrawerRemoveRowButtonStyle}"
+                                                    ToolTip="移除"
+                                                    AutomationProperties.Name="移除插队曲目"
+                                                    Click="RemoveUpNextRow_Click">
+                                                <Path Style="{StaticResource IconPath}"
+                                                      Width="9" Height="9"
+                                                      Data="{StaticResource Icon.Close}"
+                                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
@@ -405,6 +422,9 @@
                                             <ContextMenu Style="{StaticResource DarkContextMenuStyle}">
                                                 <MenuItem Header="下一首播放" Click="CurrentListEnqueueNext_Click"/>
                                                 <MenuItem Header="加入队列末尾" Click="CurrentListEnqueueLast_Click"/>
+                                                <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
+                                                <MenuItem Header="在资源管理器中显示" Click="CurrentListRevealInExplorer_Click"/>
+                                                <MenuItem Header="曲目属性…" InputGestureText="Alt+Enter" Click="CurrentListProperties_Click"/>
                                             </ContextMenu>
                                         </Border.ContextMenu>
                                         <Grid>

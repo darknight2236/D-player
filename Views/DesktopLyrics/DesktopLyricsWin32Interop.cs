@@ -16,6 +16,14 @@ internal static class DesktopLyricsWin32Interop
     internal const int WS_EX_NOACTIVATE = 0x08000000;
     internal const int WM_MOUSEACTIVATE = 0x0021;
     internal const int MA_NOACTIVATE = 3;
+    internal const uint SWP_NOSIZE = 0x0001;
+    internal const uint SWP_NOMOVE = 0x0002;
+    internal const uint SWP_NOZORDER = 0x0004;
+    internal const uint SWP_NOACTIVATE = 0x0010;
+    internal const uint SWP_FRAMECHANGED = 0x0020;
+
+    private const uint SwpExStyleRefreshFlags =
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
 
     private static readonly ConditionalWeakTable<HwndSource, HwndSourceHook> NoActivateHooks = new();
 
@@ -28,6 +36,7 @@ internal static class DesktopLyricsWin32Interop
             if (desired != exStyle)
             {
                 _ = SetWindowLongPtr(hwnd, GWL_EXSTYLE, desired);
+                _ = SetWindowPos(hwnd, 0, 0, 0, 0, 0, SwpExStyleRefreshFlags);
             }
         }
 
@@ -64,6 +73,7 @@ internal static class DesktopLyricsWin32Interop
         if (desired != exStyle)
         {
             _ = SetWindowLongPtr(hwnd, GWL_EXSTYLE, desired);
+            _ = SetWindowPos(hwnd, 0, 0, 0, 0, 0, SwpExStyleRefreshFlags);
         }
     }
 
@@ -147,4 +157,15 @@ internal static class DesktopLyricsWin32Interop
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetWindowRect(nint hWnd, out NativeRect lpRect);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(
+        nint hWnd,
+        nint hWndInsertAfter,
+        int x,
+        int y,
+        int cx,
+        int cy,
+        uint uFlags);
 }

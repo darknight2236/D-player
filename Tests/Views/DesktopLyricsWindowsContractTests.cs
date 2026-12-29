@@ -161,6 +161,11 @@ public sealed class DesktopLyricsWindowsContractTests
         var unlockCode = File.ReadAllText(Path.Combine(dir, "DesktopLyricsUnlockWindow.xaml.cs"));
         Assert.DoesNotContain("SetClickThrough", unlockCode, StringComparison.Ordinal);
         Assert.DoesNotContain("WS_EX_TRANSPARENT", unlockCode, StringComparison.Ordinal);
+
+        var interopCode = File.ReadAllText(Path.Combine(dir, "DesktopLyricsWin32Interop.cs"));
+        Assert.Contains("SWP_NOACTIVATE", interopCode, StringComparison.Ordinal);
+        Assert.Contains("SWP_FRAMECHANGED", interopCode, StringComparison.Ordinal);
+        Assert.Contains("SetWindowPos", interopCode, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -231,6 +236,7 @@ public sealed class DesktopLyricsWindowsContractTests
         Assert.Equal("Transparent", root.Attribute("Background")?.Value);
         Assert.Equal("True", root.Attribute("Topmost")?.Value);
         Assert.Equal("False", root.Attribute("ShowInTaskbar")?.Value);
+        Assert.Equal("False", root.Attribute("ShowActivated")?.Value);
         Assert.Equal("NoResize", root.Attribute("ResizeMode")?.Value);
         Assert.Equal("False", root.Attribute("Focusable")?.Value);
         Assert.Null(root.Attribute("Owner"));

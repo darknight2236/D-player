@@ -581,11 +581,12 @@
 
             <!-- 顶部居中滚轮音量胶囊 HUD（950 ms 自动淡出） -->
             <Border x:Name="VolumeHudBorder"
+                    Height="22"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Top"
                     Margin="0,6,0,0"
-                    Padding="9,3"
-                    CornerRadius="{StaticResource CornerRadiusPill}"
+                    Padding="9,0"
+                    CornerRadius="11"
                     Background="{DynamicResource MiniPlayerHudBackground}"
                     BorderBrush="{DynamicResource MiniPlayerBorderBrush}"
                     BorderThickness="1"

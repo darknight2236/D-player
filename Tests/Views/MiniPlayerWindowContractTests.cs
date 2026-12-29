@@ -171,9 +171,12 @@ public sealed class MiniPlayerWindowContractTests
             Assert.Equal("False", button.Attribute("Focusable")?.Value);
         }
 
-        // Top-center volume HUD pill.
+        // Top-center volume HUD pill (explicit stadium Height=22 / CornerRadius=11; never CornerRadiusPill=999 which stretches non-square WPF Borders into an ellipse).
         var hudBorder = borders.SingleOrDefault(b => b.Attribute(XamlNs + "Name")?.Value == "VolumeHudBorder");
         Assert.NotNull(hudBorder);
+        Assert.Equal("22", hudBorder.Attribute("Height")?.Value);
+        Assert.Equal("11", hudBorder.Attribute("CornerRadius")?.Value);
+        Assert.DoesNotContain("CornerRadiusPill", hudBorder.Attribute("CornerRadius")?.Value ?? string.Empty, StringComparison.Ordinal);
         Assert.Contains("MiniPlayerHudBackground", hudBorder.Attribute("Background")?.Value ?? string.Empty, StringComparison.Ordinal);
         Assert.Contains(hudBorder.Descendants(PresentationNs + "TextBlock"),
             t => t.Attribute(XamlNs + "Name")?.Value == "VolumePercentText");

@@ -1,0 +1,39 @@
+<!-- Views/Dialogs/MiniPlayerSettingsSection.xaml -->
+<UserControl x:Class="DPlayer.Views.Dialogs.MiniPlayerSettingsSection"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel>
+        <TextBlock Text="迷你悬浮窗"
+                   Style="{StaticResource HeaderText}"
+                   Margin="0,0,0,8"/>
+
+        <Border Style="{StaticResource ElevatedGlassCardBorderStyle}"
+                Padding="16">
+            <StackPanel>
+                <CheckBox x:Name="MiniPlayerAutoOpenCheckBox"
+                          Content="最小化主窗口时自动切换为迷你悬浮窗"
+                          AutomationProperties.Name="最小化主窗口时自动切换为迷你悬浮窗"
+                          Style="{StaticResource FluentToggleCheckBoxStyle}"
+                          Checked="OnPreviewControlChanged"
+                          Unchecked="OnPreviewControlChanged"/>
+
+                <DockPanel Margin="0,12,0,0" LastChildFill="True">
+                    <Button x:Name="ResetMiniPlayerPositionButton"
+                            DockPanel.Dock="Right"
+                            Content="重置默认位置"
+                            AutomationProperties.Name="重置默认位置"
+                            Style="{StaticResource GlassSecondaryButtonStyle}"
+                            Padding="12,6"
+                            VerticalAlignment="Center"
+                            Click="ResetMiniPlayerPositionButton_Click"/>
+                    <TextBlock VerticalAlignment="Center"
+                               TextWrapping="Wrap"
+                               Margin="0,0,12,0"
+                               FontSize="12"
+                               Foreground="{DynamicResource ForegroundSecondary}"
+                               Text="默认停靠于主屏右上角；点击重置后下次打开或预览时归位，取消设置可回滚。"/>
+                </DockPanel>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

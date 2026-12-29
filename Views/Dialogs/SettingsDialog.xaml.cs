@@ -82,6 +82,7 @@ public partial class SettingsDialog : Window
 
         AppearanceSection.PreviewRequested += OnAppearancePreviewRequested;
         DesktopLyricsSection.PreviewRequested += OnDesktopLyricsPreviewRequested;
+        WireMiniPlayerSettings();
 
         LibraryFoldersEditor.FileDialogService = fileDialog;
         LyricsFoldersEditor.FileDialogService = fileDialog;
@@ -171,6 +172,7 @@ public partial class SettingsDialog : Window
                 ResolveMainViewModel()?.DesktopLyrics.RestoreSnapshot(snapshot);
                 _initialDesktopLyricsSnapshot = null;
             }
+            RestoreMiniPlayerSettingsOnCancel();
         }
     }
 
@@ -178,6 +180,7 @@ public partial class SettingsDialog : Window
     {
         AppearanceSection.PreviewRequested -= OnAppearancePreviewRequested;
         DesktopLyricsSection.PreviewRequested -= OnDesktopLyricsPreviewRequested;
+        UnwireMiniPlayerSettings();
         AudioOutputSection.ControlPanelBusyChanged -= OnControlPanelBusyChanged;
         ReplayGainSection.Cleanup();
         base.OnClosed(e);
@@ -230,6 +233,7 @@ public partial class SettingsDialog : Window
             NowPlayingIdleTimeoutComboBox.SelectedValue = NowPlayingIdleCatalog.NormalizeSeconds(settings.NowPlayingAutoOpenIdleSeconds);
             _initialDesktopLyricsSnapshot = ResolveMainViewModel()?.DesktopLyrics.CaptureSnapshot();
             DesktopLyricsSection.Load(settings);
+            LoadMiniPlayerSettings(settings);
 
             SpectrumEnabledCheckBox.IsChecked = settings.SpectrumEnabled;
             SensitivitySlider.Value = settings.SpectrumSensitivity;
@@ -316,6 +320,7 @@ public partial class SettingsDialog : Window
         {
             var appearanceDraft = AppearanceSection.CaptureDraft();
             var desktopLyricsDraft = DesktopLyricsSection.CaptureDraft();
+            var miniPlayerDraft = MiniPlayerSection.CaptureDraft();
             var outputDraft = AudioOutputSection.CaptureDraft();
             var replayGainDraft = ReplayGainSection.CaptureDraft();
             var lyricsFoldersChanged = LyricsFoldersEditor.HasChanges;
@@ -347,6 +352,10 @@ public partial class SettingsDialog : Window
                 DesktopLyricsLeft = desktopLyricsDraft.IsLoaded && desktopLyricsDraft.ResetPosition ? null : s.DesktopLyricsLeft,
                 DesktopLyricsTop = desktopLyricsDraft.IsLoaded && desktopLyricsDraft.ResetPosition ? null : s.DesktopLyricsTop,
                 DesktopLyricsWidth = desktopLyricsDraft.IsLoaded && desktopLyricsDraft.ResetPosition ? DesktopLyricsLayoutPolicy.DefaultWidth : s.DesktopLyricsWidth,
+
+                MiniPlayerAutoOpenOnMinimize = miniPlayerDraft.IsLoaded ? miniPlayerDraft.AutoOpenOnMinimize : s.MiniPlayerAutoOpenOnMinimize,
+                MiniPlayerLeft = miniPlayerDraft.IsLoaded && miniPlayerDraft.ResetPosition ? null : s.MiniPlayerLeft,
+                MiniPlayerTop = miniPlayerDraft.IsLoaded && miniPlayerDraft.ResetPosition ? null : s.MiniPlayerTop,
 
                 SpectrumEnabled = spectrumEnabled,
                 SpectrumSensitivity = spectrumSensitivity,
@@ -380,6 +389,7 @@ public partial class SettingsDialog : Window
                     desktopLyricsDraft.IsEnabled, desktopLyricsDraft.IsLocked, desktopLyricsDraft.FontSize, desktopLyricsDraft.PaletteKey, desktopLyricsDraft.ResetPosition);
                 _initialDesktopLyricsSnapshot = null;
             }
+            ApplySavedMiniPlayerSettings(miniPlayerDraft);
 
             if (replayGainDraft is { } savedRgConfig)
                 _playerViewModel?.ApplyReplayGainSettings(savedRgConfig);

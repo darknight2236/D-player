@@ -260,4 +260,37 @@ public sealed class WindowShortcutResolverTests
         Assert.Equal(WindowShortcutAction.None,
             WindowShortcutResolver.Resolve(ShortcutKey.M, ctrlShift | ShortcutModifiers.Alt, DefaultContext()));
     }
+
+    [Fact]
+    public void Resolve_AltEnterTrackProperties_AllowsDefaultSliderAndButtonContexts_BlocksTextRepeatModalAndOtherAltCombos()
+    {
+        Assert.Equal(WindowShortcutAction.OpenTrackProperties,
+            WindowShortcutResolver.Resolve(ShortcutKey.Enter, ShortcutModifiers.Alt, DefaultContext()));
+        Assert.Equal(WindowShortcutAction.OpenTrackProperties,
+            WindowShortcutResolver.Resolve(ShortcutKey.Enter, ShortcutModifiers.Alt, DefaultContext(isSliderFocused: true)));
+        Assert.Equal(WindowShortcutAction.OpenTrackProperties,
+            WindowShortcutResolver.Resolve(ShortcutKey.Enter, ShortcutModifiers.Alt, DefaultContext(isSpaceConsumerFocused: true)));
+        Assert.Equal(WindowShortcutAction.OpenTrackProperties,
+            WindowShortcutResolver.Resolve(ShortcutKey.Enter, ShortcutModifiers.Alt, DefaultContext(isLibraryViewActive: true)));
+
+        // Guarded focus / state conditions
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.Enter, ShortcutModifiers.Alt, DefaultContext(isTextInputFocused: true)));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.Enter, ShortcutModifiers.Alt, DefaultContext(isRepeat: true)));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.Enter, ShortcutModifiers.Alt, DefaultContext(isBlockedByModalOrMenu: true)));
+
+        // Bare Enter and all other Alt combinations must remain None
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.Enter, ShortcutModifiers.None, DefaultContext()));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.Enter, ShortcutModifiers.Control, DefaultContext()));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.F, ShortcutModifiers.Alt, DefaultContext(isLibraryViewActive: true)));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.Space, ShortcutModifiers.Alt, DefaultContext()));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.Enter, ShortcutModifiers.Alt | ShortcutModifiers.Shift, DefaultContext()));
+    }
 }

@@ -865,11 +865,33 @@
                                 Background="Transparent"
                                 CornerRadius="{StaticResource CornerRadiusSmall}"
                                 Padding="{TemplateBinding Padding}">
-                            <ContentPresenter ContentSource="Header" VerticalAlignment="Center"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ContentPresenter Grid.Column="0"
+                                                  ContentSource="Header"
+                                                  VerticalAlignment="Center"/>
+                                <TextBlock x:Name="gestureText"
+                                           Grid.Column="1"
+                                           Text="{TemplateBinding InputGestureText}"
+                                           FontFamily="{StaticResource MonoFont}"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource ForegroundSecondary}"
+                                           Margin="18,0,0,0"
+                                           VerticalAlignment="Center"/>
+                            </Grid>
                         </Border>
                         <theming:PointerRevealOverlay CornerRadius="{StaticResource CornerRadiusSmall}"/>
                     </Grid>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="InputGestureText" Value="">
+                            <Setter TargetName="gestureText" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
+                        <Trigger Property="InputGestureText" Value="{x:Null}">
+                            <Setter TargetName="gestureText" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
                         <MultiTrigger>
                             <MultiTrigger.Conditions>
                                 <Condition Property="IsHighlighted" Value="True"/>
@@ -879,6 +901,7 @@
                         </MultiTrigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{DynamicResource ForegroundDisabled}"/>
+                            <Setter TargetName="gestureText" Property="Foreground" Value="{DynamicResource ForegroundDisabled}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -930,12 +953,33 @@
                                 Background="{TemplateBinding Background}"
                                 CornerRadius="{StaticResource CornerRadiusSmall}"
                                 Padding="{TemplateBinding Padding}">
-                            <ContentPresenter ContentSource="Header"
-                                              VerticalAlignment="Center"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ContentPresenter Grid.Column="0"
+                                                  ContentSource="Header"
+                                                  VerticalAlignment="Center"/>
+                                <TextBlock x:Name="gestureText"
+                                           Grid.Column="1"
+                                           Text="{TemplateBinding InputGestureText}"
+                                           FontFamily="{StaticResource MonoFont}"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource ForegroundSecondary}"
+                                           Margin="18,0,0,0"
+                                           VerticalAlignment="Center"/>
+                            </Grid>
                         </Border>
                         <theming:PointerRevealOverlay CornerRadius="{StaticResource CornerRadiusSmall}"/>
                     </Grid>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="InputGestureText" Value="">
+                            <Setter TargetName="gestureText" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
+                        <Trigger Property="InputGestureText" Value="{x:Null}">
+                            <Setter TargetName="gestureText" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
                         <MultiTrigger>
                             <MultiTrigger.Conditions>
                                 <Condition Property="IsHighlighted" Value="True"/>
@@ -946,6 +990,7 @@
                         </MultiTrigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{DynamicResource ForegroundDisabled}"/>
+                            <Setter TargetName="gestureText" Property="Foreground" Value="{DynamicResource ForegroundDisabled}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

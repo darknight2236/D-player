@@ -66,6 +66,7 @@ public sealed class WindowShortcutCatalogTests
             "F11",
             "Ctrl + ,",
             "Esc",
+            "Alt + Enter",
             "Enter",
             "Delete",
         ];

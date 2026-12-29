@@ -17,6 +17,7 @@ public enum ShortcutKey
     F11,
     Comma,
     Escape,
+    Enter,
 }
 
 /// <summary>主窗口快捷键关注的修饰键位掩码。</summary>
@@ -61,6 +62,7 @@ public enum WindowShortcutAction
     ToggleNowPlaying,
     ToggleNowPlayingFullscreen,
     CloseNowPlaying,
+    OpenTrackProperties,
 }
 
 /// <summary>纯函数主窗口快捷键决策器：统一键位映射、长按连发过滤与智能焦点避让。</summary>
@@ -74,8 +76,8 @@ public static class WindowShortcutResolver
         if (context.IsBlockedByModalOrMenu)
             return WindowShortcutAction.None;
 
-        // 仅接受精确修饰键集合（无修饰、纯 Control 或 Control+Shift），避免劫持 ListBox Shift/Ctrl+Space 多选及系统 Alt 组合键
-        if (modifiers is not (ShortcutModifiers.None or ShortcutModifiers.Control or (ShortcutModifiers.Control | ShortcutModifiers.Shift)))
+        // 仅接受精确修饰键集合（无修饰、纯 Control、纯 Alt 或 Control+Shift），其中纯 Alt 仅放行 Alt+Enter，其余 Alt 组合键均返回 None
+        if (modifiers is not (ShortcutModifiers.None or ShortcutModifiers.Control or ShortcutModifiers.Alt or (ShortcutModifiers.Control | ShortcutModifiers.Shift)))
             return WindowShortcutAction.None;
 
         return (key, modifiers) switch
@@ -155,6 +157,11 @@ public static class WindowShortcutResolver
                     ? WindowShortcutAction.None
                     : WindowShortcutAction.ToggleNowPlayingFullscreen,
 
+            (ShortcutKey.Enter, ShortcutModifiers.Alt) =>
+                context.IsRepeat || context.IsTextInputFocused
+                    ? WindowShortcutAction.None
+                    : WindowShortcutAction.OpenTrackProperties,
+
             (ShortcutKey.Escape, ShortcutModifiers.None) =>
                 context.IsRepeat
                     ? WindowShortcutAction.None
@@ -206,6 +213,7 @@ public static class WindowShortcutCatalog
                 new("F11", "沉浸播放页真全屏切换", [WindowShortcutAction.ToggleNowPlayingFullscreen]),
                 new("Ctrl + ,", "打开设置", [WindowShortcutAction.OpenSettings]),
                 new("Esc", "关闭队列抽屉 / 退出沉浸播放页 / 清空搜索", [WindowShortcutAction.ClosePlayQueue, WindowShortcutAction.CloseNowPlaying]),
+                new("Alt + Enter", "查看曲目属性", [WindowShortcutAction.OpenTrackProperties]),
                 new("Enter", "打开选中项 / 播放选中曲目", []),
                 new("Delete", "从当前歌单移除选中曲目", []),
             ]),

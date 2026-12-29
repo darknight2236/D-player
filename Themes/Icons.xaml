@@ -89,4 +89,8 @@
     <!-- Phase 46：迷你悬浮窗画中画入口与展开还原图标（24x24 Lucide 风格） -->
     <Geometry x:Key="Icon.MiniPlayer">M21,9 V6 A2,2 0 0 0 19,4 H4 A2,2 0 0 0 2,6 V16 A2,2 0 0 0 4,18 H8 M14,13 H20 A2,2 0 0 1 22,15 V19 A2,2 0 0 1 20,21 H14 A2,2 0 0 1 12,19 V15 A2,2 0 0 1 14,13 Z</Geometry>
     <Geometry x:Key="Icon.ExpandWindow">M15,4 H20 V9 M9,20 H4 V15 M20,4 L13.5,10.5 M4,20 L10.5,13.5</Geometry>
+
+    <!-- Phase 47：曲目属性检视器与复制摘要图标（24x24 Lucide info / copy） -->
+    <Geometry x:Key="Icon.Info">M12,22 A10,10 0 1 0 12,2 A10,10 0 1 0 12,22 Z M12,16 V12 M12,8 H12.01</Geometry>
+    <Geometry x:Key="Icon.Copy">M9,9 H19 A2,2 0 0 1 21,11 V20 A2,2 0 0 1 19,22 H9 A2,2 0 0 1 7,20 V11 A2,2 0 0 1 9,9 Z M5,15 H4 A2,2 0 0 1 2,13 V4 A2,2 0 0 1 4,2 H13 A2,2 0 0 1 15,4 V5</Geometry>
 </ResourceDictionary>

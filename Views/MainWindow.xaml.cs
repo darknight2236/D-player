@@ -56,6 +56,7 @@ public partial class MainWindow : Window
         _fullscreenController = new WindowFullscreenController(this, WindowTitleBar, () => _lastNormalBounds);
         _idleMonitor = new ForegroundIdleMonitor(this, _vm.NowPlayingSession, GetIdleHostState);
         _desktopLyricsHost = new DesktopLyricsWindowHost(_vm);
+        InitializeMiniPlayerHost();
         PreviewKeyDown += MainWindow_PreviewKeyDown;
 
         // 同步加载窗口几何 —— 文件极小，启动期阻塞可忽略
@@ -205,6 +206,7 @@ public partial class MainWindow : Window
             Show();
         if (WindowState == WindowState.Minimized)
             WindowState = _lastNonMinimizedState;
+        NotifyMiniPlayerMainWindowRestored();
 
         var activeModal = OwnedWindows.OfType<Window>().LastOrDefault(w => w.IsVisible);
         var target = activeModal ?? this;
@@ -277,6 +279,7 @@ public partial class MainWindow : Window
             _vm.CloseNowPlaying();
             UpdateLastNormalBounds();
             _vm.Player.SaveLastPlayedState();
+            NotifyMiniPlayerMainWindowHiddenToTray();
             Hide();
             return;
         }
@@ -313,6 +316,7 @@ public partial class MainWindow : Window
             _vmPropertySubscribed = false;
         }
 
+        DisposeMiniPlayerHost();
         _desktopLyricsHost?.Dispose();
         _desktopLyricsHost = null;
         _trayHost?.Dispose();
@@ -550,6 +554,7 @@ public partial class MainWindow : Window
             case WindowShortcutAction.ToggleDesktopLyrics:
                 _vm.ToggleDesktopLyrics();
                 break;
+            case WindowShortcutAction.EnterMiniPlayer: _vm.EnterMiniPlayer(); break;
             case WindowShortcutAction.ToggleNowPlaying:
                 _vm.ToggleNowPlaying();
                 break;

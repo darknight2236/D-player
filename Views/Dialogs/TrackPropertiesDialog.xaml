@@ -1,0 +1,474 @@
+<!-- Views/Dialogs/TrackPropertiesDialog.xaml -->
+<Window x:Class="DPlayer.Views.Dialogs.TrackPropertiesDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:controls="clr-namespace:DPlayer.Views.Controls"
+        xmlns:theming="clr-namespace:DPlayer.Views.Theming"
+        Title="曲目属性"
+        Width="460" Height="540"
+        WindowStartupLocation="CenterOwner"
+        WindowStyle="SingleBorderWindow"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        Background="{DynamicResource SurfaceElevatedBackground}"
+        Foreground="{DynamicResource ForegroundPrimary}">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="36" UseAeroCaptionButtons="False" ResizeBorderThickness="0" CornerRadius="0"/>
+    </shell:WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <!-- 分段玻璃标签页按钮：与设置弹窗同源的琉璃选中胶囊 + 底部发光指示条 + 鼠标跟随泛光 -->
+        <Style x:Key="SettingsTabRadioButtonStyle" TargetType="RadioButton">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundSecondary}"/>
+            <Setter Property="FontFamily" Value="{StaticResource PrimaryFont}"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Padding" Value="8,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Grid>
+                            <Border x:Name="tabSurface"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="{StaticResource CornerRadiusControl}"
+                                    SnapsToDevicePixels="True">
+                                <Grid>
+                                    <ContentPresenter Margin="{TemplateBinding Padding}"
+                                                      HorizontalAlignment="Center"
+                                                      VerticalAlignment="Center"/>
+                                    <Border x:Name="PART_TabIndicator"
+                                            Width="24"
+                                            Height="2.5"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Bottom"
+                                            Margin="0,0,0,1"
+                                            CornerRadius="1.25"
+                                            Background="{DynamicResource NavIndicatorBrush}"
+                                            Visibility="Collapsed"/>
+                                </Grid>
+                            </Border>
+                            <theming:PointerRevealOverlay CornerRadius="{StaticResource CornerRadiusControl}"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="tabSurface" Property="Background" Value="{DynamicResource HoverFillBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundPrimary}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="tabSurface" Property="Background" Value="{DynamicResource PressedFillBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="PART_TabIndicator" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="tabSurface" Property="Background" Value="{DynamicResource SelectionFillBrush}"/>
+                                <Setter TargetName="tabSurface" Property="BorderBrush" Value="{DynamicResource SelectionBorderBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundPrimary}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundDisabled}"/>
+                                <Setter Property="Opacity" Value="0.6"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 行内轻量微操作按钮（复制 / 定位） -->
+        <Style x:Key="InspectorMicroButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource SurfaceInputBackground}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundSecondary}"/>
+            <Setter Property="FontFamily" Value="{StaticResource SmallFont}"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Height" Value="22"/>
+            <Setter Property="MinWidth" Value="40"/>
+            <Setter Property="Padding" Value="7,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="microBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="{StaticResource CornerRadiusSmall}"
+                                    Padding="{TemplateBinding Padding}"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center"/>
+                            </Border>
+                            <theming:PointerRevealOverlay CornerRadius="{StaticResource CornerRadiusSmall}"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="microBorder" Property="Background" Value="{DynamicResource HoverFillBrush}"/>
+                                <Setter TargetName="microBorder" Property="BorderBrush" Value="{DynamicResource BorderInteractiveBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundPrimary}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="microBorder" Property="Background" Value="{DynamicResource PressedFillBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundDisabled}"/>
+                                <Setter TargetName="microBorder" Property="Opacity" Value="0.6"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <!-- 五行布局：标题栏 / Hero 封面氛围卡 / 双标签胶囊栏 / 可滚动分组属性卡 / 固定底栏 -->
+    <Border x:Name="ShellSurfaceRoot" Background="{DynamicResource SurfaceElevatedBackground}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>  <!-- 标题栏 -->
+                <RowDefinition Height="Auto"/>  <!-- Hero 摘要头 -->
+                <RowDefinition Height="Auto"/>  <!-- 双分页切换栏（批量态折叠） -->
+                <RowDefinition Height="*"/>     <!-- 可滚动属性分组卡片区 -->
+                <RowDefinition Height="Auto"/>  <!-- 固定底部按钮栏 -->
+            </Grid.RowDefinitions>
+
+            <controls:TitleBar x:Name="DialogTitleBar"
+                               Grid.Row="0"
+                               Title="曲目属性"
+                               ShowMaximize="False"/>
+
+            <!-- Hero Header：64x64 封面 + 专辑主色氛围光 + 标题/副标题 + 规格徽章 -->
+            <Border x:Name="HeroCardBorder"
+                    Grid.Row="1"
+                    Margin="16,10,16,8"
+                    ClipToBounds="True"
+                    Style="{StaticResource ElevatedGlassCardBorderStyle}">
+                <Grid>
+                    <Border x:Name="HeroAmbientOverlay"
+                            CornerRadius="9"
+                            Background="{DynamicResource DefaultAmbientGlowBrush}"
+                            IsHitTestVisible="False"/>
+                    <Grid Margin="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="64"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Grid Grid.Column="0"
+                              Width="64"
+                              Height="64"
+                              VerticalAlignment="Top">
+                            <Border Width="64"
+                                    Height="64"
+                                    CornerRadius="{StaticResource CornerRadiusCover}"
+                                    Background="{DynamicResource HoverFillBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                    BorderThickness="1">
+                                <Path x:Name="HeroCoverPlaceholderIcon"
+                                      Style="{StaticResource IconPath}"
+                                      Data="{StaticResource Icon.MusicNote}"
+                                      Stroke="{DynamicResource ForegroundSecondary}"
+                                      Width="24"
+                                      Height="24"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"/>
+                            </Border>
+                            <Border x:Name="HeroCoverImageBorder"
+                                    Width="64"
+                                    Height="64"
+                                    CornerRadius="{StaticResource CornerRadiusCover}"
+                                    BorderBrush="{DynamicResource BorderElevationBrush}"
+                                    BorderThickness="1"
+                                    Visibility="Collapsed">
+                                <Border.Background>
+                                    <ImageBrush x:Name="HeroCoverImageBrush"
+                                                Stretch="UniformToFill"/>
+                                </Border.Background>
+                            </Border>
+                        </Grid>
+
+                        <StackPanel Grid.Column="1"
+                                    Margin="12,0,0,0"
+                                    VerticalAlignment="Center">
+                            <TextBlock x:Name="HeroTitleText"
+                                       Style="{StaticResource HeaderText}"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="HeroSubtitleText"
+                                       Style="{StaticResource CaptionText}"
+                                       FontSize="12"
+                                       TextTrimming="CharacterEllipsis"
+                                       Margin="0,3,0,0"/>
+                            <ItemsControl x:Name="HeroPillsItemsControl"
+                                          Margin="0,8,0,0"
+                                          Focusable="False"
+                                          IsTabStop="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel Orientation="Horizontal"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,0,6,4">
+                                            <Border x:Name="AccentPillBorder"
+                                                    Style="{StaticResource GlassPillBadgeStyle}"
+                                                    Visibility="Collapsed">
+                                                <TextBlock Text="{Binding Text}"
+                                                           FontFamily="{StaticResource MonoFont}"
+                                                           Typography.NumeralAlignment="Tabular"
+                                                           FontSize="10.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource PillAccentForeground}"/>
+                                            </Border>
+                                            <Border x:Name="NeutralPillBorder"
+                                                    Style="{StaticResource NeutralPillBadgeStyle}">
+                                                <TextBlock Text="{Binding Text}"
+                                                           FontFamily="{StaticResource MonoFont}"
+                                                           Typography.NumeralAlignment="Tabular"
+                                                           FontSize="10.5"
+                                                           Foreground="{DynamicResource PillNeutralForeground}"/>
+                                            </Border>
+                                        </Grid>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding IsAccent}" Value="True">
+                                                <Setter TargetName="AccentPillBorder" Property="Visibility" Value="Visible"/>
+                                                <Setter TargetName="NeutralPillBorder" Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- 双分页胶囊切换栏（多曲批量模式下自动折叠） -->
+            <Border x:Name="TabBarContainer"
+                    Grid.Row="2"
+                    Margin="16,0,16,8">
+                <Border Background="{DynamicResource SurfaceInputBackground}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="3"
+                        SnapsToDevicePixels="True">
+                    <UniformGrid x:Name="InspectorTabBar" Columns="2">
+                        <RadioButton x:Name="TabTechButton"
+                                     GroupName="TrackPropertiesTabs"
+                                     Tag="0"
+                                     Content="音频与文件"
+                                     IsChecked="True"
+                                     Style="{StaticResource SettingsTabRadioButtonStyle}"
+                                     AutomationProperties.Name="音频与文件"
+                                     Checked="InspectorTab_Checked"/>
+                        <RadioButton x:Name="TabTagsButton"
+                                     GroupName="TrackPropertiesTabs"
+                                     Tag="1"
+                                     Content="标签元数据"
+                                     Style="{StaticResource SettingsTabRadioButtonStyle}"
+                                     AutomationProperties.Name="标签元数据"
+                                     Checked="InspectorTab_Checked"/>
+                    </UniformGrid>
+                </Border>
+            </Border>
+
+            <!-- 可滚动分组卡片列表 -->
+            <ScrollViewer x:Name="SectionsScrollViewer"
+                          Grid.Row="3"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          Padding="16,2,16,8">
+                <ItemsControl x:Name="SectionsItemsControl"
+                              Focusable="False"
+                              IsTabStop="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="0,0,0,12">
+                                <TextBlock Text="{Binding Title}"
+                                           Style="{StaticResource CaptionText}"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Margin="2,0,0,6"/>
+                                <Border Style="{StaticResource ElevatedGlassCardBorderStyle}"
+                                        Padding="14,8">
+                                    <ItemsControl ItemsSource="{Binding Rows}"
+                                                  AlternationCount="1000"
+                                                  Focusable="False"
+                                                  IsTabStop="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel>
+                                                    <Border x:Name="RowDivider"
+                                                            Height="1"
+                                                            Background="{DynamicResource BorderSubtleBrush}"
+                                                            Margin="0,0,0,6"
+                                                            SnapsToDevicePixels="True"/>
+                                                    <Grid Margin="0,2,0,6">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="104"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+
+                                                        <TextBlock Grid.Column="0"
+                                                                   Text="{Binding Label}"
+                                                                   Style="{StaticResource CaptionText}"
+                                                                   FontSize="12"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   VerticalAlignment="Top"
+                                                                   Margin="0,1,10,0"/>
+
+                                                        <TextBlock x:Name="RowValueText"
+                                                                   Grid.Column="1"
+                                                                   Text="{Binding Value}"
+                                                                   FontFamily="{StaticResource PrimaryFont}"
+                                                                   FontSize="12.5"
+                                                                   Foreground="{DynamicResource ForegroundPrimary}"
+                                                                   Typography.NumeralAlignment="Tabular"
+                                                                   TextWrapping="Wrap"
+                                                                   VerticalAlignment="Center"/>
+
+                                                        <StackPanel Grid.Column="2"
+                                                                    Orientation="Horizontal"
+                                                                    VerticalAlignment="Top"
+                                                                    Margin="8,0,0,0">
+                                                            <Button x:Name="RowCopyButton"
+                                                                    Content="复制"
+                                                                    Tag="{Binding CopyText}"
+                                                                    Style="{StaticResource InspectorMicroButtonStyle}"
+                                                                    AutomationProperties.Name="复制"
+                                                                    Click="RowCopyButton_Click"/>
+                                                            <Button x:Name="RowRevealButton"
+                                                                    Content="定位"
+                                                                    Tag="{Binding RevealTargetPath}"
+                                                                    Margin="4,0,0,0"
+                                                                    Style="{StaticResource InspectorMicroButtonStyle}"
+                                                                    AutomationProperties.Name="定位"
+                                                                    Click="RowRevealButton_Click"/>
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </StackPanel>
+                                                <DataTemplate.Triggers>
+                                                    <Trigger Property="ItemsControl.AlternationIndex" Value="0">
+                                                        <Setter TargetName="RowDivider" Property="Visibility" Value="Collapsed"/>
+                                                    </Trigger>
+                                                    <DataTrigger Binding="{Binding UseMonospace}" Value="True">
+                                                        <Setter TargetName="RowValueText" Property="FontFamily" Value="{StaticResource MonoFont}"/>
+                                                        <Setter TargetName="RowValueText" Property="FontSize" Value="12"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Value}" Value="—">
+                                                        <Setter TargetName="RowValueText" Property="Foreground" Value="{DynamicResource ForegroundDisabled}"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding CopyText}" Value="{x:Null}">
+                                                        <Setter TargetName="RowCopyButton" Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding CopyText}" Value="">
+                                                        <Setter TargetName="RowCopyButton" Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding RevealTargetPath}" Value="{x:Null}">
+                                                        <Setter TargetName="RowRevealButton" Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding RevealTargetPath}" Value="">
+                                                        <Setter TargetName="RowRevealButton" Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                </DataTemplate.Triggers>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Border>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <!-- 固定底部操作栏 -->
+            <Border Grid.Row="4"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                    BorderThickness="0,1,0,0"
+                    Padding="16,10,16,14">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Button x:Name="CopySummaryButton"
+                            Grid.Column="0"
+                            Height="28"
+                            Padding="10,0"
+                            Style="{StaticResource DialogSecondaryButton}"
+                            AutomationProperties.Name="复制摘要"
+                            Click="CopySummaryButton_Click">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Path Style="{StaticResource IconPath}"
+                                  Data="{StaticResource Icon.Copy}"
+                                  Stroke="{DynamicResource ForegroundSecondary}"
+                                  Width="13"
+                                  Height="13"
+                                  Margin="0,0,6,0"
+                                  VerticalAlignment="Center"/>
+                            <TextBlock x:Name="CopySummaryButtonText"
+                                       Text="复制摘要"
+                                       FontSize="12.5"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+
+                    <StackPanel Grid.Column="2"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Right">
+                        <Button x:Name="RevealInExplorerButton"
+                                Height="28"
+                                Padding="10,0"
+                                Margin="0,0,8,0"
+                                Style="{StaticResource DialogSecondaryButton}"
+                                AutomationProperties.Name="在资源管理器中显示"
+                                Click="RevealInExplorerButton_Click">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Style="{StaticResource IconPath}"
+                                      Data="{StaticResource Icon.Folder}"
+                                      Stroke="{DynamicResource ForegroundSecondary}"
+                                      Width="13"
+                                      Height="13"
+                                      Margin="0,0,6,0"
+                                      VerticalAlignment="Center"/>
+                                <TextBlock Text="在资源管理器中显示"
+                                           FontSize="12.5"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+
+                        <Button x:Name="CloseButton"
+                                Content="关闭"
+                                Width="68"
+                                Height="28"
+                                Style="{StaticResource DialogPrimaryButton}"
+                                IsCancel="True"
+                                IsDefault="True"
+                                AutomationProperties.Name="关闭"
+                                Click="CloseButton_Click"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- 顶层平滑抖动玻璃折射层（不拦截输入，消除 8-bit 阶梯色带） -->
+            <theming:AeroSheenOverlay Grid.RowSpan="5"
+                                      Panel.ZIndex="90"/>
+        </Grid>
+    </Border>
+</Window>

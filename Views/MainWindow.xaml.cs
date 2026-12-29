@@ -446,17 +446,17 @@ public partial class MainWindow : Window
 
     private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (_vm.NowPlayingOpenMode == NowPlayingOpenMode.AutoIdle || e.Key is Key.ImeProcessed or Key.System)
-            return;
+        var effectiveKey = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (_vm.NowPlayingOpenMode == NowPlayingOpenMode.AutoIdle || effectiveKey == Key.ImeProcessed) return;
 
         var rawModifiers = Keyboard.Modifiers;
         if ((rawModifiers & ModifierKeys.Windows) != 0)
             return;
 
-        if (e.Key == Key.Escape && MainPlayerBar.IsVolumePopupOpen)
+        if (effectiveKey == Key.Escape && MainPlayerBar.IsVolumePopupOpen)
             return;
 
-        var shortcutKey = MapKey(e.Key);
+        var shortcutKey = MapKey(effectiveKey);
         if (shortcutKey == ShortcutKey.Other)
             return;
 
@@ -508,6 +508,7 @@ public partial class MainWindow : Window
         Key.F11 => ShortcutKey.F11,
         Key.OemComma => ShortcutKey.Comma,
         Key.Escape => ShortcutKey.Escape,
+        Key.Return => ShortcutKey.Enter,
         _ => ShortcutKey.Other,
     };
 
@@ -564,6 +565,7 @@ public partial class MainWindow : Window
             case WindowShortcutAction.CloseNowPlaying:
                 _vm.CloseNowPlaying();
                 break;
+            case WindowShortcutAction.OpenTrackProperties: OpenTrackPropertiesFromShortcut(); break;
         }
     }
 

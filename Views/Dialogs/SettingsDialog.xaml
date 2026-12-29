@@ -156,7 +156,7 @@
                           HorizontalScrollBarVisibility="Disabled"
                           Padding="20,16,20,12">
                 <Grid>
-                    <!-- 页 0：常规（外观 + 通用 + 沉浸播放页 + 桌面歌词） -->
+                    <!-- 页 0：常规（外观 + 通用 + 沉浸播放页 + 桌面歌词 + 迷你悬浮窗） -->
                     <StackPanel x:Name="PageGeneral" Visibility="Visible">
                         <dialogs:AppearanceSettingsSection x:Name="AppearanceSection"/>
 
@@ -222,6 +222,7 @@
                         </Border>
 
                         <dialogs:DesktopLyricsSettingsSection x:Name="DesktopLyricsSection" Margin="0,16,0,0"/>
+                        <dialogs:MiniPlayerSettingsSection x:Name="MiniPlayerSection" Margin="0,16,0,0"/>
                     </StackPanel>
 
                     <!-- 页 1：音频（音频输出 + 响度均衡） -->

@@ -57,9 +57,18 @@ public sealed class TrackInspectorPlayQueueContractTests
         var accessorBraceIdx = contextMenuCode.IndexOf('{', accessorIdx);
         var accessorBody = ExtractBalancedBlock(contextMenuCode, accessorBraceIdx);
 
+        Assert.Contains("if (!IsOpen)", accessorBody, StringComparison.Ordinal);
         Assert.Contains("UpNextList", accessorBody, StringComparison.Ordinal);
         Assert.Contains("CurrentPlaylistList", accessorBody, StringComparison.Ordinal);
         Assert.Contains("IsListFocused", accessorBody, StringComparison.Ordinal);
+
+        // Reference-counted selection index collection prevents off-screen duplicate Track references from falsely matching.
+        Assert.DoesNotContain("CollectSelectedIndices(", contextMenuCode, StringComparison.Ordinal);
+        Assert.DoesNotContain("ResolveContextMenuTracks(", contextMenuCode, StringComparison.Ordinal);
+        var refBudgetBody = ExtractMethodBody(contextMenuCode, "CollectSelectedIndicesWithRefBudget");
+        Assert.Contains("ReferenceEqualityComparer.Instance", refBudgetBody, StringComparison.Ordinal);
+        Assert.Contains("ContainerFromIndex(", refBudgetBody, StringComparison.Ordinal);
+        Assert.Contains(".Sort()", refBudgetBody, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -162,11 +171,13 @@ public sealed class TrackInspectorPlayQueueContractTests
 
         var revealBody = ExtractMethodBody(contextMenuCode, "UpNextRevealInExplorer_Click");
         Assert.Contains("TrackPropertiesDialogLauncher.RevealTracks(Window.GetWindow(this),", revealBody, StringComparison.Ordinal);
+        Assert.Contains("anchorTrack", revealBody, StringComparison.Ordinal);
 
         var propsBody = ExtractMethodBody(contextMenuCode, "UpNextProperties_Click");
         Assert.Contains("TrackPropertiesDialogLauncher.ShowForTracks(Window.GetWindow(this),", propsBody, StringComparison.Ordinal);
 
         var removeBody = ExtractMethodBody(contextMenuCode, "UpNextRemove_Click");
+        Assert.Contains("CollectSelectedIndicesWithRefBudget(UpNextList)", removeBody, StringComparison.Ordinal);
         Assert.Contains("RemoveUpNextTrackCommand.Execute(", removeBody, StringComparison.Ordinal);
     }
 
@@ -220,11 +231,18 @@ public sealed class TrackInspectorPlayQueueContractTests
         var contextMenuCode = ReadRepoText("Views/Controls/PlayQueueDrawer.ContextMenu.cs");
 
         var revealBody = ExtractMethodBody(contextMenuCode, "CurrentListRevealInExplorer_Click");
+        Assert.Contains("ResolveCurrentListMenuTracks(", revealBody, StringComparison.Ordinal);
         Assert.Contains("TrackPropertiesDialogLauncher.RevealTracks(Window.GetWindow(this),", revealBody, StringComparison.Ordinal);
         Assert.Contains("anchorTrack", revealBody, StringComparison.Ordinal);
 
         var propsBody = ExtractMethodBody(contextMenuCode, "CurrentListProperties_Click");
+        Assert.Contains("ResolveCurrentListMenuTracks(", propsBody, StringComparison.Ordinal);
         Assert.Contains("TrackPropertiesDialogLauncher.ShowForTracks(Window.GetWindow(this),", propsBody, StringComparison.Ordinal);
+
+        Assert.Contains("ResolveIndexedMenuTracks(UpNextList,", contextMenuCode, StringComparison.Ordinal);
+        Assert.Contains("ResolveIndexedMenuTracks(CurrentPlaylistList,", contextMenuCode, StringComparison.Ordinal);
+        var resolveIndexedBody = ExtractMethodBody(contextMenuCode, "ResolveIndexedMenuTracks");
+        Assert.Contains("CollectSelectedIndicesWithRefBudget(listBox)", resolveIndexedBody, StringComparison.Ordinal);
 
         AssertPaletteAndIconResourceBindings(rawXaml);
     }
@@ -269,10 +287,12 @@ public sealed class TrackInspectorPlayQueueContractTests
 
     private static string ExtractMethodBody(string source, string methodName)
     {
-        var methodIdx = source.IndexOf(methodName, StringComparison.Ordinal);
-        Assert.True(methodIdx >= 0, $"Expected method '{methodName}' in PlayQueueDrawer.ContextMenu.cs.");
-        var openBraceIdx = source.IndexOf('{', methodIdx);
-        Assert.True(openBraceIdx > methodIdx, $"Expected method body braces for '{methodName}'.");
+        var declMatch = Regex.Match(
+            source,
+            $@"\b(?:private|internal|public|protected)\s+(?:static\s+)?[A-Za-z0-9_<>,\?\.\[\]]+\s+{Regex.Escape(methodName)}\s*\(");
+        Assert.True(declMatch.Success, $"Expected method declaration '{methodName}' in PlayQueueDrawer.ContextMenu.cs.");
+        var openBraceIdx = source.IndexOf('{', declMatch.Index + declMatch.Length);
+        Assert.True(openBraceIdx > declMatch.Index, $"Expected method body braces for '{methodName}'.");
         return ExtractBalancedBlock(source, openBraceIdx);
     }
 

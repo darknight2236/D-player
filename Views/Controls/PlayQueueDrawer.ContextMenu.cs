@@ -13,6 +13,9 @@ public partial class PlayQueueDrawer
 {
     internal IReadOnlyList<MediaTrack> GetSelectedTracksForShortcut()
     {
+        if (!IsOpen)
+            return [];
+
         var upNextSelected = CollectOrderedSelectedTracks(UpNextList);
         var currentSelected = CollectOrderedSelectedTracks(CurrentPlaylistList);
 
@@ -83,7 +86,7 @@ public partial class PlayQueueDrawer
         if (_vm is null)
             return;
 
-        var indices = CollectSelectedIndices(UpNextList);
+        var indices = CollectSelectedIndicesWithRefBudget(UpNextList);
         if (indices.Count > 0)
         {
             for (int i = indices.Count - 1; i >= 0; i--)
@@ -99,7 +102,7 @@ public partial class PlayQueueDrawer
     private void CurrentListRevealInExplorer_Click(object sender, RoutedEventArgs e)
     {
         var anchorTrack = ResolveMenuAnchorTrack(sender);
-        var tracks = ResolveContextMenuTracks(sender);
+        var tracks = ResolveCurrentListMenuTracks(anchorTrack);
         if (tracks.Count == 0)
             return;
 
@@ -108,7 +111,8 @@ public partial class PlayQueueDrawer
 
     private void CurrentListProperties_Click(object sender, RoutedEventArgs e)
     {
-        var tracks = ResolveContextMenuTracks(sender);
+        var anchorTrack = ResolveMenuAnchorTrack(sender);
+        var tracks = ResolveCurrentListMenuTracks(anchorTrack);
         if (tracks.Count == 0)
             return;
 
@@ -116,19 +120,28 @@ public partial class PlayQueueDrawer
     }
 
     private IReadOnlyList<MediaTrack> ResolveUpNextMenuTracks(MediaTrack? anchorTrack)
-    {
-        if (_vm is null)
-            return [];
+        => _vm is null
+            ? []
+            : ResolveIndexedMenuTracks(UpNextList, _vm.Playlists.UpNextTracks, anchorTrack);
 
-        var upNext = _vm.Playlists.UpNextTracks;
-        var indices = CollectSelectedIndices(UpNextList);
+    private IReadOnlyList<MediaTrack> ResolveCurrentListMenuTracks(MediaTrack? anchorTrack)
+        => _vm?.Playlists.CurrentPlaylist is not { } current
+            ? []
+            : ResolveIndexedMenuTracks(CurrentPlaylistList, current.Queue, anchorTrack);
+
+    private static IReadOnlyList<MediaTrack> ResolveIndexedMenuTracks(
+        ListBox listBox,
+        IReadOnlyList<MediaTrack> backingTracks,
+        MediaTrack? anchorTrack)
+    {
+        var indices = CollectSelectedIndicesWithRefBudget(listBox);
         if (indices.Count > 0)
         {
             var selected = new List<MediaTrack>(indices.Count);
             foreach (var index in indices)
             {
-                if (index >= 0 && index < upNext.Count)
-                    selected.Add(upNext[index]);
+                if (index >= 0 && index < backingTracks.Count)
+                    selected.Add(backingTracks[index]);
             }
 
             if (selected.Count > 0)
@@ -140,7 +153,7 @@ public partial class PlayQueueDrawer
 
     private static IReadOnlyList<MediaTrack> CollectOrderedSelectedTracks(ListBox listBox)
     {
-        var indices = CollectSelectedIndices(listBox);
+        var indices = CollectSelectedIndicesWithRefBudget(listBox);
         if (indices.Count == 0)
             return [];
 
@@ -152,6 +165,69 @@ public partial class PlayQueueDrawer
         }
 
         return tracks;
+    }
+
+    private static List<int> CollectSelectedIndicesWithRefBudget(ListBox listBox)
+    {
+        int selectedCount = listBox.SelectedItems.Count;
+        var result = new List<int>(selectedCount);
+        if (selectedCount == 0)
+            return result;
+
+        // 同一 Track 对象引用可被多次加入插队或当前队列；按对象引用统计剩余配额：
+        // Pass 1 先核验已具现化容器的真实选中态并扣减配额；Pass 2 仅在剩余配额 > 0 时匹配离屏虚拟化项并升序排序。
+        var remainingBudget = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
+        int remainingTotal = 0;
+        foreach (var selected in listBox.SelectedItems)
+        {
+            if (selected is null)
+                continue;
+
+            remainingBudget.TryGetValue(selected, out int count);
+            remainingBudget[selected] = count + 1;
+            remainingTotal++;
+        }
+
+        int itemCount = listBox.Items.Count;
+        for (int i = 0; i < itemCount; i++)
+        {
+            if (listBox.ItemContainerGenerator.ContainerFromIndex(i) is not ListBoxItem container)
+                continue;
+
+            if (!container.IsSelected)
+                continue;
+
+            result.Add(i);
+            if (listBox.Items[i] is { } item
+                && remainingBudget.TryGetValue(item, out int budget)
+                && budget > 0)
+            {
+                remainingBudget[item] = budget - 1;
+                remainingTotal--;
+            }
+        }
+
+        if (remainingTotal > 0)
+        {
+            for (int i = 0; i < itemCount && remainingTotal > 0; i++)
+            {
+                if (listBox.ItemContainerGenerator.ContainerFromIndex(i) is ListBoxItem)
+                    continue;
+
+                if (listBox.Items[i] is { } item
+                    && remainingBudget.TryGetValue(item, out int budget)
+                    && budget > 0)
+                {
+                    result.Add(i);
+                    remainingBudget[item] = budget - 1;
+                    remainingTotal--;
+                }
+            }
+
+            result.Sort();
+        }
+
+        return result;
     }
 
     private static bool IsListFocused(ListBox listBox)

@@ -13,7 +13,8 @@ public sealed class WindowShortcutResolverTests
         bool isLibraryViewActive = false,
         bool isRepeat = false,
         bool isPlayQueueOpen = false,
-        bool isNowPlayingOpen = false)
+        bool isNowPlayingOpen = false,
+        bool isPlaylistFilterExpanded = false)
         => new(
             IsBlockedByModalOrMenu: isBlockedByModalOrMenu,
             IsTextInputFocused: isTextInputFocused,
@@ -22,7 +23,8 @@ public sealed class WindowShortcutResolverTests
             IsLibraryViewActive: isLibraryViewActive,
             IsRepeat: isRepeat,
             IsPlayQueueOpen: isPlayQueueOpen,
-            IsNowPlayingOpen: isNowPlayingOpen);
+            IsNowPlayingOpen: isNowPlayingOpen,
+            IsPlaylistFilterExpanded: isPlaylistFilterExpanded);
 
     [Theory]
     [InlineData(ShortcutKey.Space, ShortcutModifiers.None, false, WindowShortcutAction.TogglePlayPause)]
@@ -34,7 +36,8 @@ public sealed class WindowShortcutResolverTests
     [InlineData(ShortcutKey.Down, ShortcutModifiers.Control, false, WindowShortcutAction.VolumeDown)]
     [InlineData(ShortcutKey.M, ShortcutModifiers.Control, false, WindowShortcutAction.ToggleMute)]
     [InlineData(ShortcutKey.F, ShortcutModifiers.Control, true, WindowShortcutAction.FocusLibrarySearch)]
-    [InlineData(ShortcutKey.F, ShortcutModifiers.Control, false, WindowShortcutAction.None)]
+    [InlineData(ShortcutKey.F, ShortcutModifiers.Control, false, WindowShortcutAction.FocusPlaylistFilter)]
+    [InlineData(ShortcutKey.J, ShortcutModifiers.Control, false, WindowShortcutAction.LocateCurrentTrack)]
     [InlineData(ShortcutKey.Comma, ShortcutModifiers.Control, false, WindowShortcutAction.OpenSettings)]
     public void Resolve_DefaultFocus_MapsAllNineShortcutsAccurately(
         ShortcutKey key,
@@ -114,7 +117,7 @@ public sealed class WindowShortcutResolverTests
     [InlineData(ShortcutKey.Down, ShortcutModifiers.Control, true, WindowShortcutAction.None)]
     [InlineData(ShortcutKey.M, ShortcutModifiers.Control, true, WindowShortcutAction.None)]
     [InlineData(ShortcutKey.F, ShortcutModifiers.Control, true, WindowShortcutAction.FocusLibrarySearch)]
-    [InlineData(ShortcutKey.F, ShortcutModifiers.Control, false, WindowShortcutAction.None)]
+    [InlineData(ShortcutKey.F, ShortcutModifiers.Control, false, WindowShortcutAction.FocusPlaylistFilter)]
     [InlineData(ShortcutKey.Comma, ShortcutModifiers.Control, true, WindowShortcutAction.OpenSettings)]
     public void Resolve_WhenTextInputFocused_BlocksTransportAndWordJump_AllowingOnlySearchAndSettings(
         ShortcutKey key,
@@ -292,5 +295,117 @@ public sealed class WindowShortcutResolverTests
             WindowShortcutResolver.Resolve(ShortcutKey.Space, ShortcutModifiers.Alt, DefaultContext()));
         Assert.Equal(WindowShortcutAction.None,
             WindowShortcutResolver.Resolve(ShortcutKey.Enter, ShortcutModifiers.Alt | ShortcutModifiers.Shift, DefaultContext()));
+    }
+
+    [Fact]
+    public void Resolve_CtrlF_SplitsBetweenLibrarySearchAndPlaylistFilter_AndBlocksWhenNowPlayingOpen()
+    {
+        Assert.Equal(WindowShortcutAction.FocusLibrarySearch,
+            WindowShortcutResolver.Resolve(
+                ShortcutKey.F,
+                ShortcutModifiers.Control,
+                DefaultContext(isLibraryViewActive: true, isNowPlayingOpen: false)));
+
+        Assert.Equal(WindowShortcutAction.FocusPlaylistFilter,
+            WindowShortcutResolver.Resolve(
+                ShortcutKey.F,
+                ShortcutModifiers.Control,
+                DefaultContext(isLibraryViewActive: false, isNowPlayingOpen: false)));
+
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(
+                ShortcutKey.F,
+                ShortcutModifiers.Control,
+                DefaultContext(isLibraryViewActive: false, isNowPlayingOpen: true)));
+
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(
+                ShortcutKey.F,
+                ShortcutModifiers.Control,
+                DefaultContext(isLibraryViewActive: false, isRepeat: true)));
+    }
+
+    [Fact]
+    public void Resolve_CtrlJ_MapsToLocateCurrentTrackAcrossFocusContexts_BlocksRepeatAndModal()
+    {
+        Assert.Equal(WindowShortcutAction.LocateCurrentTrack,
+            WindowShortcutResolver.Resolve(ShortcutKey.J, ShortcutModifiers.Control, DefaultContext()));
+        Assert.Equal(WindowShortcutAction.LocateCurrentTrack,
+            WindowShortcutResolver.Resolve(ShortcutKey.J, ShortcutModifiers.Control, DefaultContext(isLibraryViewActive: true)));
+        Assert.Equal(WindowShortcutAction.LocateCurrentTrack,
+            WindowShortcutResolver.Resolve(ShortcutKey.J, ShortcutModifiers.Control, DefaultContext(isTextInputFocused: true)));
+        Assert.Equal(WindowShortcutAction.LocateCurrentTrack,
+            WindowShortcutResolver.Resolve(ShortcutKey.J, ShortcutModifiers.Control, DefaultContext(isSliderFocused: true)));
+        Assert.Equal(WindowShortcutAction.LocateCurrentTrack,
+            WindowShortcutResolver.Resolve(ShortcutKey.J, ShortcutModifiers.Control, DefaultContext(isSpaceConsumerFocused: true)));
+
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.J, ShortcutModifiers.Control, DefaultContext(isRepeat: true)));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.J, ShortcutModifiers.Control, DefaultContext(isBlockedByModalOrMenu: true)));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.J, ShortcutModifiers.None, DefaultContext()));
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(ShortcutKey.J, ShortcutModifiers.Control | ShortcutModifiers.Shift, DefaultContext()));
+    }
+
+    [Fact]
+    public void Resolve_Escape_EnforcesThreeLayerPriorityIncludingPlaylistFilter()
+    {
+        Assert.Equal(WindowShortcutAction.ClosePlayQueue,
+            WindowShortcutResolver.Resolve(
+                ShortcutKey.Escape,
+                ShortcutModifiers.None,
+                DefaultContext(
+                    isPlayQueueOpen: true,
+                    isNowPlayingOpen: true,
+                    isLibraryViewActive: false,
+                    isPlaylistFilterExpanded: true)));
+
+        Assert.Equal(WindowShortcutAction.CloseNowPlaying,
+            WindowShortcutResolver.Resolve(
+                ShortcutKey.Escape,
+                ShortcutModifiers.None,
+                DefaultContext(
+                    isPlayQueueOpen: false,
+                    isNowPlayingOpen: true,
+                    isLibraryViewActive: false,
+                    isPlaylistFilterExpanded: true)));
+
+        Assert.Equal(WindowShortcutAction.ClearOrClosePlaylistFilter,
+            WindowShortcutResolver.Resolve(
+                ShortcutKey.Escape,
+                ShortcutModifiers.None,
+                DefaultContext(
+                    isPlayQueueOpen: false,
+                    isNowPlayingOpen: false,
+                    isLibraryViewActive: false,
+                    isPlaylistFilterExpanded: true,
+                    isTextInputFocused: true)));
+
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(
+                ShortcutKey.Escape,
+                ShortcutModifiers.None,
+                DefaultContext(
+                    isLibraryViewActive: true,
+                    isPlaylistFilterExpanded: true)));
+
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(
+                ShortcutKey.Escape,
+                ShortcutModifiers.None,
+                DefaultContext(
+                    isLibraryViewActive: false,
+                    isPlaylistFilterExpanded: false)));
+
+        Assert.Equal(WindowShortcutAction.None,
+            WindowShortcutResolver.Resolve(
+                ShortcutKey.Escape,
+                ShortcutModifiers.None,
+                DefaultContext(
+                    isLibraryViewActive: false,
+                    isPlaylistFilterExpanded: true,
+                    isRepeat: true)));
     }
 }

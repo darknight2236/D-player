@@ -33,7 +33,7 @@ public partial class PlayerViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(PositionNormalized))] private TimeSpan _position;
     [ObservableProperty] private TimeSpan _duration;
     [ObservableProperty] private PlayState _playState;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(SampleRateText), nameof(CollapsedSubtitleText))] private Track? _currentTrack;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SampleRateText), nameof(CollapsedSubtitleText), nameof(HasCurrentTrack))] private Track? _currentTrack;
     /// <summary>封面原始字节数组；XAML 通过 BytesToBitmapImageConverter 转为 Frozen BitmapImage。</summary>
     [ObservableProperty] private byte[]? _albumArtBytes;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(VolumePercentText))] private float _volume;
@@ -54,6 +54,8 @@ public partial class PlayerViewModel : ObservableObject
     public string[] SpectrumColorThemes { get; } = ["紫色", "蓝色", "绿色", "彩虹"];
 
     // ====== 派生只读属性 ======
+    public bool HasCurrentTrack => CurrentTrack is not null;
+
     public string SampleRateText => CurrentTrack?.SampleRate is { } sr
         ? IsAsioMode ? $"{sr:N0} Hz · ASIO" : IsExclusiveMode ? $"{sr:N0} Hz · 独占" : $"{sr:N0} Hz"
         : "";

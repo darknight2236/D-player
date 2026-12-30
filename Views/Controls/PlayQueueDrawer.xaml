@@ -178,13 +178,18 @@
                         <TextBlock Text="正在播放"
                                    Style="{StaticResource CaptionText}"
                                    Margin="14,0,14,6"/>
-                        <Border Margin="10,0,10,4"
+                        <Border x:Name="NowPlayingCardBorder"
+                                Margin="10,0,10,4"
                                 Padding="10,8"
                                 CornerRadius="8"
                                 Background="{DynamicResource SurfaceCardBackground}"
-                                BorderBrush="{DynamicResource BorderElevationBrush}"
                                 BorderThickness="1"
                                 SnapsToDevicePixels="True">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="BorderBrush" Value="{DynamicResource BorderElevationBrush}"/>
+                                </Style>
+                            </Border.Style>
                             <Border.ContextMenu>
                                 <ContextMenu Style="{StaticResource DarkContextMenuStyle}">
                                     <MenuItem Header="在资源管理器中显示" Click="NowPlayingRevealInExplorer_Click"/>

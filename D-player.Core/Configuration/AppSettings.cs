@@ -155,4 +155,24 @@ public sealed record AppSettings
 
     /// <summary>迷你悬浮窗上次保存的外框左上角 Y 坐标（DIP）；null 表示停靠主屏工作区右上角默认位置。</summary>
     public double? MiniPlayerTop { get; init; }
+
+    // ====== Phase 48: 音乐库三页排序偏好 ======
+
+    /// <summary>音乐库艺术家列表页排序维度键。</summary>
+    public string LibraryArtistSortBy { get; init; } = "Name";
+
+    /// <summary>音乐库艺术家列表页是否升序排列。</summary>
+    public bool LibraryArtistSortAscending { get; init; } = true;
+
+    /// <summary>音乐库专辑网格页排序维度键。</summary>
+    public string LibraryAlbumSortBy { get; init; } = "Title";
+
+    /// <summary>音乐库专辑网格页是否升序排列。</summary>
+    public bool LibraryAlbumSortAscending { get; init; } = true;
+
+    /// <summary>音乐库艺术家详情页专辑区排序维度键。</summary>
+    public string LibraryArtistDetailSortBy { get; init; } = "Title";
+
+    /// <summary>音乐库艺术家详情页专辑区是否升序排列。</summary>
+    public bool LibraryArtistDetailSortAscending { get; init; } = true;
 }

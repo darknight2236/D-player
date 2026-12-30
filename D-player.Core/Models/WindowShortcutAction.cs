@@ -11,6 +11,7 @@ public enum ShortcutKey
     Down,
     M,
     F,
+    J,
     D,
     L,
     I,
@@ -39,7 +40,8 @@ public readonly record struct ShortcutFocusContext(
     bool IsLibraryViewActive,
     bool IsRepeat,
     bool IsPlayQueueOpen = false,
-    bool IsNowPlayingOpen = false);
+    bool IsNowPlayingOpen = false,
+    bool IsPlaylistFilterExpanded = false);
 
 /// <summary>主窗口快捷键解析后的语义动作。</summary>
 public enum WindowShortcutAction
@@ -54,6 +56,9 @@ public enum WindowShortcutAction
     VolumeDown,
     ToggleMute,
     FocusLibrarySearch,
+    FocusPlaylistFilter,
+    ClearOrClosePlaylistFilter,
+    LocateCurrentTrack,
     OpenSettings,
     TogglePlayQueue,
     ClosePlayQueue,
@@ -123,9 +128,16 @@ public static class WindowShortcutResolver
                     : WindowShortcutAction.ToggleMute,
 
             (ShortcutKey.F, ShortcutModifiers.Control) =>
-                context.IsRepeat || !context.IsLibraryViewActive || context.IsNowPlayingOpen
+                context.IsRepeat || context.IsNowPlayingOpen
                     ? WindowShortcutAction.None
-                    : WindowShortcutAction.FocusLibrarySearch,
+                    : context.IsLibraryViewActive
+                        ? WindowShortcutAction.FocusLibrarySearch
+                        : WindowShortcutAction.FocusPlaylistFilter,
+
+            (ShortcutKey.J, ShortcutModifiers.Control) =>
+                context.IsRepeat
+                    ? WindowShortcutAction.None
+                    : WindowShortcutAction.LocateCurrentTrack,
 
             (ShortcutKey.Comma, ShortcutModifiers.Control) =>
                 context.IsRepeat
@@ -169,7 +181,9 @@ public static class WindowShortcutResolver
                         ? WindowShortcutAction.ClosePlayQueue
                         : context.IsNowPlayingOpen
                             ? WindowShortcutAction.CloseNowPlaying
-                            : WindowShortcutAction.None,
+                            : !context.IsLibraryViewActive && context.IsPlaylistFilterExpanded
+                                ? WindowShortcutAction.ClearOrClosePlaylistFilter
+                                : WindowShortcutAction.None,
 
             _ => WindowShortcutAction.None,
         };
@@ -205,14 +219,15 @@ public static class WindowShortcutCatalog
         new(
             "导航与列表",
             [
-                new("Ctrl + F", "聚焦音乐库搜索框", [WindowShortcutAction.FocusLibrarySearch]),
+                new("Ctrl + F", "聚焦音乐库搜索框 / 歌单过滤框", [WindowShortcutAction.FocusLibrarySearch, WindowShortcutAction.FocusPlaylistFilter]),
+                new("Ctrl + J", "定位当前播放曲目", [WindowShortcutAction.LocateCurrentTrack]),
                 new("Ctrl + D", "开启 / 关闭桌面歌词", [WindowShortcutAction.ToggleDesktopLyrics]),
                 new("Ctrl + Shift + M", "切换迷你悬浮窗", [WindowShortcutAction.EnterMiniPlayer]),
                 new("Ctrl + L", "打开 / 收起正在播放队列", [WindowShortcutAction.TogglePlayQueue]),
                 new("Ctrl + I", "打开 / 收起沉浸播放页", [WindowShortcutAction.ToggleNowPlaying]),
                 new("F11", "沉浸播放页真全屏切换", [WindowShortcutAction.ToggleNowPlayingFullscreen]),
                 new("Ctrl + ,", "打开设置", [WindowShortcutAction.OpenSettings]),
-                new("Esc", "关闭队列抽屉 / 退出沉浸播放页 / 清空搜索", [WindowShortcutAction.ClosePlayQueue, WindowShortcutAction.CloseNowPlaying]),
+                new("Esc", "关闭队列抽屉 / 退出沉浸播放页 / 清空搜索或过滤", [WindowShortcutAction.ClosePlayQueue, WindowShortcutAction.CloseNowPlaying, WindowShortcutAction.ClearOrClosePlaylistFilter]),
                 new("Alt + Enter", "查看曲目属性", [WindowShortcutAction.OpenTrackProperties]),
                 new("Enter", "打开选中项 / 播放选中曲目", []),
                 new("Delete", "从当前歌单移除选中曲目", []),

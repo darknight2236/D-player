@@ -93,4 +93,10 @@
     <!-- Phase 47：曲目属性检视器与复制摘要图标（24x24 Lucide info / copy） -->
     <Geometry x:Key="Icon.Info">M12,22 A10,10 0 1 0 12,2 A10,10 0 1 0 12,22 Z M12,16 V12 M12,8 H12.01</Geometry>
     <Geometry x:Key="Icon.Copy">M9,9 H19 A2,2 0 0 1 21,11 V20 A2,2 0 0 1 19,22 H9 A2,2 0 0 1 7,20 V11 A2,2 0 0 1 9,9 Z M5,15 H4 A2,2 0 0 1 2,13 V4 A2,2 0 0 1 4,2 H13 A2,2 0 0 1 15,4 V5</Geometry>
+
+    <!-- Phase 48：定位当前播放曲目与音乐库排序方向图标（24x24 Lucide 风格） -->
+    <Geometry x:Key="Icon.LocateTrack">M12,22 A10,10 0 1 0 12,2 A10,10 0 1 0 12,22 Z M22,12 H18 M6,12 H2 M12,6 V2 M12,22 V18 M12,15 A3,3 0 1 0 12,9 A3,3 0 1 0 12,15 Z</Geometry>
+    <Geometry x:Key="Icon.Sort">M7,20 V4 M3,8 L7,4 L11,8 M17,4 V20 M13,16 L17,20 L21,16</Geometry>
+    <Geometry x:Key="Icon.ArrowUp">M12,19 V5 M5,12 L12,5 L19,12</Geometry>
+    <Geometry x:Key="Icon.ArrowDown">M12,5 V19 M5,12 L12,19 L19,12</Geometry>
 </ResourceDictionary>

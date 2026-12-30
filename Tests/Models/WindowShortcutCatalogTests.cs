@@ -59,6 +59,7 @@ public sealed class WindowShortcutCatalogTests
             "Ctrl + M",
             "多媒体键",
             "Ctrl + F",
+            "Ctrl + J",
             "Ctrl + D",
             "Ctrl + Shift + M",
             "Ctrl + L",
@@ -73,5 +74,10 @@ public sealed class WindowShortcutCatalogTests
 
         foreach (var gesture in required)
             Assert.Contains(gesture, gestures);
+
+        var navItems = WindowShortcutCatalog.Groups.Single(g => g.Title == "导航与列表").Items;
+        Assert.Equal("聚焦音乐库搜索框 / 歌单过滤框", navItems.Single(i => i.KeyGesture == "Ctrl + F").Description);
+        Assert.Equal("定位当前播放曲目", navItems.Single(i => i.KeyGesture == "Ctrl + J").Description);
+        Assert.Equal("关闭队列抽屉 / 退出沉浸播放页 / 清空搜索或过滤", navItems.Single(i => i.KeyGesture == "Esc").Description);
     }
 }

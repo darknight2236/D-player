@@ -93,7 +93,7 @@ public partial class PlaylistView
 
     private void QueueList_PreviewMouseMove(object sender, MouseEventArgs e)
     {
-        if (_vm is null || _vm.IsSmartPlaylist) { _dragStartPoint = null; return; }
+        if (_vm is null || _vm.IsSmartPlaylist || _vm.IsFilterActive) { _dragStartPoint = null; return; }
         if (_dragStartPoint is null) return;
         if (e.LeftButton != MouseButtonState.Pressed) { _dragStartPoint = null; return; }
 
@@ -145,10 +145,18 @@ public partial class PlaylistView
 
         if (e.Data.GetDataPresent(QueueItemsFormat))
         {
-            // 内部重排
-            int insertIdx = VisualTreeHelpers.ComputeInsertIndex(QueueList, e.GetPosition(QueueList));
-            VisualTreeHelpers.ShowAdorner(QueueList, ref _currentAdorner, insertIdx);
-            e.Effects = DragDropEffects.Move;
+            if (_vm.IsFilterActive)
+            {
+                VisualTreeHelpers.HideAdorner(QueueList, ref _currentAdorner);
+                e.Effects = DragDropEffects.None;
+            }
+            else
+            {
+                // 内部重排
+                int insertIdx = VisualTreeHelpers.ComputeInsertIndex(QueueList, e.GetPosition(QueueList));
+                VisualTreeHelpers.ShowAdorner(QueueList, ref _currentAdorner, insertIdx);
+                e.Effects = DragDropEffects.Move;
+            }
         }
         else if (e.Data.GetDataPresent(DataFormats.FileDrop))
         {
@@ -178,6 +186,7 @@ public partial class PlaylistView
 
             if (e.Data.GetDataPresent(QueueItemsFormat))
             {
+                if (_vm.IsFilterActive) return;
                 var sources = e.Data.GetData(QueueItemsFormat) as IReadOnlyList<int>;
                 if (sources is null || sources.Count == 0) return;
                 int target = VisualTreeHelpers.ComputeInsertIndex(QueueList, e.GetPosition(QueueList));

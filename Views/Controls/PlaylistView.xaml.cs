@@ -55,8 +55,8 @@ public partial class PlaylistView : UserControl
         InitializeComponent();
         _dragSelector = new MarqueeDragSelector(
             QueueList,
-            () => _vm?.Queue.Count ?? 0,
-            i => _vm!.Queue[i],
+            () => _vm?.DisplayTracks.Count ?? 0,
+            i => _vm!.DisplayTracks[i],
             ResolveQueueRowIndex,
             CanStartMarqueeDrag);
 
@@ -87,6 +87,7 @@ public partial class PlaylistView : UserControl
             }
             if (ToolbarActionsPanel.ActualWidth > 0)
                 ApplyToolbarResponsiveLayout(ToolbarActionsPanel.ActualWidth);
+            UpdateFilterResponsiveLayout(forceAnimate: false);
             RefreshSortIndicators();
         };
     }
@@ -99,7 +100,7 @@ public partial class PlaylistView : UserControl
         if (_vm != null)
         {
             _vm.PropertyChanged -= OnVmPropertyChanged;
-            _vm.Queue.CollectionChanged -= OnQueueChanged;
+            _vm.DisplayTracks.CollectionChanged -= OnQueueChanged;
         }
 
         _vm = e.NewValue as PlaylistViewModel;
@@ -107,8 +108,9 @@ public partial class PlaylistView : UserControl
         if (_vm != null)
         {
             _vm.PropertyChanged += OnVmPropertyChanged;
-            _vm.Queue.CollectionChanged += OnQueueChanged;
+            _vm.DisplayTracks.CollectionChanged += OnQueueChanged;
             _toolbarLayoutMode = ToolbarLayoutMode.Unknown;
+            _hasComputedFilterMode = false;
             // 初次绑定时合并刷新一次
             ScheduleRefreshCurrentIndicator();
             ScheduleToolbarResponsiveRefresh();
@@ -131,6 +133,10 @@ public partial class PlaylistView : UserControl
         {
             RefreshSortIndicators();
         }
+        else if (e.PropertyName is nameof(PlaylistViewModel.IsFilterBoxExpanded) or nameof(PlaylistViewModel.IsFilterActive))
+        {
+            UpdateFilterResponsiveLayout(forceAnimate: false);
+        }
     }
 
     private void ToolbarActionsPanel_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -138,7 +144,11 @@ public partial class PlaylistView : UserControl
 
     private void ScheduleToolbarResponsiveRefresh()
         => Dispatcher.BeginInvoke(
-            new System.Action(() => ApplyToolbarResponsiveLayout(ToolbarActionsPanel.ActualWidth)),
+            new System.Action(() =>
+            {
+                ApplyToolbarResponsiveLayout(ToolbarActionsPanel.ActualWidth);
+                UpdateFilterResponsiveLayout(forceAnimate: false);
+            }),
             System.Windows.Threading.DispatcherPriority.Loaded);
 
     private (Button Button, Path Icon, TextBlock Label)[] GetToolbarItems() =>
@@ -243,6 +253,7 @@ public partial class PlaylistView : UserControl
         _indicatorRefreshQueued = false;
         if (_vm == null || !IsVisible) return;
 
+        int displayCurrentIndex = _vm.MapQueueIndexToDisplayIndex(_vm.CurrentIndex);
         for (int i = 0; i < QueueList.Items.Count; i++)
         {
             if (QueueList.ItemContainerGenerator.ContainerFromIndex(i) is not ListBoxItem container) continue;
@@ -250,7 +261,7 @@ public partial class PlaylistView : UserControl
             var title = VisualTreeHelpers.FindChildByName<TextBlock>(container, "PART_Title");
             if (marker == null || title == null) continue;
 
-            bool isCurrent = _vm.IsCurrentTrackHighlighted && (i == _vm.CurrentIndex);
+            bool isCurrent = _vm.IsCurrentTrackHighlighted && displayCurrentIndex >= 0 && (i == displayCurrentIndex);
             marker.Visibility = isCurrent ? Visibility.Visible : Visibility.Collapsed;
             title.SetResourceReference(TextBlock.ForegroundProperty, isCurrent ? "AccentPrimary" : "ForegroundPrimary");
             container.Tag = isCurrent ? "Playing" : null;
@@ -260,10 +271,10 @@ public partial class PlaylistView : UserControl
     private int? ResolveQueueRowIndex(object? item)
     {
         if (_vm is null || item is null) return null;
-        var queue = _vm.Queue;
-        for (var i = 0; i < queue.Count; i++)
+        var tracks = _vm.DisplayTracks;
+        for (var i = 0; i < tracks.Count; i++)
         {
-            if (ReferenceEquals(queue[i], item))
+            if (ReferenceEquals(tracks[i], item))
                 return i;
         }
         return null;
@@ -392,13 +403,14 @@ public partial class PlaylistView : UserControl
         var item = VisualTreeHelpers.FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
         if (item == null) return;
 
-        int index = QueueList.ItemContainerGenerator.IndexFromContainer(item);
-        if (index < 0) return;
+        int displayIndex = QueueList.ItemContainerGenerator.IndexFromContainer(item);
+        int queueIndex = _vm.MapDisplayIndexToQueueIndex(displayIndex);
+        if (queueIndex < 0) return;
 
         var playlistsVm = App.GetService<PlaylistsViewModel>();
         // fire-and-forget: PlaylistsViewModel.HandleDoubleClickPlay 内部 await PlayTrackAtCommand.ExecuteAsync,
         // 此处与 Phase 5 PlayTrackAtCommand.Execute(index) 行为对称(fire-and-forget UI 事件)。
-        _ = playlistsVm.HandleDoubleClickPlay(_vm, index);
+        _ = playlistsVm.HandleDoubleClickPlay(_vm, queueIndex);
         e.Handled = true;
     }
 
@@ -407,28 +419,31 @@ public partial class PlaylistView : UserControl
     {
         if (_vm == null || _vm.IsSmartPlaylist) return;
         if (e.Key != Key.Delete) return;
-        if (QueueList.SelectedIndex < 0) return;
+        int queueIndex = _vm.MapDisplayIndexToQueueIndex(QueueList.SelectedIndex);
+        if (queueIndex < 0 || queueIndex >= _vm.Queue.Count) return;
 
-        var track = _vm.Queue[QueueList.SelectedIndex];
+        var track = _vm.Queue[queueIndex];
         if (!ConfirmDialog.Show(Window.GetWindow(this), "移除曲目", $"确定从歌单中移除「{track.Title}」吗？")) return;
 
-        _vm.RemoveTrackCommand.Execute(QueueList.SelectedIndex);
+        _vm.RemoveTrackCommand.Execute(queueIndex);
         e.Handled = true;
     }
 
-    /// <summary>× 按钮 → 确认后删除对应行。Tag 已绑定 DataContext (Track)。</summary>
+    /// <summary>× 按钮 → 确认后通过容器下标映射真实队列下标再删除，避免重复曲目误删首项。</summary>
     private void RemoveButton_Click(object sender, RoutedEventArgs e)
     {
         if (_vm == null || _vm.IsSmartPlaylist) return;
         if (sender is not Button btn) return;
-        if (btn.Tag is not Track track) return;
+        var item = VisualTreeHelpers.FindAncestor<ListBoxItem>(btn);
+        if (item is null) return;
 
-        int index = _vm.Queue.IndexOf(track);
-        if (index < 0) return;
+        int queueIndex = _vm.MapDisplayIndexToQueueIndex(QueueList.ItemContainerGenerator.IndexFromContainer(item));
+        if (queueIndex < 0 || queueIndex >= _vm.Queue.Count) return;
 
+        var track = _vm.Queue[queueIndex];
         if (!ConfirmDialog.Show(Window.GetWindow(this), "移除曲目", $"确定从歌单中移除「{track.Title}」吗？")) return;
 
-        _vm.RemoveTrackCommand.Execute(index);
+        _vm.RemoveTrackCommand.Execute(queueIndex);
         e.Handled = true;
     }
 

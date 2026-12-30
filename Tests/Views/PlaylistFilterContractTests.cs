@@ -1,0 +1,203 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Xml.Linq;
+using Xunit;
+
+namespace DPlayer.Tests.Views;
+
+public sealed class PlaylistFilterContractTests
+{
+    private static readonly XNamespace PresentationNs = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+    private static readonly XNamespace XamlNs = "http://schemas.microsoft.com/winfx/2006/xaml";
+
+    [Fact]
+    public void PlaylistView_Xaml_WiresDisplayTracksFourRowLayoutAndAdaptiveA1A2FilterControls()
+    {
+        var doc = XDocument.Load(ResolveRepoFile("Views/Controls/PlaylistView.xaml"));
+
+        var queueList = doc.Descendants(PresentationNs + "ListBox")
+            .Single(e => (string?)e.Attribute(XamlNs + "Name") == "QueueList");
+        Assert.Equal("{Binding DisplayTracks}", (string?)queueList.Attribute("ItemsSource"));
+
+        var toolbarGrid = doc.Descendants(PresentationNs + "Grid")
+            .Single(e => (string?)e.Attribute(XamlNs + "Name") == "ToolbarGrid");
+        Assert.Equal("0", (string?)toolbarGrid.Attribute("Grid.Row"));
+        Assert.Equal("ToolbarGrid_SizeChanged", (string?)toolbarGrid.Attribute("SizeChanged"));
+
+        var slideDownBorder = doc.Descendants(PresentationNs + "Border")
+            .SingleOrDefault(e => (string?)e.Attribute(XamlNs + "Name") == "SlideDownFilterBorder");
+        Assert.NotNull(slideDownBorder);
+        Assert.Equal("1", (string?)slideDownBorder!.Attribute("Grid.Row"));
+        Assert.Equal("34", (string?)slideDownBorder.Attribute("Height"));
+        Assert.Equal("{StaticResource CornerRadiusControl}", (string?)slideDownBorder.Attribute("CornerRadius"));
+        Assert.Equal("{DynamicResource SurfaceInputBackground}", (string?)slideDownBorder.Attribute("Background"));
+        Assert.Equal("{DynamicResource AccentPrimary}", (string?)slideDownBorder.Attribute("BorderBrush"));
+        Assert.Equal("1", (string?)slideDownBorder.Attribute("BorderThickness"));
+        Assert.Equal("Collapsed", (string?)slideDownBorder.Attribute("Visibility"));
+
+        var queueListBorder = doc.Descendants(PresentationNs + "Border")
+            .Single(e => (string?)e.Attribute(XamlNs + "Name") == "QueueListBorder");
+        Assert.Equal("2", (string?)queueListBorder.Attribute("Grid.Row"));
+
+        var inlineBorder = doc.Descendants(PresentationNs + "Border")
+            .SingleOrDefault(e => (string?)e.Attribute(XamlNs + "Name") == "InlineFilterBorder");
+        Assert.NotNull(inlineBorder);
+        Assert.Equal("210", (string?)inlineBorder!.Attribute("Width"));
+        Assert.Equal("28", (string?)inlineBorder.Attribute("Height"));
+        Assert.Equal("{StaticResource CornerRadiusControl}", (string?)inlineBorder.Attribute("CornerRadius"));
+        Assert.Equal("{DynamicResource SurfaceInputBackground}", (string?)inlineBorder.Attribute("Background"));
+        Assert.Equal("{DynamicResource AccentPrimary}", (string?)inlineBorder.Attribute("BorderBrush"));
+        Assert.Equal("1", (string?)inlineBorder.Attribute("BorderThickness"));
+        Assert.Equal("Collapsed", (string?)inlineBorder.Attribute("Visibility"));
+
+        var toggleBtn = doc.Descendants(PresentationNs + "Button")
+            .SingleOrDefault(e => (string?)e.Attribute(XamlNs + "Name") == "ToggleFilterButton");
+        Assert.NotNull(toggleBtn);
+        Assert.Equal("28", (string?)toggleBtn!.Attribute("Width"));
+        Assert.Equal("28", (string?)toggleBtn.Attribute("Height"));
+        Assert.Equal("{StaticResource GlassSecondaryButtonStyle}", (string?)toggleBtn.Attribute("Style"));
+        Assert.Equal("在歌单中搜索过滤 (Ctrl+F)", (string?)toggleBtn.Attribute("ToolTip"));
+        Assert.Equal("在歌单中搜索过滤", (string?)toggleBtn.Attribute("AutomationProperties.Name"));
+
+        // Verify filter TextBoxes bind TwoWay PropertyChanged to FilterQuery
+        foreach (var boxName in new[] { "InlineFilterTextBox", "SlideDownFilterTextBox" })
+        {
+            var box = doc.Descendants(PresentationNs + "TextBox")
+                .SingleOrDefault(e => (string?)e.Attribute(XamlNs + "Name") == boxName);
+            Assert.NotNull(box);
+            Assert.Equal("{Binding FilterQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}", (string?)box!.Attribute("Text"));
+        }
+
+        // Verify ReplayGainScanBanner shifted to Grid.Row=3
+        var banner = doc.Descendants()
+            .Single(e => e.Name.LocalName == "ReplayGainScanBanner");
+        Assert.Equal("3", (string?)banner.Attribute("Grid.Row"));
+
+        // Verify no CornerRadiusPill on rectangular filter borders or clear buttons
+        var rawXaml = File.ReadAllText(ResolveRepoFile("Views/Controls/PlaylistView.xaml"));
+        Assert.DoesNotContain("CornerRadiusPill", rawXaml, StringComparison.Ordinal);
+
+        // Verify filter empty-state overlay inside QueueListBorder
+        var emptyText = queueListBorder.Descendants(PresentationNs + "TextBlock")
+            .SingleOrDefault(tb => (string?)tb.Attribute("Text") == "{Binding FilterEmptyStateText}");
+        Assert.NotNull(emptyText);
+        var clearEmptyBtn = queueListBorder.Descendants(PresentationNs + "Button")
+            .SingleOrDefault(b => (string?)b.Attribute("Content") == "清空过滤");
+        Assert.NotNull(clearEmptyBtn);
+        var emptyOverlay = emptyText!.Parent;
+        Assert.NotNull(emptyOverlay);
+        Assert.Equal("{Binding ShowFilterEmptyState, Converter={StaticResource BoolToVisibility}}", (string?)emptyOverlay!.Attribute("Visibility"));
+    }
+
+    [Fact]
+    public void PlaylistView_FilterAndLocate_UsesOscillationFreeThresholdFocusMigrationAndAnimator()
+    {
+        var code = ReadRepoText("Views/Controls/PlaylistView.FilterAndLocate.cs");
+
+        Assert.Contains("public void FocusFilter()", code, StringComparison.Ordinal);
+        Assert.Contains("public void ClearOrCloseFilterFromShortcut()", code, StringComparison.Ordinal);
+        Assert.Contains("public void ScrollAndFlashQueueTrack(int queueIndex)", code, StringComparison.Ordinal);
+        Assert.Contains("PlaylistFilterMatcher.ShouldUseInlineFilter(", code, StringComparison.Ordinal);
+        Assert.Contains("ToolbarGrid.ActualWidth", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("ToolbarActionsPanel.ActualWidth", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("ToolbarRightPanel.ActualWidth", code, StringComparison.Ordinal);
+        Assert.Contains("CaretIndex", code, StringComparison.Ordinal);
+        Assert.Contains("SelectionLength", code, StringComparison.Ordinal);
+        Assert.Contains("DispatcherPriority.Loaded", code, StringComparison.Ordinal);
+        Assert.Contains("CubicEase", code, StringComparison.Ordinal);
+        Assert.Contains("LocateHighlightAnimator.ScrollAndPulseListBoxItem(QueueList,", code, StringComparison.Ordinal);
+        Assert.Contains("_vm.ClearAndCollapseFilter()", code, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PlaylistView_CodeBehind_MapsDisplayIndicesSafelyAndAvoidsQueueIndexOf()
+    {
+        var code = ReadRepoText("Views/Controls/PlaylistView.xaml.cs");
+
+        Assert.Contains("_vm?.DisplayTracks.Count ?? 0", code, StringComparison.Ordinal);
+        Assert.Contains("i => _vm!.DisplayTracks[i]", code, StringComparison.Ordinal);
+        Assert.Contains("var tracks = _vm.DisplayTracks;", code, StringComparison.Ordinal);
+        Assert.Contains("MapQueueIndexToDisplayIndex(_vm.CurrentIndex)", code, StringComparison.Ordinal);
+        Assert.Contains("MapDisplayIndexToQueueIndex(", code, StringComparison.Ordinal);
+        Assert.Contains("ItemContainerGenerator.IndexFromContainer(item)", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("_vm.Queue.IndexOf(", code, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PlaylistView_ContextMenu_UsesTwoPassReferenceCountedBudgetOverDisplayTracks()
+    {
+        var code = ReadRepoText("Views/Controls/PlaylistView.ContextMenu.cs");
+
+        Assert.Contains("Dictionary<object, int>(ReferenceEqualityComparer.Instance)", code, StringComparison.Ordinal);
+        Assert.Contains("remainingBudget", code, StringComparison.Ordinal);
+        Assert.Contains("_vm.DisplayTracks[", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("_vm.Queue[", code, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PlaylistView_DragDrop_SuppressesInternalReorderWhenFilteredButAllowsFileDrop()
+    {
+        var code = ReadRepoText("Views/Controls/PlaylistView.DragDrop.cs");
+
+        var moveIdx = code.IndexOf("private void QueueList_PreviewMouseMove(", StringComparison.Ordinal);
+        var moveBody = ExtractBalancedBlock(code, code.IndexOf('{', moveIdx));
+        Assert.Contains("_vm.IsFilterActive", moveBody, StringComparison.Ordinal);
+
+        var dragOverIdx = code.IndexOf("private void QueueList_DragOver(", StringComparison.Ordinal);
+        var dragOverBody = ExtractBalancedBlock(code, code.IndexOf('{', dragOverIdx));
+        Assert.Contains("_vm.IsFilterActive", dragOverBody, StringComparison.Ordinal);
+        Assert.Contains("DataFormats.FileDrop", dragOverBody, StringComparison.Ordinal);
+
+        var dropIdx = code.IndexOf("private void QueueList_Drop(", StringComparison.Ordinal);
+        var dropBody = ExtractBalancedBlock(code, code.IndexOf('{', dropIdx));
+        Assert.Contains("_vm.IsFilterActive", dropBody, StringComparison.Ordinal);
+        Assert.Contains("DataFormats.FileDrop", dropBody, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ModifiedFiles_RespectLineCountCeilings()
+    {
+        var vmLines = File.ReadAllLines(ResolveRepoFile("D-player.Core/ViewModels/PlaylistViewModel.cs")).Length;
+        var viewLines = File.ReadAllLines(ResolveRepoFile("Views/Controls/PlaylistView.xaml.cs")).Length;
+
+        Assert.True(vmLines <= 595, $"PlaylistViewModel.cs exceeded 595 LOC ({vmLines}).");
+        Assert.True(viewLines <= 520, $"PlaylistView.xaml.cs exceeded 520 LOC ({viewLines}).");
+    }
+
+    private static string ExtractBalancedBlock(string source, int openBraceIndex)
+    {
+        int depth = 0;
+        for (int i = openBraceIndex; i < source.Length; i++)
+        {
+            if (source[i] == '{')
+                depth++;
+            else if (source[i] == '}')
+            {
+                depth--;
+                if (depth == 0)
+                    return source[openBraceIndex..(i + 1)];
+            }
+        }
+
+        throw new InvalidOperationException("Unbalanced braces.");
+    }
+
+    private static string ReadRepoText(string relativePath)
+        => File.ReadAllText(ResolveRepoFile(relativePath));
+
+    private static string ResolveRepoFile(string relativePath)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "D-player.slnf")))
+                return Path.Combine(dir.FullName, relativePath.Replace('/', Path.DirectorySeparatorChar));
+
+            dir = dir.Parent;
+        }
+
+        throw new DirectoryNotFoundException(
+            $"Could not locate repository root containing D-player.slnf starting from {AppContext.BaseDirectory}");
+    }
+}

@@ -218,6 +218,7 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
 
         Queue.CollectionChanged += (_, _) =>
         {
+            RebuildFilterProjection();
             OnPropertyChanged(nameof(HasCurrentTrack));
             OnPropertyChanged(nameof(ShowSmartEmptyState));
             NextTrackCommand.NotifyCanExecuteChanged();
@@ -229,6 +230,7 @@ public partial class PlaylistViewModel : ObservableObject, IPlaylistGaplessHost
         var seedItems = seed.Items ?? Array.Empty<string>();
         var existing = seedItems.Where(CueSheetCache.Exists).ToList();
         _queue.AddRange(existing.Select(_metadataReader.CreateFallback));
+        RebuildFilterProjection();
 
         CurrentIndex = PlaylistQueueEditor.MapCurrentIndexAfterFilter(seedItems, existing, seed.CurrentIndex);
     }

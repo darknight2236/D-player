@@ -69,22 +69,65 @@ public partial class PlaylistView
         if (_vm is null || QueueList.SelectedItems.Count == 0)
             return Array.Empty<MediaTrack>();
 
-        // 多选时按列表当前物理顺序升序收集，离屏项严格按对象引用身份比对防 Track record 重复项误命中
-        var selectedRefs = new HashSet<object>(ReferenceEqualityComparer.Instance);
-        foreach (var item in QueueList.SelectedItems)
+        // 同一 Track 对象引用可重复出现在 DisplayTracks；按引用计数配额做两遍收集：
+        // Pass 1 先核验已具现化容器真实选中态并扣减配额；Pass 2 仅在剩余配额 > 0 时匹配离屏项并升序排序。
+        var remainingBudget = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
+        int remainingTotal = 0;
+        foreach (var selected in QueueList.SelectedItems)
         {
-            if (item is not null)
-                selectedRefs.Add(item);
+            if (selected is null)
+                continue;
+
+            remainingBudget.TryGetValue(selected, out int count);
+            remainingBudget[selected] = count + 1;
+            remainingTotal++;
         }
 
-        var ordered = new List<MediaTrack>(QueueList.SelectedItems.Count);
-        for (int i = 0; i < QueueList.Items.Count; i++)
+        int itemCount = QueueList.Items.Count;
+        var selectedIndices = new List<int>(QueueList.SelectedItems.Count);
+        for (int i = 0; i < itemCount; i++)
         {
-            var container = QueueList.ItemContainerGenerator.ContainerFromIndex(i) as ListBoxItem;
-            bool selected = container is { IsSelected: true }
-                || (container is null && selectedRefs.Contains(QueueList.Items[i]));
-            if (selected && i < _vm.Queue.Count)
-                ordered.Add(_vm.Queue[i]);
+            if (QueueList.ItemContainerGenerator.ContainerFromIndex(i) is not ListBoxItem container)
+                continue;
+
+            if (!container.IsSelected)
+                continue;
+
+            selectedIndices.Add(i);
+            if (QueueList.Items[i] is { } item
+                && remainingBudget.TryGetValue(item, out int budget)
+                && budget > 0)
+            {
+                remainingBudget[item] = budget - 1;
+                remainingTotal--;
+            }
+        }
+
+        if (remainingTotal > 0)
+        {
+            for (int i = 0; i < itemCount && remainingTotal > 0; i++)
+            {
+                if (QueueList.ItemContainerGenerator.ContainerFromIndex(i) is ListBoxItem)
+                    continue;
+
+                if (QueueList.Items[i] is { } item
+                    && remainingBudget.TryGetValue(item, out int budget)
+                    && budget > 0)
+                {
+                    selectedIndices.Add(i);
+                    remainingBudget[item] = budget - 1;
+                    remainingTotal--;
+                }
+            }
+
+            selectedIndices.Sort();
+        }
+
+        var ordered = new List<MediaTrack>(selectedIndices.Count);
+        foreach (var displayIndex in selectedIndices)
+        {
+            if (displayIndex >= 0 && displayIndex < _vm.DisplayTracks.Count)
+                ordered.Add(_vm.DisplayTracks[displayIndex]);
         }
 
         return ordered;

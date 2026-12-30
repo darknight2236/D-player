@@ -157,7 +157,7 @@ internal sealed class ExternalLaunchCoordinator
         }
 
         if (immediateBatch is { Length: > 0 } && previous is not null && completion is not null)
-            _ = RunSerializedAsync(previous, completion, () => ExecuteBatchAsync(immediateBatch));
+            _ = RunSerializedBatchAsync(previous, completion, immediateBatch);
     }
 
     internal Task OnInitializedAsync()
@@ -193,7 +193,7 @@ internal sealed class ExternalLaunchCoordinator
 
         if (batch.Length > 0 && previous is not null && completion is not null)
         {
-            _ = RunSerializedAsync(previous, completion, () => ExecuteBatchAsync(batch));
+            _ = RunSerializedBatchAsync(previous, completion, batch);
             return completion.Task;
         }
 
@@ -264,7 +264,7 @@ internal sealed class ExternalLaunchCoordinator
         }
 
         if (batch.Length > 0)
-            _ = RunSerializedAsync(previous, completion, () => ExecuteBatchAsync(batch));
+            _ = RunSerializedBatchAsync(previous, completion, batch);
     }
 
     private string[] DrainPendingArgsLocked()
@@ -286,7 +286,7 @@ internal sealed class ExternalLaunchCoordinator
         _executionTail = completion.Task;
     }
 
-    private async Task RunSerializedAsync(Task previous, TaskCompletionSource completion, Func<Task> work)
+    private async Task RunSerializedBatchAsync(Task previous, TaskCompletionSource completion, string[] rawArgs)
     {
         try
         {
@@ -302,43 +302,29 @@ internal sealed class ExternalLaunchCoordinator
             if (_disposed)
                 return;
 
+            ExternalOpenResolvedBatch batch;
+            try
+            {
+                batch = await ResolveBatchAsync(rawArgs).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Path resolution / shutdown cancellation errors must never crash caller or timer threads.
+                return;
+            }
+
+            if (!batch.HasAnyTargets || _disposed)
+                return;
+
             if (_syncContext is not null && !ReferenceEquals(SynchronizationContext.Current, _syncContext))
             {
-                int started = 0;
-                var marshalled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                using var cancelReg = _lifetimeCts.Token.Register(() =>
-                {
-                    if (Interlocked.Exchange(ref started, 1) == 0)
-                        marshalled.TrySetResult();
-                });
-
-                _syncContext.Post(async _ =>
-                {
-                    if (Interlocked.Exchange(ref started, 1) != 0)
-                        return;
-
-                    try
-                    {
-                        if (!_disposed)
-                            await work().ConfigureAwait(true);
-                    }
-                    catch
-                    {
-                        // External launch failures must never crash the UI dispatcher.
-                    }
-                    finally
-                    {
-                        marshalled.TrySetResult();
-                    }
-                }, null);
-
-                await marshalled.Task.ConfigureAwait(false);
+                await RunOnSyncContextAsync(() => ApplyResolvedBatchAsync(batch)).ConfigureAwait(false);
                 return;
             }
 
             try
             {
-                await work().ConfigureAwait(true);
+                await ApplyResolvedBatchAsync(batch).ConfigureAwait(true);
             }
             catch
             {
@@ -351,13 +337,52 @@ internal sealed class ExternalLaunchCoordinator
         }
     }
 
-    private async Task ExecuteBatchAsync(string[] rawArgs)
+    private Task<ExternalOpenResolvedBatch> ResolveBatchAsync(string[] rawArgs)
     {
-        if (_disposed)
-            return;
+        // 无同步上下文（如单元测试）或当前已在后台线程（如 TimeProvider 计时器回调）：直接同步解析。
+        if (_syncContext is null || !ReferenceEquals(SynchronizationContext.Current, _syncContext))
+            return Task.FromResult(_pathResolver.Resolve(rawArgs));
 
-        var batch = _pathResolver.Resolve(rawArgs);
-        if (!batch.HasAnyTargets || _disposed)
+        // 当前位于捕获的 UI SynchronizationContext（如冷启动收尾）：切到线程池解析目录递归与 CUE，避免阻塞 UI 线程。
+        return Task.Run(() => _pathResolver.Resolve(rawArgs), _lifetimeCts.Token);
+    }
+
+    private async Task RunOnSyncContextAsync(Func<Task> work)
+    {
+        int started = 0;
+        var marshalled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var cancelReg = _lifetimeCts.Token.Register(() =>
+        {
+            if (Interlocked.Exchange(ref started, 1) == 0)
+                marshalled.TrySetResult();
+        });
+
+        _syncContext!.Post(async _ =>
+        {
+            if (Interlocked.Exchange(ref started, 1) != 0)
+                return;
+
+            try
+            {
+                if (!_disposed)
+                    await work().ConfigureAwait(true);
+            }
+            catch
+            {
+                // External launch failures must never crash the UI dispatcher.
+            }
+            finally
+            {
+                marshalled.TrySetResult();
+            }
+        }, null);
+
+        await marshalled.Task.ConfigureAwait(false);
+    }
+
+    private async Task ApplyResolvedBatchAsync(ExternalOpenResolvedBatch batch)
+    {
+        if (_disposed || !batch.HasAnyTargets)
             return;
 
         bool playedAudio = false;

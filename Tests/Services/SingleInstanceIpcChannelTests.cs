@@ -197,13 +197,13 @@ public sealed class SingleInstanceIpcChannelTests
         {
             var sent = await SingleInstancePipeClient.TrySendAsync(pipeName, [$"D:\\Music\\0{i}-early.mp3"], timeoutMs: 2000, ct: ct);
             Assert.True(sent);
-        }
 
-        // Wait until the server has read all 4 early pipe payloads into its buffer (total 5 with cold-start).
-        var waitStart = Stopwatch.StartNew();
-        while (server.BufferedEarlyCount < 5 && waitStart.ElapsedMilliseconds < 2000)
-            await Task.Delay(10, ct);
-        Assert.Equal(5, server.BufferedEarlyCount);
+            // Wait for each payload to enter the early-bird buffer before sending the next so concurrent accept loops cannot reorder enqueueing.
+            var waitStart = Stopwatch.StartNew();
+            while (server.BufferedEarlyCount < 1 + i && waitStart.ElapsedMilliseconds < 2000)
+                await Task.Delay(5, ct);
+            Assert.Equal(1 + i, server.BufferedEarlyCount);
+        }
 
         var received = new List<string[]>();
         server.AttachConsumer(args => received.Add(args.ToArray()));

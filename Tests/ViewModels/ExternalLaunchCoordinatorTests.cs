@@ -440,4 +440,102 @@ public sealed class ExternalLaunchCoordinatorTests : IDisposable
         Assert.NotNull(vm.Playlists.LibraryPlayback);
         Assert.Equal([track2], vm.Playlists.LibraryPlayback!.Queue.Select(t => t.FilePath).ToArray());
     }
+
+    [Fact]
+    public async Task CapturedSyncContext_SkipsUiPostForEmptyResolvedBatchAndAppliesValidBatchesOnUiContext()
+    {
+        var track = CreateDummyFile("off-ui-resolve.flac");
+        var previousCtx = SynchronizationContext.Current;
+        var trackingCtx = new TrackingSynchronizationContext();
+
+        MainViewModel vm;
+        SynchronizationContext.SetSynchronizationContext(trackingCtx);
+        try
+        {
+            vm = CreateMainVm();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousCtx);
+        }
+
+        await using (vm)
+        {
+            await vm.InitializeAsync();
+            trackingCtx.ResetPostCount();
+
+            var wakeContexts = new List<SynchronizationContext?>();
+            vm.ExternalLaunchWakeRequested += _ => wakeContexts.Add(SynchronizationContext.Current);
+
+            // 1. Hot invalid args triggered from background thread -> resolves off UI thread, skips Post to UI context.
+            var ct = TestContext.Current.CancellationToken;
+            vm.SubmitExternalLaunchArguments(["--unknown-flag", Path.Combine(_tempRoot, "missing.mp3")]);
+            await Task.Run(() => _clock.Advance(TimeSpan.FromMilliseconds(150)), ct);
+            await vm.PendingExternalLaunchTask;
+
+            Assert.Equal(0, trackingCtx.PostCount);
+            Assert.Empty(wakeContexts);
+
+            // 2. Hot valid args triggered from background thread -> resolves off UI thread, then posts apply onto UI context.
+            vm.SubmitExternalLaunchArguments([track]);
+            await Task.Run(() => _clock.Advance(TimeSpan.FromMilliseconds(150)), ct);
+            await vm.PendingExternalLaunchTask;
+
+            Assert.True(trackingCtx.PostCount >= 1);
+            Assert.Single(wakeContexts);
+            Assert.Same(trackingCtx, wakeContexts[0]);
+            await _player.Received(1).LoadAsync(Arg.Is<Track>(t => t.FilePath == track), Arg.Any<bool>());
+        }
+
+        // 3. Cold-start flush invoked directly ON the captured UI SynchronizationContext ->
+        //    offloads path resolution via Task.Run and posts playback/wake back onto trackingCtx.
+        var coldTrack = CreateDummyFile("cold-off-ui-resolve.flac");
+        var coldTrackingCtx = new TrackingSynchronizationContext();
+        var coldWakeContexts = new List<SynchronizationContext?>();
+        _player.ClearReceivedCalls();
+
+        MainViewModel coldVm;
+        SynchronizationContext.SetSynchronizationContext(coldTrackingCtx);
+        try
+        {
+            coldVm = CreateMainVm();
+            coldVm.ExternalLaunchWakeRequested += _ => coldWakeContexts.Add(SynchronizationContext.Current);
+            coldVm.SubmitExternalLaunchArguments([coldTrack]);
+            coldTrackingCtx.ResetPostCount();
+
+            await coldVm.InitializeAsync();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousCtx);
+        }
+
+        await using (coldVm)
+        {
+            Assert.True(coldTrackingCtx.PostCount >= 1);
+            Assert.Single(coldWakeContexts);
+            Assert.Same(coldTrackingCtx, coldWakeContexts[0]);
+            await _player.Received(1).LoadAsync(Arg.Is<Track>(t => t.FilePath == coldTrack), Arg.Any<bool>());
+        }
+    }
+
+    private sealed class TrackingSynchronizationContext : SynchronizationContext
+    {
+        private int _postCount;
+        public int PostCount => Volatile.Read(ref _postCount);
+
+        public void ResetPostCount() => Interlocked.Exchange(ref _postCount, 0);
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            Interlocked.Increment(ref _postCount);
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                var prev = Current;
+                SetSynchronizationContext(this);
+                try { d(state); }
+                finally { SetSynchronizationContext(prev); }
+            });
+        }
+    }
 }

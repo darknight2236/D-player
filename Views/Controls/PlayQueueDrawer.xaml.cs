@@ -4,8 +4,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using DPlayer.Models;
@@ -19,15 +17,6 @@ namespace DPlayer.Views.Controls;
 /// </summary>
 public partial class PlayQueueDrawer : UserControl
 {
-    private const double DrawerShadowWidth = 10.0;
-    private static readonly Duration OpenSlideDuration = TimeSpan.FromMilliseconds(240);
-    private static readonly Duration OpenScrimDuration = TimeSpan.FromMilliseconds(200);
-    private static readonly Duration CloseSlideDuration = TimeSpan.FromMilliseconds(190);
-    private static readonly Duration CloseScrimDuration = TimeSpan.FromMilliseconds(170);
-    private static readonly IEasingFunction OpenSlideEase = CreateFrozenEase(new QuarticEase { EasingMode = EasingMode.EaseOut });
-    private static readonly IEasingFunction ScrimEase = CreateFrozenEase(new CubicEase { EasingMode = EasingMode.EaseOut });
-    private static readonly IEasingFunction CloseSlideEase = CreateFrozenEase(new CubicEase { EasingMode = EasingMode.EaseIn });
-
     public static readonly DependencyProperty IsOpenProperty =
         DependencyProperty.Register(
             nameof(IsOpen),
@@ -38,7 +27,6 @@ public partial class PlayQueueDrawer : UserControl
     private MainViewModel? _vm;
     private PlaylistViewModel? _hookedCurrentPlaylist;
     private bool _generatorsHooked;
-    private int _animationToken;
 
     public PlayQueueDrawer()
     {
@@ -54,12 +42,6 @@ public partial class PlayQueueDrawer : UserControl
     {
         get => (bool)GetValue(IsOpenProperty);
         set => SetValue(IsOpenProperty, value);
-    }
-
-    private static IEasingFunction CreateFrozenEase(EasingFunctionBase ease)
-    {
-        ease.Freeze();
-        return ease;
     }
 
     private static void OnIsOpenChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -99,135 +81,6 @@ public partial class PlayQueueDrawer : UserControl
         VisualTreeHelpers.HideAdorner(UpNextList, ref _upNextAdorner);
         VisualTreeHelpers.HideAdorner(CurrentPlaylistList, ref _currentAdorner);
         UnhookMainVm();
-    }
-
-    private double GetHiddenSlideOffset()
-    {
-        var panelWidth = DrawerPanel.ActualWidth > 0 ? DrawerPanel.ActualWidth : DrawerPanel.Width;
-        if (double.IsNaN(panelWidth) || panelWidth <= 0) panelWidth = 340.0;
-        return panelWidth + DrawerShadowWidth;
-    }
-
-    private void ClearDrawerAnimations()
-    {
-        DrawerSlideTransform.BeginAnimation(TranslateTransform.XProperty, null);
-        DrawerSlideContainer.BeginAnimation(OpacityProperty, null);
-        BackdropScrim.BeginAnimation(OpacityProperty, null);
-    }
-
-    private void AnimateOpen()
-    {
-        var token = ++_animationToken;
-        var wasCollapsed = Visibility != Visibility.Visible;
-        Visibility = Visibility.Visible;
-        IsHitTestVisible = true;
-
-        var startOffset = wasCollapsed ? GetHiddenSlideOffset() : DrawerSlideTransform.X;
-        if (wasCollapsed)
-        {
-            ClearDrawerAnimations();
-            DrawerSlideTransform.X = startOffset;
-            DrawerSlideContainer.Opacity = 0.72;
-            BackdropScrim.Opacity = 0.0;
-        }
-
-        var slideIn = new DoubleAnimation
-        {
-            From = startOffset,
-            To = 0.0,
-            Duration = OpenSlideDuration,
-            EasingFunction = OpenSlideEase
-        };
-        slideIn.Completed += (_, _) =>
-        {
-            if (token != _animationToken || !IsOpen) return;
-            // 停靠到位后卸载动画时钟，避免 HoldEnd 让抽屉内文字长期处于动画模糊态
-            DrawerSlideTransform.BeginAnimation(TranslateTransform.XProperty, null);
-            DrawerSlideTransform.X = 0.0;
-            DrawerSlideContainer.BeginAnimation(OpacityProperty, null);
-            DrawerSlideContainer.Opacity = 1.0;
-        };
-
-        var panelFadeIn = new DoubleAnimation
-        {
-            To = 1.0,
-            Duration = TimeSpan.FromMilliseconds(160),
-            EasingFunction = ScrimEase
-        };
-
-        var scrimFadeIn = new DoubleAnimation
-        {
-            To = 1.0,
-            Duration = OpenScrimDuration,
-            EasingFunction = ScrimEase
-        };
-
-        DrawerSlideTransform.BeginAnimation(TranslateTransform.XProperty, slideIn, HandoffBehavior.SnapshotAndReplace);
-        DrawerSlideContainer.BeginAnimation(OpacityProperty, panelFadeIn, HandoffBehavior.SnapshotAndReplace);
-        BackdropScrim.BeginAnimation(OpacityProperty, scrimFadeIn, HandoffBehavior.SnapshotAndReplace);
-
-        if (_vm is not null)
-        {
-            RefreshSectionVisibilitiesAndHeaders();
-            Dispatcher.BeginInvoke(() =>
-            {
-                if (!IsOpen) return;
-                RefreshUpNextIndices();
-                ScrollCurrentTrackIntoView();
-                RefreshCurrentPlaylistRows();
-            }, DispatcherPriority.Loaded);
-        }
-    }
-
-    private void AnimateClose()
-    {
-        var token = ++_animationToken;
-        IsHitTestVisible = false;
-        VisualTreeHelpers.HideAdorner(UpNextList, ref _upNextAdorner);
-        VisualTreeHelpers.HideAdorner(CurrentPlaylistList, ref _currentAdorner);
-
-        if (Visibility != Visibility.Visible)
-        {
-            ClearDrawerAnimations();
-            DrawerSlideTransform.X = GetHiddenSlideOffset();
-            BackdropScrim.Opacity = 0.0;
-            return;
-        }
-
-        var targetOffset = GetHiddenSlideOffset();
-        var slideOut = new DoubleAnimation
-        {
-            To = targetOffset,
-            Duration = CloseSlideDuration,
-            EasingFunction = CloseSlideEase
-        };
-        slideOut.Completed += (_, _) =>
-        {
-            if (token != _animationToken || IsOpen) return;
-            ClearDrawerAnimations();
-            DrawerSlideTransform.X = targetOffset;
-            DrawerSlideContainer.Opacity = 1.0;
-            BackdropScrim.Opacity = 0.0;
-            Visibility = Visibility.Collapsed;
-        };
-
-        var panelFadeOut = new DoubleAnimation
-        {
-            To = 0.65,
-            Duration = CloseSlideDuration,
-            EasingFunction = CloseSlideEase
-        };
-
-        var scrimFadeOut = new DoubleAnimation
-        {
-            To = 0.0,
-            Duration = CloseScrimDuration,
-            EasingFunction = ScrimEase
-        };
-
-        DrawerSlideTransform.BeginAnimation(TranslateTransform.XProperty, slideOut, HandoffBehavior.SnapshotAndReplace);
-        DrawerSlideContainer.BeginAnimation(OpacityProperty, panelFadeOut, HandoffBehavior.SnapshotAndReplace);
-        BackdropScrim.BeginAnimation(OpacityProperty, scrimFadeOut, HandoffBehavior.SnapshotAndReplace);
     }
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)

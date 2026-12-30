@@ -6,6 +6,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using DPlayer.Models;
 using DPlayer.ViewModels;
+using DPlayer.Views.Animation;
 using DPlayer.Views.Theming;
 
 namespace DPlayer.Views.Controls;
@@ -22,8 +23,6 @@ public partial class NowPlayingOverlayView : UserControl
 
     private static readonly Duration TransitionDuration = TimeSpan.FromMilliseconds(180);
     private static readonly Duration ChromeHideDuration = TimeSpan.FromMilliseconds(220);
-    private static readonly IEasingFunction OpenEase = CreateFrozenEase(new CubicEase { EasingMode = EasingMode.EaseOut });
-    private static readonly IEasingFunction CloseEase = CreateFrozenEase(new CubicEase { EasingMode = EasingMode.EaseIn });
 
     public static readonly DependencyProperty IsOpenProperty =
         DependencyProperty.Register(nameof(IsOpen), typeof(bool), typeof(NowPlayingOverlayView),
@@ -73,7 +72,6 @@ public partial class NowPlayingOverlayView : UserControl
         set => SetValue(IsOpenProperty, value);
     }
 
-    private static IEasingFunction CreateFrozenEase(EasingFunctionBase ease) { ease.Freeze(); return ease; }
     private void OnIsOpenChanged(bool open) { if (open) AnimateOpen(); else AnimateClose(); }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -212,10 +210,9 @@ public partial class NowPlayingOverlayView : UserControl
 
         var startOpacity = wasCollapsed ? 0.0 : OverlaySurfaceRoot.Opacity;
         var startScale = wasCollapsed ? HiddenScale : StageScaleTransform.ScaleX;
-        var token = BeginStageTransition(startOpacity, 1.0, startScale, 1.0, OpenEase, collapseOnComplete: false);
+        var token = BeginStageTransition(startOpacity, 1.0, startScale, 1.0, FluentMotion.DecelerateEase, collapseOnComplete: false);
 
-        _lyricsScroll.SnapToCurrentLine();
-        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
         {
             if (IsOpen && token == _transitionToken) _lyricsScroll.SnapToCurrentLine();
         });
@@ -239,18 +236,28 @@ public partial class NowPlayingOverlayView : UserControl
             return;
         }
 
-        BeginStageTransition(OverlaySurfaceRoot.Opacity, 0.0, StageScaleTransform.ScaleX, HiddenScale, CloseEase, collapseOnComplete: true);
+        BeginStageTransition(OverlaySurfaceRoot.Opacity, 0.0, StageScaleTransform.ScaleX, HiddenScale, FluentMotion.AccelerateEase, collapseOnComplete: true);
     }
 
     private int BeginStageTransition(double fromOpacity, double toOpacity, double fromScale, double toScale, IEasingFunction ease, bool collapseOnComplete)
     {
         var token = ++_transitionToken;
         ClearStageAnimations();
+
+        if (!FluentMotion.IsAnimationEnabled)
+        {
+            OverlaySurfaceRoot.Opacity = toOpacity;
+            StageScaleTransform.ScaleX = StageScaleTransform.ScaleY = 1.0;
+            if (collapseOnComplete) Visibility = Visibility.Collapsed;
+            return token;
+        }
+
         OverlaySurfaceRoot.Opacity = fromOpacity;
         StageScaleTransform.ScaleX = StageScaleTransform.ScaleY = fromScale;
+        FluentMotion.AttachTransientCache(OverlaySurfaceRoot);
 
-        var fade = new DoubleAnimation(fromOpacity, toOpacity, TransitionDuration) { EasingFunction = ease };
-        var scale = new DoubleAnimation(fromScale, toScale, TransitionDuration) { EasingFunction = ease };
+        var fade = FluentMotion.CreateAnimation(fromOpacity, toOpacity, TransitionDuration, ease);
+        var scale = FluentMotion.CreateAnimation(fromScale, toScale, TransitionDuration, ease);
         fade.Completed += (_, _) =>
         {
             if (token != _transitionToken || IsOpen == collapseOnComplete) return;
@@ -271,6 +278,7 @@ public partial class NowPlayingOverlayView : UserControl
         OverlaySurfaceRoot.BeginAnimation(OpacityProperty, null);
         StageScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, null);
         StageScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        FluentMotion.ClearTransientCache(OverlaySurfaceRoot);
     }
 
     private void UpdateBackdropVisuals(bool force)

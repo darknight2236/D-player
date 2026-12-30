@@ -7,17 +7,19 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using DPlayer.Models;
 using DPlayer.ViewModels;
+using DPlayer.Views.Animation;
 
 namespace DPlayer.Views.Controls;
 
 /// <summary>
-/// 共享歌词平滑居中滚动控制器 —— 封装 Phase 37 的 220ms cubic ease-out 居中动画、
-/// DPI 像素对齐、半视口垂直留白、4s 手动翻看让位及单击歌词行跳转恢复跟随逻辑。
+/// 共享歌词平滑居中滚动控制器 —— 封装 Phase 49 的 280ms quartic ease-out 亚像素丝滑滚动、
+/// 终帧 DPI 像素对齐、半视口垂直留白、4s 手动翻看让位及单击歌词行跳转恢复跟随逻辑。
 /// </summary>
 internal sealed class LyricsSmoothScrollController
 {
-    private static readonly TimeSpan SmoothScrollDuration = TimeSpan.FromMilliseconds(220);
+    private static readonly TimeSpan SmoothScrollDuration = TimeSpan.FromMilliseconds(280);
     private static readonly TimeSpan ManualScrollPauseDuration = TimeSpan.FromSeconds(4);
 
     private readonly FrameworkElement _owner;
@@ -336,7 +338,7 @@ internal sealed class LyricsSmoothScrollController
         double target = SnapToDevicePixel(center - (_scrollViewer.ViewportHeight / 2.0), dpiScaleY);
         double onePixel = 1.0 / dpiScaleY;
 
-        if (immediate || Math.Abs(target - _scrollViewer.VerticalOffset) < onePixel)
+        if (immediate || !FluentMotion.IsAnimationEnabled || Math.Abs(target - _scrollViewer.VerticalOffset) < onePixel)
         {
             StopScrollAnimation();
             if (Math.Abs(target - _scrollViewer.VerticalOffset) > 1e-4)
@@ -381,12 +383,15 @@ internal sealed class LyricsSmoothScrollController
 
         double elapsedMs = Stopwatch.GetElapsedTime(_animStartTimestamp).TotalMilliseconds;
         double t = Math.Clamp(elapsedMs / SmoothScrollDuration.TotalMilliseconds, 0.0, 1.0);
-        double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
-        double current = _animStartOffset + ((_animTargetOffset - _animStartOffset) * eased);
-        double snapped = SnapToDevicePixel(t >= 1.0 ? _animTargetOffset : current, GetDpiScaleY());
+        double nextOffset = MotionTransitionPlanner.ComputeLyricScrollOffset(
+            _animStartOffset,
+            _animTargetOffset,
+            t,
+            GetDpiScaleY(),
+            _scrollViewer.ScrollableHeight);
 
-        if (Math.Abs(snapped - _scrollViewer.VerticalOffset) > 1e-4)
-            _scrollViewer.ScrollToVerticalOffset(snapped);
+        if (Math.Abs(nextOffset - _scrollViewer.VerticalOffset) > 1e-4)
+            _scrollViewer.ScrollToVerticalOffset(nextOffset);
 
         if (t >= 1.0)
             StopScrollAnimation();
@@ -399,10 +404,7 @@ internal sealed class LyricsSmoothScrollController
     }
 
     private double SnapToDevicePixel(double offset, double dpiScaleY)
-    {
-        double snapped = Math.Round(offset * dpiScaleY, MidpointRounding.AwayFromZero) / dpiScaleY;
-        return Math.Clamp(snapped, 0.0, _scrollViewer.ScrollableHeight);
-    }
+        => MotionTransitionPlanner.SnapToDevicePixel(offset, dpiScaleY, _scrollViewer.ScrollableHeight);
 
     private void AttachLayoutUpdatedHook()
     {

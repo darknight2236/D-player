@@ -41,7 +41,7 @@ public partial class MainWindow : Window
     private bool _vmPropertySubscribed;
     private bool _playerPropertySubscribed;
 
-    public MainWindow(MainViewModel vm, ISettingsPersistence persistence, uint activateMessageId = 0)
+    public MainWindow(MainViewModel vm, ISettingsPersistence persistence, uint activateMessageId = 0, SingleInstancePipeServer? ipcServer = null)
     {
         InitializeComponent();
         _vm = vm;
@@ -58,6 +58,8 @@ public partial class MainWindow : Window
         _desktopLyricsHost = new DesktopLyricsWindowHost(_vm);
         InitializeMiniPlayerHost();
         InitializeLocateBridge();
+        InitializeExternalOpenBridge(ipcServer);
+        InitializeMainContentMotion();
         PreviewKeyDown += MainWindow_PreviewKeyDown;
 
         // 同步加载窗口几何 —— 文件极小，启动期阻塞可忽略
@@ -319,6 +321,8 @@ public partial class MainWindow : Window
 
         DisposeMiniPlayerHost();
         DisposeLocateBridge();
+        DisposeExternalOpenBridge();
+        DisposeMainContentMotion();
         _desktopLyricsHost?.Dispose();
         _desktopLyricsHost = null;
         _trayHost?.Dispose();

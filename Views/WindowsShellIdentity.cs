@@ -3,6 +3,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using DPlayer.Configuration;
+using DPlayer.Models;
 using Microsoft.Win32;
 
 namespace DPlayer.Views;
@@ -19,6 +20,8 @@ internal static class WindowsShellIdentity
     private const ushort VtLpwstr = 31;
     private const uint ShcneCreate = 0x00000002;
     private const uint ShcneUpdateItem = 0x00002000;
+    private const uint ShcneAssocChanged = 0x08000000;
+    private const uint ShcnfIdList = 0x0000;
     private const uint ShcnfPathW = 0x0005;
     private const int MaxPathBuffer = 1024;
 
@@ -43,6 +46,7 @@ internal static class WindowsShellIdentity
 
         EnsureRegistryDisplayName(aumid, displayName);
         EnsureStartMenuShortcut(exePath!, aumid, displayName);
+        EnsureOpenWithRegistration(exePath!);
     }
 
     private static void EnsureRegistryDisplayName(string aumid, string displayName)
@@ -58,6 +62,121 @@ internal static class WindowsShellIdentity
         {
             Trace.TraceWarning($"[ShellIdentity] Failed to update HKCU AppUserModelId entry: {ex.Message}");
         }
+    }
+
+    private static void EnsureOpenWithRegistration(string exePath)
+    {
+        try
+        {
+            var changed = false;
+            var defaultIcon = ShellIdentitySpec.FormatDefaultIcon(exePath);
+            var openCommand = ShellIdentitySpec.FormatOpenCommand(exePath);
+
+            EnsureProgId(
+                ShellIdentitySpec.AudioProgId,
+                ShellIdentitySpec.AudioFriendlyTypeName,
+                defaultIcon,
+                openCommand,
+                ref changed);
+
+            EnsureProgId(
+                ShellIdentitySpec.PlaylistProgId,
+                ShellIdentitySpec.PlaylistFriendlyTypeName,
+                defaultIcon,
+                openCommand,
+                ref changed);
+
+            EnsureApplicationRegistration(defaultIcon, openCommand, ref changed);
+
+            foreach (var ext in AudioConstants.AllOpenWithExtensions)
+            {
+                var progId = ShellIdentitySpec.GetOpenWithProgId(ext);
+                if (string.IsNullOrEmpty(progId))
+                    continue;
+
+                using var openWithKey = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{ext}\OpenWithProgids");
+                if (openWithKey is not null)
+                    EnsureRegistryStringValue(openWithKey, progId, string.Empty, ref changed);
+            }
+
+            if (changed)
+                SHChangeNotify(ShcneAssocChanged, ShcnfIdList, nint.Zero, nint.Zero);
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning($"[ShellIdentity] Failed to update HKCU OpenWith registration: {ex.Message}");
+        }
+    }
+
+    private static void EnsureProgId(
+        string progId,
+        string friendlyTypeName,
+        string defaultIcon,
+        string openCommand,
+        ref bool changed)
+    {
+        var rootPath = $@"Software\Classes\{progId}";
+        using (var progKey = Registry.CurrentUser.CreateSubKey(rootPath))
+        {
+            if (progKey is not null)
+            {
+                EnsureRegistryStringValue(progKey, null, friendlyTypeName, ref changed);
+                EnsureRegistryStringValue(progKey, "FriendlyAppName", ShellIdentitySpec.DisplayName, ref changed);
+            }
+        }
+
+        using (var iconKey = Registry.CurrentUser.CreateSubKey($@"{rootPath}\DefaultIcon"))
+        {
+            if (iconKey is not null)
+                EnsureRegistryStringValue(iconKey, null, defaultIcon, ref changed);
+        }
+
+        using (var cmdKey = Registry.CurrentUser.CreateSubKey($@"{rootPath}\shell\open\command"))
+        {
+            if (cmdKey is not null)
+                EnsureRegistryStringValue(cmdKey, null, openCommand, ref changed);
+        }
+    }
+
+    private static void EnsureApplicationRegistration(string defaultIcon, string openCommand, ref bool changed)
+    {
+        const string appRootPath = @"Software\Classes\Applications\D-player.exe";
+        using (var appKey = Registry.CurrentUser.CreateSubKey(appRootPath))
+        {
+            if (appKey is not null)
+                EnsureRegistryStringValue(appKey, "FriendlyAppName", ShellIdentitySpec.DisplayName, ref changed);
+        }
+
+        using (var appIconKey = Registry.CurrentUser.CreateSubKey($@"{appRootPath}\DefaultIcon"))
+        {
+            if (appIconKey is not null)
+                EnsureRegistryStringValue(appIconKey, null, defaultIcon, ref changed);
+        }
+
+        using (var appCmdKey = Registry.CurrentUser.CreateSubKey($@"{appRootPath}\shell\open\command"))
+        {
+            if (appCmdKey is not null)
+                EnsureRegistryStringValue(appCmdKey, null, openCommand, ref changed);
+        }
+
+        using (var supportedTypesKey = Registry.CurrentUser.CreateSubKey($@"{appRootPath}\SupportedTypes"))
+        {
+            if (supportedTypesKey is not null)
+            {
+                foreach (var ext in AudioConstants.AllOpenWithExtensions)
+                    EnsureRegistryStringValue(supportedTypesKey, ext, string.Empty, ref changed);
+            }
+        }
+    }
+
+    private static void EnsureRegistryStringValue(RegistryKey key, string? name, string expected, ref bool changed)
+    {
+        var existing = key.GetValue(name) as string;
+        if (existing is not null && string.Equals(existing, expected, StringComparison.Ordinal))
+            return;
+
+        key.SetValue(name, expected, RegistryValueKind.String);
+        changed = true;
     }
 
     private static void EnsureStartMenuShortcut(string exePath, string aumid, string displayName)
@@ -266,6 +385,9 @@ internal static class WindowsShellIdentity
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern void SHChangeNotify(uint wEventId, uint uFlags, string dwItem1, nint dwItem2);
+
+    [DllImport("shell32.dll", EntryPoint = "SHChangeNotify")]
+    private static extern void SHChangeNotify(uint wEventId, uint uFlags, nint dwItem1, nint dwItem2);
 
     [DllImport("ole32.dll")]
     private static extern int PropVariantClear(ref PropVariant pvar);

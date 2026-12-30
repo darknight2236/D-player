@@ -26,6 +26,7 @@ public partial class App : Application
 
     private static ServiceProvider? _services;
     private Mutex? _singleInstanceMutex;
+    private SingleInstancePipeServer? _ipcServer;
 
     /// <summary>
     /// 取一个 DI 单例/瞬态。仅供 View 层 code-behind 在事件处理中使用 ——
@@ -45,18 +46,34 @@ public partial class App : Application
         var dataPaths = new DPlayerDataPaths { FolderName = "D-player" };
 
         var (mutexName, activateMsgName) = dataPaths.GetSingleInstanceIdentifiers();
+        var pipeName = dataPaths.GetSingleInstancePipeName();
         var activateMsg = RegisterWindowMessageW(activateMsgName);
         _singleInstanceMutex = new Mutex(initiallyOwned: true, mutexName, out var createdNew);
         if (!createdNew)
         {
-            // 将前台激活权限移交给已有实例，再广播唤醒信号并立即退出（不碰迁移、JSON 或音频设备）
+            // 将前台激活权限移交给已有实例，通过当前用户命名管道投递命令行参数并立即退出（不碰迁移、JSON 或音频设备）
             AllowSetForegroundWindow(AsfwAny);
-            if (activateMsg != 0)
+            var sent = SingleInstancePipeClient.TrySend(pipeName, e.Args);
+            if (!sent && e.Args.Length == 0 && activateMsg != 0)
                 PostMessageW(HwndBroadcast, activateMsg, nint.Zero, nint.Zero);
             _singleInstanceMutex.Dispose();
             _singleInstanceMutex = null;
             Shutdown();
             return;
+        }
+
+        // 抢占单实例互斥锁后立刻启动命名管道监听，并将冷启动参数压入早鸟 FIFO 队列首项，
+        // 避免外壳注册/迁移/DI 构建期间的资源管理器并发短进程丢件或乱序。
+        try
+        {
+            _ipcServer = new SingleInstancePipeServer(pipeName);
+            if (e.Args.Length > 0)
+                _ipcServer.EnqueueInitialArguments(e.Args);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.TraceWarning($"[SingleInstanceIpc] Failed to start pipe server '{pipeName}': {ex.Message}");
+            _ipcServer = null;
         }
 
         // 绑定显式 AUMID 并幂等维护 HKCU DisplayName 与开始菜单 D-player.lnk（必须在窗口与 SMTC 创建之前，且位于单实例守卫之后避免双开竞态）
@@ -97,7 +114,7 @@ public partial class App : Application
 
         Views.Theming.ThemeManager.Initialize(themeMode, enableAcrylic);
 
-        var mainWindow = new Views.MainWindow(vm, persistence, activateMsg);
+        var mainWindow = new Views.MainWindow(vm, persistence, activateMsg, _ipcServer);
         MainWindow = mainWindow;
         ShutdownMode = ShutdownMode.OnMainWindowClose;
         mainWindow.Show();
@@ -105,6 +122,9 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _ipcServer?.Dispose();
+        _ipcServer = null;
+
         Views.Theming.ThemeManager.Shutdown();
 
         // 触发 Singleton 服务的 Dispose(NAudioPlaybackService 借此释放音频设备)

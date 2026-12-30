@@ -187,6 +187,28 @@ public sealed class ImageHeaderProbeTests
     }
 
     [Fact]
+    public void TryProbe_BmpOs2BitmapCoreHeader12Byte_ReturnsExactDimensions()
+    {
+        var buf = new byte[26];
+        "BM"u8.CopyTo(buf.AsSpan(0, 2));
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(2, 4), 26);
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(14, 4), 12); // OS/2 BITMAPCOREHEADER
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(18, 2), 640);
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(20, 2), 480);
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(22, 2), 1);  // planes
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(24, 2), 24); // bit count
+
+        var info = ImageHeaderProbe.TryProbe(buf);
+
+        Assert.NotNull(info);
+        Assert.Equal(new ImageProbeInfo("BMP", 640, 480), info.Value);
+
+        // Zero width in OS/2 BITMAPCOREHEADER must return null
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(18, 2), 0);
+        Assert.Null(ImageHeaderProbe.TryProbe(buf));
+    }
+
+    [Fact]
     public void TryProbe_EmptyTruncatedAndRandomMalformedBuffers_ReturnNullWithoutThrowing()
     {
         Assert.Null(ImageHeaderProbe.TryProbe(ReadOnlySpan<byte>.Empty));

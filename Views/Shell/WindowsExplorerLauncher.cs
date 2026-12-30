@@ -38,7 +38,8 @@ public static class WindowsExplorerLauncher
             return TryOpenFolderWithExplorer(plan.FolderPath, plan.ErrorMessage, out errorMessage);
 
         nint folderPidl = nint.Zero;
-        var itemPidls = new List<nint>(plan.SelectedItemPaths.Count);
+        var allocatedItemPidls = new List<nint>(plan.SelectedItemPaths.Count);
+        var childPidls = new List<nint>(plan.SelectedItemPaths.Count);
         try
         {
             folderPidl = ILCreateFromPathW(plan.FolderPath);
@@ -49,14 +50,19 @@ public static class WindowsExplorerLauncher
                     if (string.IsNullOrWhiteSpace(itemPath))
                         continue;
 
-                    nint itemPidl = ILCreateFromPathW(itemPath);
-                    if (itemPidl != nint.Zero)
-                        itemPidls.Add(itemPidl);
+                    nint fullItemPidl = ILCreateFromPathW(itemPath);
+                    if (fullItemPidl == nint.Zero)
+                        continue;
+
+                    allocatedItemPidls.Add(fullItemPidl);
+                    nint childPidl = ILFindLastID(fullItemPidl);
+                    if (childPidl != nint.Zero)
+                        childPidls.Add(childPidl);
                 }
 
-                if (itemPidls.Count > 0)
+                if (childPidls.Count > 0)
                 {
-                    var apidl = itemPidls.ToArray();
+                    var apidl = childPidls.ToArray();
                     int hr = SHOpenFolderAndSelectItems(folderPidl, (uint)apidl.Length, apidl, 0u);
                     if (hr >= 0)
                     {
@@ -72,10 +78,10 @@ public static class WindowsExplorerLauncher
         }
         finally
         {
-            foreach (nint itemPidl in itemPidls)
+            foreach (nint allocatedItemPidl in allocatedItemPidls)
             {
-                if (itemPidl != nint.Zero)
-                    ILFree(itemPidl);
+                if (allocatedItemPidl != nint.Zero)
+                    ILFree(allocatedItemPidl);
             }
 
             if (folderPidl != nint.Zero)
@@ -98,7 +104,21 @@ public static class WindowsExplorerLauncher
         if (string.IsNullOrWhiteSpace(folderPath) || !Directory.Exists(folderPath))
             return FailWithMessage(fallbackErrorMessage ?? "目标文件夹不存在。", out errorMessage);
 
-        return TryStartExplorerProcess($"\"{folderPath}\"", out errorMessage);
+        try
+        {
+            var shellOpenInfo = new ProcessStartInfo
+            {
+                FileName = folderPath,
+                UseShellExecute = true,
+            };
+            using var _ = Process.Start(shellOpenInfo);
+            errorMessage = null;
+            return true;
+        }
+        catch
+        {
+            return TryStartExplorerProcess($"\"{folderPath}\"", out errorMessage);
+        }
     }
 
     private static bool TryStartExplorerProcess(string arguments, out string? errorMessage)
@@ -129,6 +149,9 @@ public static class WindowsExplorerLauncher
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern nint ILCreateFromPathW(string pszPath);
+
+    [DllImport("shell32.dll", ExactSpelling = true)]
+    private static extern nint ILFindLastID(nint pidl);
 
     [DllImport("shell32.dll", ExactSpelling = true)]
     private static extern int SHOpenFolderAndSelectItems(

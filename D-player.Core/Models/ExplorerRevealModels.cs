@@ -97,6 +97,17 @@ public static class ExplorerRevealPlanner
         {
             targetFolder = anchorPlan.FolderPath;
         }
+        else if (anchorPlan is { Kind: ExplorerRevealKind.OpenFolder, FolderPath: not null })
+        {
+            bool hasExistingInAnchorFolder = trackPlans.Any(p =>
+                p.Kind == ExplorerRevealKind.SelectItemsInFolder
+                && string.Equals(p.FolderPath, anchorPlan.FolderPath, StringComparison.OrdinalIgnoreCase));
+
+            if (hasExistingInAnchorFolder)
+                targetFolder = anchorPlan.FolderPath;
+            else
+                return ExplorerRevealPlan.OpenDirectory(anchorPlan.FolderPath);
+        }
         else
         {
             targetFolder = trackPlans
@@ -258,6 +269,13 @@ public static class ExplorerRevealPlanner
         var parentDir = TryGetNormalizedParentDirectory(normalizedFile);
         if (fileExists(normalizedFile) && !string.IsNullOrWhiteSpace(parentDir))
             return ExplorerRevealPlan.SelectItems(parentDir, [normalizedFile]);
+
+        var normalizedDir = NormalizeDirectoryPath(normalizedFile);
+        if (directoryExists(normalizedDir)
+            || (!string.Equals(normalizedDir, normalizedFile, StringComparison.Ordinal) && directoryExists(normalizedFile)))
+        {
+            return ExplorerRevealPlan.OpenDirectory(normalizedDir);
+        }
 
         if (!string.IsNullOrWhiteSpace(parentDir) && directoryExists(parentDir))
             return ExplorerRevealPlan.OpenDirectory(parentDir);

@@ -292,7 +292,7 @@ public sealed partial class TrackInspectorService
     {
         if (isCue)
         {
-            string cueTitle = FirstNonEmpty(cueEntry?.Title, track.Title, TrackLocator.GetDisplayFileName(track.FilePath))!;
+            string cueTitle = FirstNonEmpty(cueEntry?.Title, track.Title, TrackLocator.GetDisplayFileName(track.FilePath)) ?? EmptyPlaceholder;
             string? cueArtist = FirstNonEmpty(cueEntry?.Artist, cueSheet?.AlbumPerformer, atlTrack?.Artist, track.Artist);
             string? cueAlbumArtist = FirstNonEmpty(cueSheet?.AlbumPerformer, atlTrack?.AlbumArtist);
             string? cueAlbum = FirstNonEmpty(cueEntry?.Album, cueSheet?.AlbumTitle, atlTrack?.Album, track.Album);
@@ -312,7 +312,7 @@ public sealed partial class TrackInspectorService
         string title = !string.IsNullOrEmpty(cleanAtlTitle)
             && !string.Equals(cleanAtlTitle, fileStem, StringComparison.Ordinal)
             ? cleanAtlTitle
-            : FirstNonEmpty(cleanTrackTitle, cleanAtlTitle, TrackLocator.GetDisplayFileName(track.FilePath))!;
+            : FirstNonEmpty(cleanTrackTitle, cleanAtlTitle, TrackLocator.GetDisplayFileName(track.FilePath)) ?? EmptyPlaceholder;
         string? artist = FirstNonEmpty(atlTrack?.Artist, track.Artist);
         string? albumArtist = NullIfWhiteSpace(atlTrack?.AlbumArtist)?.Trim();
         string? album = FirstNonEmpty(atlTrack?.Album, track.Album);

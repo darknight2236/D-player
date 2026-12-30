@@ -390,11 +390,24 @@ public sealed class TrackInspectorServiceTests : IDisposable
         Assert.Contains("音频内嵌歌词标签", GetRow(mp3ResSec, "歌词来源").Value, StringComparison.Ordinal);
 
         // Minimal .opus file without parseable Ogg stream header triggers .opus 48,000 Hz fallback
+        // and reports existing corrupt/unparseable header as "无法解析" (never "文件缺失")
         var opusPath = Path.Combine(_tempDir, "fallback.opus");
         await File.WriteAllBytesAsync(opusPath, new byte[128], TestContext.Current.CancellationToken);
         var opusResult = await service.InspectAsync([CreateModelTrack(opusPath, "OpusFallback")], TestContext.Current.CancellationToken);
-        var opusAudioSec = GetSection(opusResult.Single!.AudioAndFileSections, "音频规格");
+        var opusReport = Assert.IsType<TrackPropertiesReport>(opusResult.Single);
+        Assert.Contains(opusReport.HeroPills, p => p.Text == "OPUS · 无法解析");
+        Assert.DoesNotContain(opusReport.HeroPills, p => p.Text.Contains("文件缺失", StringComparison.Ordinal));
+        var opusAudioSec = GetSection(opusReport.AudioAndFileSections, "音频规格");
+        Assert.Equal("OPUS (无法解析音频头)", GetRow(opusAudioSec, "编码格式").Value);
         Assert.Contains("48,000 Hz", GetRow(opusAudioSec, "采样率 / 位深").Value, StringComparison.Ordinal);
+
+        // Existing corrupt FLAC file also reports "无法解析" rather than "文件缺失"
+        var corruptFlacPath = Path.Combine(_tempDir, "corrupt.flac");
+        await File.WriteAllBytesAsync(corruptFlacPath, "NOT_A_FLAC_HEADER"u8.ToArray(), TestContext.Current.CancellationToken);
+        var corruptResult = await service.InspectAsync([CreateModelTrack(corruptFlacPath, "CorruptFlac")], TestContext.Current.CancellationToken);
+        var corruptReport = Assert.IsType<TrackPropertiesReport>(corruptResult.Single);
+        Assert.Contains(corruptReport.HeroPills, p => p.Text == "FLAC · 无法解析");
+        Assert.Equal("FLAC (无法解析音频头)", GetRow(GetSection(corruptReport.AudioAndFileSections, "音频规格"), "编码格式").Value);
     }
 
     [Fact]
@@ -586,9 +599,10 @@ public sealed class TrackInspectorServiceTests : IDisposable
         var report = Assert.IsType<TrackPropertiesReport>(result.Single);
         Assert.Equal("遗失的旋律", report.HeroTitle);
         Assert.Equal("幽灵乐队 · 不存在的唱片", report.HeroSubtitle);
+        Assert.Contains(report.HeroPills, p => p.Text == "FLAC · 文件缺失");
 
         var audioSec = GetSection(report.AudioAndFileSections, "音频规格");
-        Assert.Contains("文件不存在或无法读取", GetRow(audioSec, "编码格式").Value, StringComparison.Ordinal);
+        Assert.Equal("FLAC (文件不存在或无法读取)", GetRow(audioSec, "编码格式").Value);
         Assert.Contains("96,000 Hz", GetRow(audioSec, "采样率 / 位深").Value, StringComparison.Ordinal);
 
         var fileSec = GetSection(report.AudioAndFileSections, "文件信息");
@@ -605,6 +619,12 @@ public sealed class TrackInspectorServiceTests : IDisposable
         Assert.Equal("2", GetRow(basicTags, "碟号").Value);
         Assert.Equal("2021", GetRow(basicTags, "年份").Value);
         Assert.Equal("Post-Rock", GetRow(basicTags, "流派").Value);
+
+        // Blank Title + blank FilePath must never yield null HeroTitle
+        var blankTrack = CreateModelTrack(string.Empty, string.Empty);
+        var blankResult = await service.InspectAsync([blankTrack], TestContext.Current.CancellationToken);
+        var blankReport = Assert.IsType<TrackPropertiesReport>(blankResult.Single);
+        Assert.Equal("—", blankReport.HeroTitle);
     }
 
     [Fact]

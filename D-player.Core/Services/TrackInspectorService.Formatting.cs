@@ -258,7 +258,7 @@ public sealed partial class TrackInspectorService
         var ext = Path.GetExtension(physicalAudioPath ?? string.Empty).ToLowerInvariant();
         string extBadge = NormalizeFormatBadgeFromPath(physicalAudioPath);
 
-        if (!audioExists || !hasValidAtl || atlTrack is null)
+        if (!audioExists)
         {
             string pill = !string.IsNullOrWhiteSpace(extBadge) && extBadge != "未知"
                 ? $"{extBadge} · 文件缺失"
@@ -266,6 +266,17 @@ public sealed partial class TrackInspectorService
             string detail = !string.IsNullOrWhiteSpace(extBadge) && extBadge != "未知"
                 ? $"{extBadge} ({MissingFileNotice})"
                 : MissingFileNotice;
+            return new CodecDescriptor(pill, detail);
+        }
+
+        if (!hasValidAtl || atlTrack is null)
+        {
+            string pill = !string.IsNullOrWhiteSpace(extBadge) && extBadge != "未知"
+                ? $"{extBadge} · 无法解析"
+                : "无法解析";
+            string detail = !string.IsNullOrWhiteSpace(extBadge) && extBadge != "未知"
+                ? $"{extBadge} (无法解析音频头)"
+                : "无法解析音频头";
             return new CodecDescriptor(pill, detail);
         }
 

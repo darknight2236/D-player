@@ -225,4 +225,96 @@ public sealed class ExplorerRevealPlannerTests
         Assert.Equal(ExplorerRevealKind.Unavailable, missingDirect.Kind);
         Assert.False(string.IsNullOrWhiteSpace(missingDirect.ErrorMessage));
     }
+
+    [Fact]
+    public void PlanForDirectFile_DirectoryPathAndDriveRoot_OpenDirectoryDirectlyInsteadOfParent()
+    {
+        const string albumDir = @"D:\Music\Album";
+        const string parentDir = @"D:\Music";
+        const string driveRoot = @"D:\";
+
+        var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            albumDir,
+            parentDir,
+            driveRoot,
+        };
+
+        var albumPlan = ExplorerRevealPlanner.PlanForDirectFile(
+            albumDir,
+            fileExists: _ => false,
+            directoryExists: dirs.Contains);
+
+        Assert.Equal(ExplorerRevealKind.OpenFolder, albumPlan.Kind);
+        Assert.Equal(albumDir, albumPlan.FolderPath);
+        Assert.Empty(albumPlan.SelectedItemPaths);
+
+        var trailingSlashPlan = ExplorerRevealPlanner.PlanForDirectFile(
+            albumDir + @"\",
+            fileExists: _ => false,
+            directoryExists: dirs.Contains);
+
+        Assert.Equal(ExplorerRevealKind.OpenFolder, trailingSlashPlan.Kind);
+        Assert.Equal(albumDir, trailingSlashPlan.FolderPath);
+
+        var driveRootPlan = ExplorerRevealPlanner.PlanForDirectFile(
+            driveRoot,
+            fileExists: _ => false,
+            directoryExists: dirs.Contains);
+
+        Assert.Equal(ExplorerRevealKind.OpenFolder, driveRootPlan.Kind);
+        Assert.Equal(driveRoot, driveRootPlan.FolderPath);
+        Assert.Empty(driveRootPlan.SelectedItemPaths);
+    }
+
+    [Fact]
+    public void PlanForTrackSelection_CrossFolderWithDeletedAnchorInExistingAnchorDir_ReturnsAnchorOpenFolderInsteadOfUnrelatedFolder()
+    {
+        const string trackA = @"D:\Music\A\01.flac";
+        const string trackC = @"D:\Music\C\03.flac";
+        const string deletedAnchorB = @"D:\Music\B\02.flac";
+        const string siblingB = @"D:\Music\B\01.flac";
+
+        var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            @"D:\Music\A",
+            @"D:\Music\B",
+            @"D:\Music\C",
+        };
+
+        // 2-folder cross-select: anchor B/02.flac missing but dir B exists -> OpenFolder(B), never jump to A
+        var twoFolderPlan = ExplorerRevealPlanner.PlanForTrackSelection(
+            [trackA, deletedAnchorB],
+            anchorTrackPath: deletedAnchorB,
+            fileExists: f => string.Equals(f, trackA, StringComparison.OrdinalIgnoreCase),
+            directoryExists: dirs.Contains);
+
+        Assert.Equal(ExplorerRevealKind.OpenFolder, twoFolderPlan.Kind);
+        Assert.Equal(@"D:\Music\B", twoFolderPlan.FolderPath);
+        Assert.Empty(twoFolderPlan.SelectedItemPaths);
+
+        // 3-folder cross-select: existing files in A and C, deleted anchor in existing B -> OpenFolder(B)
+        var threeFolderPlan = ExplorerRevealPlanner.PlanForTrackSelection(
+            [trackA, trackC, deletedAnchorB],
+            anchorTrackPath: deletedAnchorB,
+            fileExists: f => string.Equals(f, trackA, StringComparison.OrdinalIgnoreCase)
+                          || string.Equals(f, trackC, StringComparison.OrdinalIgnoreCase),
+            directoryExists: dirs.Contains);
+
+        Assert.Equal(ExplorerRevealKind.OpenFolder, threeFolderPlan.Kind);
+        Assert.Equal(@"D:\Music\B", threeFolderPlan.FolderPath);
+        Assert.Empty(threeFolderPlan.SelectedItemPaths);
+
+        // When another selected sibling in anchor folder B still exists -> SelectItemsInFolder(B, [siblingB])
+        var siblingInAnchorFolderPlan = ExplorerRevealPlanner.PlanForTrackSelection(
+            [trackA, siblingB, deletedAnchorB],
+            anchorTrackPath: deletedAnchorB,
+            fileExists: f => string.Equals(f, trackA, StringComparison.OrdinalIgnoreCase)
+                          || string.Equals(f, siblingB, StringComparison.OrdinalIgnoreCase),
+            directoryExists: dirs.Contains);
+
+        Assert.Equal(ExplorerRevealKind.SelectItemsInFolder, siblingInAnchorFolderPlan.Kind);
+        Assert.Equal(@"D:\Music\B", siblingInAnchorFolderPlan.FolderPath);
+        Assert.Equal([siblingB], siblingInAnchorFolderPlan.SelectedItemPaths);
+    }
 }

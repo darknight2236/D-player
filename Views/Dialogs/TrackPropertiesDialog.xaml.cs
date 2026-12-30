@@ -155,7 +155,9 @@ public partial class TrackPropertiesDialog : Window
         DialogTitleBar.Title = dialogTitle;
 
         HeroTitleText.Text = heroTitle;
+        HeroTitleText.ToolTip = string.IsNullOrWhiteSpace(heroTitle) ? null : heroTitle;
         HeroSubtitleText.Text = heroSubtitle;
+        HeroSubtitleText.ToolTip = string.IsNullOrWhiteSpace(heroSubtitle) ? null : heroSubtitle;
         HeroSubtitleText.Visibility = string.IsNullOrWhiteSpace(heroSubtitle) ? Visibility.Collapsed : Visibility.Visible;
 
         HeroPillsItemsControl.ItemsSource = heroPills;

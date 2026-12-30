@@ -63,7 +63,11 @@ public sealed class TrackPropertiesDialogContractTests
         Assert.Contains("public static class WindowsExplorerLauncher", code, StringComparison.Ordinal);
         Assert.Contains("public static bool TryExecute(ExplorerRevealPlan plan, out string? errorMessage)", code, StringComparison.Ordinal);
         Assert.Contains("ILCreateFromPathW", code, StringComparison.Ordinal);
-        Assert.Contains("SHOpenFolderAndSelectItems", code, StringComparison.Ordinal);
+        Assert.Contains("private static extern nint ILFindLastID(nint pidl);", code, StringComparison.Ordinal);
+        Assert.Contains("ILFindLastID(fullItemPidl)", code, StringComparison.Ordinal);
+        Assert.Contains("childPidls.Add(childPidl)", code, StringComparison.Ordinal);
+        Assert.Contains("var apidl = childPidls.ToArray();", code, StringComparison.Ordinal);
+        Assert.Contains("SHOpenFolderAndSelectItems(folderPidl, (uint)apidl.Length, apidl, 0u)", code, StringComparison.Ordinal);
         Assert.Contains("ILFree", code, StringComparison.Ordinal);
         Assert.Contains("explorer.exe", code, StringComparison.Ordinal);
 
@@ -73,10 +77,18 @@ public sealed class TrackPropertiesDialogContractTests
         Assert.True(openBraceIdx > finallyIdx);
         var finallyBody = ExtractBalancedBlock(code, openBraceIdx);
 
-        Assert.Contains("itemPidl", finallyBody, StringComparison.Ordinal);
+        Assert.Contains("allocatedItemPidls", finallyBody, StringComparison.Ordinal);
         Assert.Contains("folderPidl", finallyBody, StringComparison.Ordinal);
-        Assert.True(CountOccurrences(finallyBody, "ILFree(") >= 2,
-            "Expected finally block to call ILFree for both itemPidls and folderPidl.");
+        Assert.DoesNotContain("childPidl", finallyBody, StringComparison.Ordinal);
+        Assert.Equal(2, CountOccurrences(finallyBody, "ILFree("));
+
+        var openFolderIdx = code.IndexOf("private static bool TryOpenFolderWithExplorer(", StringComparison.Ordinal);
+        Assert.True(openFolderIdx >= 0, "Expected TryOpenFolderWithExplorer method.");
+        var openFolderBraceIdx = code.IndexOf('{', openFolderIdx);
+        var openFolderBody = ExtractBalancedBlock(code, openFolderBraceIdx);
+        Assert.Contains("FileName = folderPath", openFolderBody, StringComparison.Ordinal);
+        Assert.Contains("UseShellExecute = true", openFolderBody, StringComparison.Ordinal);
+        Assert.Contains("TryStartExplorerProcess(", openFolderBody, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -208,6 +220,8 @@ public sealed class TrackPropertiesDialogContractTests
         Assert.Contains("TrackPropertiesDialogLauncher.RevealDirectFile(", code, StringComparison.Ordinal);
         Assert.Contains("InspectAsync(", code, StringComparison.Ordinal);
         Assert.Contains("已复制", code, StringComparison.Ordinal);
+        Assert.Contains("HeroTitleText.ToolTip", code, StringComparison.Ordinal);
+        Assert.Contains("HeroSubtitleText.ToolTip", code, StringComparison.Ordinal);
 
         var onClosedIdx = code.IndexOf("protected override void OnClosed(", StringComparison.Ordinal);
         Assert.True(onClosedIdx >= 0, "Expected OnClosed override for deterministic resource cleanup.");

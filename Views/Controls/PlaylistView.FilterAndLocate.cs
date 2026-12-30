@@ -21,6 +21,8 @@ public partial class PlaylistView
     private bool _hasComputedFilterMode;
     private bool _lastExpandedVisualState;
     private bool _lastInlineVisualState;
+    private bool _inlineFilterVisible;
+    private bool _slideDownFilterVisible;
     private double _lastToolbarActualWidth;
     private double _cachedEditSmartRuleWidth;
 
@@ -31,7 +33,8 @@ public partial class PlaylistView
             return;
 
         _vm.ExpandFilterBox();
-        UpdateFilterResponsiveLayout(forceAnimate: false);
+        if (!_lastExpandedVisualState)
+            UpdateFilterResponsiveLayout(forceAnimate: false);
 
         Dispatcher.BeginInvoke(
             DispatcherPriority.Loaded,
@@ -200,6 +203,10 @@ public partial class PlaylistView
 
     private void ApplyInlineFilterState(bool visible, bool animate)
     {
+        if (!animate && visible == _inlineFilterVisible)
+            return;
+
+        _inlineFilterVisible = visible;
         InlineFilterBorder.BeginAnimation(FrameworkElement.WidthProperty, null);
         InlineFilterBorder.BeginAnimation(UIElement.OpacityProperty, null);
 
@@ -230,6 +237,10 @@ public partial class PlaylistView
 
     private void ApplySlideDownFilterState(bool visible, bool animate)
     {
+        if (!animate && visible == _slideDownFilterVisible)
+            return;
+
+        _slideDownFilterVisible = visible;
         SlideDownFilterBorder.BeginAnimation(UIElement.OpacityProperty, null);
         var translate = SlideDownFilterBorder.RenderTransform as TranslateTransform;
         translate?.BeginAnimation(TranslateTransform.YProperty, null);

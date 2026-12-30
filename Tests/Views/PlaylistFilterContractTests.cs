@@ -111,6 +111,34 @@ public sealed class PlaylistFilterContractTests
     }
 
     [Fact]
+    public void PlaylistView_FilterAndLocate_PreservesInFlightAnimationOnSteadyStateRefreshes()
+    {
+        var code = ReadRepoText("Views/Controls/PlaylistView.FilterAndLocate.cs");
+
+        var focusIdx = code.IndexOf("public void FocusFilter()", StringComparison.Ordinal);
+        var focusBody = ExtractBalancedBlock(code, code.IndexOf('{', focusIdx));
+        Assert.Contains("if (!_lastExpandedVisualState)", focusBody, StringComparison.Ordinal);
+
+        var inlineIdx = code.IndexOf("private void ApplyInlineFilterState(", StringComparison.Ordinal);
+        var inlineBody = ExtractBalancedBlock(code, code.IndexOf('{', inlineIdx));
+        Assert.Contains("if (!animate && visible == _inlineFilterVisible)", inlineBody, StringComparison.Ordinal);
+        Assert.True(
+            inlineBody.IndexOf("if (!animate && visible == _inlineFilterVisible)", StringComparison.Ordinal)
+            < inlineBody.IndexOf("BeginAnimation(", StringComparison.Ordinal),
+            "ApplyInlineFilterState must short-circuit before calling BeginAnimation(..., null).");
+        Assert.Contains("_inlineFilterVisible = visible;", inlineBody, StringComparison.Ordinal);
+
+        var slideIdx = code.IndexOf("private void ApplySlideDownFilterState(", StringComparison.Ordinal);
+        var slideBody = ExtractBalancedBlock(code, code.IndexOf('{', slideIdx));
+        Assert.Contains("if (!animate && visible == _slideDownFilterVisible)", slideBody, StringComparison.Ordinal);
+        Assert.True(
+            slideBody.IndexOf("if (!animate && visible == _slideDownFilterVisible)", StringComparison.Ordinal)
+            < slideBody.IndexOf("BeginAnimation(", StringComparison.Ordinal),
+            "ApplySlideDownFilterState must short-circuit before calling BeginAnimation(..., null).");
+        Assert.Contains("_slideDownFilterVisible = visible;", slideBody, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void PlaylistView_CodeBehind_MapsDisplayIndicesSafelyAndAvoidsQueueIndexOf()
     {
         var code = ReadRepoText("Views/Controls/PlaylistView.xaml.cs");

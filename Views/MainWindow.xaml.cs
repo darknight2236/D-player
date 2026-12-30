@@ -57,6 +57,7 @@ public partial class MainWindow : Window
         _idleMonitor = new ForegroundIdleMonitor(this, _vm.NowPlayingSession, GetIdleHostState);
         _desktopLyricsHost = new DesktopLyricsWindowHost(_vm);
         InitializeMiniPlayerHost();
+        InitializeLocateBridge();
         PreviewKeyDown += MainWindow_PreviewKeyDown;
 
         // 同步加载窗口几何 —— 文件极小，启动期阻塞可忽略
@@ -317,6 +318,7 @@ public partial class MainWindow : Window
         }
 
         DisposeMiniPlayerHost();
+        DisposeLocateBridge();
         _desktopLyricsHost?.Dispose();
         _desktopLyricsHost = null;
         _trayHost?.Dispose();
@@ -483,7 +485,8 @@ public partial class MainWindow : Window
             IsLibraryViewActive: _vm.IsLibraryViewActive,
             IsRepeat: e.IsRepeat,
             IsPlayQueueOpen: _vm.IsPlayQueueOpen,
-            IsNowPlayingOpen: _vm.IsNowPlayingOpen);
+            IsNowPlayingOpen: _vm.IsNowPlayingOpen,
+            IsPlaylistFilterExpanded: _vm.Playlists.ViewedPlaylist?.IsFilterBoxExpanded == true);
 
         var action = WindowShortcutResolver.Resolve(shortcutKey, modifiers, context);
         if (action == WindowShortcutAction.None)
@@ -502,6 +505,7 @@ public partial class MainWindow : Window
         Key.Down => ShortcutKey.Down,
         Key.M => ShortcutKey.M,
         Key.F => ShortcutKey.F,
+        Key.J => ShortcutKey.J,
         Key.D => ShortcutKey.D,
         Key.L => ShortcutKey.L,
         Key.I => ShortcutKey.I,
@@ -516,55 +520,26 @@ public partial class MainWindow : Window
     {
         switch (action)
         {
-            case WindowShortcutAction.TogglePlayPause:
-                _vm.TogglePlayPause();
-                break;
-            case WindowShortcutAction.SeekBackward:
-                _vm.Player.SeekByOffset(-MainViewModel.ShortcutSeekStep);
-                break;
-            case WindowShortcutAction.SeekForward:
-                _vm.Player.SeekByOffset(MainViewModel.ShortcutSeekStep);
-                break;
-            case WindowShortcutAction.PreviousTrack:
-                _vm.PreviousTrack();
-                break;
-            case WindowShortcutAction.NextTrack:
-                _vm.NextTrack();
-                break;
-            case WindowShortcutAction.VolumeUp:
-                _vm.Player.AdjustVolumeByStep(MainViewModel.ShortcutVolumeStep);
-                break;
-            case WindowShortcutAction.VolumeDown:
-                _vm.Player.AdjustVolumeByStep(-MainViewModel.ShortcutVolumeStep);
-                break;
-            case WindowShortcutAction.ToggleMute:
-                _vm.Player.ToggleMuteCommand.Execute(null);
-                break;
-            case WindowShortcutAction.FocusLibrarySearch:
-                LibraryPanel.FocusSearch();
-                break;
-            case WindowShortcutAction.OpenSettings:
-                OpenSettingsDialog();
-                break;
-            case WindowShortcutAction.TogglePlayQueue:
-                _vm.TogglePlayQueueCommand.Execute(null);
-                break;
-            case WindowShortcutAction.ClosePlayQueue:
-                _vm.ClosePlayQueue();
-                break;
-            case WindowShortcutAction.ToggleDesktopLyrics:
-                _vm.ToggleDesktopLyrics();
-                break;
+            case WindowShortcutAction.TogglePlayPause: _vm.TogglePlayPause(); break;
+            case WindowShortcutAction.SeekBackward: _vm.Player.SeekByOffset(-MainViewModel.ShortcutSeekStep); break;
+            case WindowShortcutAction.SeekForward: _vm.Player.SeekByOffset(MainViewModel.ShortcutSeekStep); break;
+            case WindowShortcutAction.PreviousTrack: _vm.PreviousTrack(); break;
+            case WindowShortcutAction.NextTrack: _vm.NextTrack(); break;
+            case WindowShortcutAction.VolumeUp: _vm.Player.AdjustVolumeByStep(MainViewModel.ShortcutVolumeStep); break;
+            case WindowShortcutAction.VolumeDown: _vm.Player.AdjustVolumeByStep(-MainViewModel.ShortcutVolumeStep); break;
+            case WindowShortcutAction.ToggleMute: _vm.Player.ToggleMuteCommand.Execute(null); break;
+            case WindowShortcutAction.FocusLibrarySearch: LibraryPanel.FocusSearch(); break;
+            case WindowShortcutAction.FocusPlaylistFilter: PlaylistPanel.FocusFilter(); break;
+            case WindowShortcutAction.ClearOrClosePlaylistFilter: PlaylistPanel.ClearOrCloseFilterFromShortcut(); break;
+            case WindowShortcutAction.LocateCurrentTrack: _vm.LocateCurrentTrack(); break;
+            case WindowShortcutAction.OpenSettings: OpenSettingsDialog(); break;
+            case WindowShortcutAction.TogglePlayQueue: _vm.TogglePlayQueueCommand.Execute(null); break;
+            case WindowShortcutAction.ClosePlayQueue: _vm.ClosePlayQueue(); break;
+            case WindowShortcutAction.ToggleDesktopLyrics: _vm.ToggleDesktopLyrics(); break;
             case WindowShortcutAction.EnterMiniPlayer: _vm.EnterMiniPlayer(); break;
-            case WindowShortcutAction.ToggleNowPlaying:
-                _vm.ToggleNowPlaying();
-                break;
-            case WindowShortcutAction.ToggleNowPlayingFullscreen:
-                _vm.ToggleNowPlayingFullscreen();
-                break;
-            case WindowShortcutAction.CloseNowPlaying:
-                _vm.CloseNowPlaying();
-                break;
+            case WindowShortcutAction.ToggleNowPlaying: _vm.ToggleNowPlaying(); break;
+            case WindowShortcutAction.ToggleNowPlayingFullscreen: _vm.ToggleNowPlayingFullscreen(); break;
+            case WindowShortcutAction.CloseNowPlaying: _vm.CloseNowPlaying(); break;
             case WindowShortcutAction.OpenTrackProperties: OpenTrackPropertiesFromShortcut(); break;
         }
     }

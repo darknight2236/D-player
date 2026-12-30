@@ -11,6 +11,7 @@
              xmlns:controls="clr-namespace:DPlayer.Views.Controls"
              xmlns:converters="clr-namespace:DPlayer.Converters"
              xmlns:theming="clr-namespace:DPlayer.Views.Theming"
+             xmlns:motion="clr-namespace:DPlayer.Views.Animation"
              xmlns:models="clr-namespace:DPlayer.Models;assembly=D-player.Core"
              UseLayoutRounding="True"
              SnapsToDevicePixels="True"
@@ -696,6 +697,7 @@
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
                         <Button Style="{StaticResource ImmersiveIconButtonStyle}"
                                 Command="{Binding Playlists.ToggleShuffleCommand}"
+                                motion:FluentMotion.EnableTactilePress="True"
                                 Width="32" Height="32"
                                 ToolTip="随机播放"
                                 AutomationProperties.Name="随机播放">
@@ -714,6 +716,7 @@
                         </Button>
                         <Button Style="{StaticResource ImmersiveIconButtonStyle}"
                                 Command="{Binding Playlists.CycleRepeatCommand}"
+                                motion:FluentMotion.EnableTactilePress="True"
                                 Width="32" Height="32"
                                 Margin="4,0,0,0"
                                 ToolTip="循环模式"
@@ -737,6 +740,7 @@
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                         <Button Style="{StaticResource ImmersiveIconButtonStyle}"
                                 Command="{Binding Playlists.PrevTrackCommand}"
+                                motion:FluentMotion.EnableTactilePress="True"
                                 Width="36" Height="36"
                                 ToolTip="上一首 (Ctrl+←)"
                                 AutomationProperties.Name="上一首">
@@ -746,6 +750,8 @@
                                   Stroke="{DynamicResource ForegroundPrimary}"/>
                         </Button>
                         <Button Style="{StaticResource ImmersivePlayOrbStyle}"
+                                motion:FluentMotion.EnableTactilePress="True"
+                                motion:FluentMotion.PressScale="0.91"
                                 Margin="8,0"
                                 ToolTip="播放 / 暂停 (Space)"
                                 AutomationProperties.Name="播放或暂停">
@@ -768,6 +774,7 @@
                         </Button>
                         <Button Style="{StaticResource ImmersiveIconButtonStyle}"
                                 Command="{Binding Playlists.NextTrackCommand}"
+                                motion:FluentMotion.EnableTactilePress="True"
                                 Width="36" Height="36"
                                 ToolTip="下一首 (Ctrl+→)"
                                 AutomationProperties.Name="下一首">
@@ -781,6 +788,7 @@
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <Button Style="{StaticResource ImmersiveIconButtonStyle}"
                                 Command="{Binding TogglePlayQueueCommand}"
+                                motion:FluentMotion.EnableTactilePress="True"
                                 Width="32" Height="32"
                                 HorizontalContentAlignment="Stretch"
                                 VerticalContentAlignment="Stretch"
@@ -819,6 +827,7 @@
                         </Button>
                         <Button Style="{StaticResource ImmersiveIconButtonStyle}"
                                 Command="{Binding Player.ToggleMuteCommand}"
+                                motion:FluentMotion.EnableTactilePress="True"
                                 Width="32" Height="32"
                                 Margin="2,0,0,0"
                                 ToolTip="静音 / 取消静音 (Ctrl+M)"

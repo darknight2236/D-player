@@ -46,7 +46,8 @@ public partial class TrackInfoView : UserControl
         }
 
         AttachViewModel(DataContext as PlayerViewModel);
-        UpdateAmbientGlow();
+        SyncMotionBaseline();
+        UpdateAmbientGlow(animate: false);
         UpdateExpandedHeaderMaxHeight();
         _lyricsScroll.OnLoaded();
     }
@@ -59,6 +60,7 @@ public partial class TrackInfoView : UserControl
             _isThemeSubscribed = false;
         }
 
+        ResetMotionVisuals();
         _lyricsScroll.OnUnloaded();
         DetachViewModel();
     }
@@ -66,19 +68,13 @@ public partial class TrackInfoView : UserControl
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         AttachViewModel(e.NewValue as PlayerViewModel);
-        UpdateAmbientGlow();
+        SyncMotionBaseline();
+        UpdateAmbientGlow(animate: false);
         UpdateExpandedHeaderMaxHeight();
     }
 
     private void OnEffectiveThemeChanged(AppThemeMode mode)
-        => UpdateAmbientGlow();
-
-    private void UpdateAmbientGlow()
-    {
-        AmbientGlowOverlay.Background = AlbumAccentSampler.GetAmbientGlowBrush(
-            _vm?.AlbumArtBytes,
-            ThemeManager.IsDarkEffective);
-    }
+        => UpdateAmbientGlow(animate: false);
 
     private void AttachViewModel(PlayerViewModel? vm)
     {
@@ -111,13 +107,17 @@ public partial class TrackInfoView : UserControl
         switch (e.PropertyName)
         {
             case nameof(PlayerViewModel.AlbumArtBytes):
-                UpdateAmbientGlow();
+                HandleAlbumArtChanged();
                 break;
 
             case nameof(PlayerViewModel.LyricItems):
             case nameof(PlayerViewModel.HasLyrics):
+                UpdateExpandedHeaderMaxHeight();
+                break;
+
             case nameof(PlayerViewModel.IsCoverCollapsed):
                 UpdateExpandedHeaderMaxHeight();
+                HandleCoverCollapsedChanged();
                 break;
         }
     }

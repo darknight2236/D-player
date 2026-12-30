@@ -6,6 +6,7 @@
         xmlns:controls="clr-namespace:DPlayer.Views.Controls"
         xmlns:dialogs="clr-namespace:DPlayer.Views.Dialogs"
         xmlns:theming="clr-namespace:DPlayer.Views.Theming"
+        xmlns:motion="clr-namespace:DPlayer.Views.Animation"
         xmlns:models="clr-namespace:DPlayer.Models;assembly=D-player.Core"
         Title="设置"
         Width="480" Height="560"
@@ -86,7 +87,9 @@
     </Window.Resources>
 
     <!-- 四行布局：固定标题栏 / 分段标签栏 / 可滚动分页内容 / 固定底栏按钮 -->
-    <Border x:Name="ShellSurfaceRoot" Background="{DynamicResource SurfaceElevatedBackground}">
+    <Border x:Name="ShellSurfaceRoot"
+            Background="{DynamicResource SurfaceElevatedBackground}"
+            motion:FluentMotion.EnableDialogEntrance="True">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>  <!-- 标题栏 -->

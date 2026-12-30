@@ -278,7 +278,7 @@
             </Border>
         </Grid>
 
-        <Grid Grid.Row="1">
+        <Grid x:Name="ResultsScroll" Grid.Row="1">
             <Border Style="{StaticResource ElevatedGlassCardBorderStyle}"
                     Padding="4"
                     Visibility="{Binding IsSearchPage, Converter={StaticResource BoolToVisibility}}">

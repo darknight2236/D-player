@@ -4,6 +4,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:converters="clr-namespace:DPlayer.Converters"
         xmlns:theming="clr-namespace:DPlayer.Views.Theming"
+        xmlns:motion="clr-namespace:DPlayer.Views.Animation"
         xmlns:models="clr-namespace:DPlayer.Models;assembly=D-player.Core"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -466,6 +467,7 @@
                             Width="26"
                             Height="26"
                             Focusable="False"
+                            motion:FluentMotion.EnableTactilePress="True"
                             Command="{Binding Playlists.PrevTrackCommand}"
                             ToolTip="上一首 (Ctrl+←)"
                             AutomationProperties.Name="上一首">
@@ -484,6 +486,8 @@
                             Focusable="False"
                             IsTabStop="False"
                             Cursor="Hand"
+                            motion:FluentMotion.EnableTactilePress="True"
+                            motion:FluentMotion.PressScale="0.91"
                             Command="{Binding TogglePlayPauseCommand}"
                             ToolTip="播放 / 暂停 (Space)"
                             AutomationProperties.Name="播放或暂停">
@@ -566,6 +570,7 @@
                             Width="26"
                             Height="26"
                             Focusable="False"
+                            motion:FluentMotion.EnableTactilePress="True"
                             Command="{Binding Playlists.NextTrackCommand}"
                             ToolTip="下一首 (Ctrl+→)"
                             AutomationProperties.Name="下一首">

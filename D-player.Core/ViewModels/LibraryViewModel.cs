@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using DPlayer.Configuration;
 using DPlayer.Models;
 using DPlayer.Services;
+using DPlayer.Services.PlayHistory;
 
 namespace DPlayer.ViewModels;
 
@@ -13,6 +14,9 @@ namespace DPlayer.ViewModels;
 /// </summary>
 public sealed partial class LibraryViewModel : ObservableObject
 {
+    private readonly ISettingsPersistence _settingsPersistence;
+    private readonly IPlayHistoryService? _playHistory;
+    private readonly SynchronizationContext _syncContext;
     private readonly PlaylistsViewModel _playlists;
     private readonly LibraryIndexCoordinator _index;
     private readonly LibrarySearchCoordinator _search;
@@ -78,21 +82,26 @@ public sealed partial class LibraryViewModel : ObservableObject
     public LibraryViewModel(
         ISettingsPersistence settings, ILibraryRootScanner rootScanner, ILibraryCache cache,
         ITrackMetadataReader metadataReader, PlaylistsViewModel playlists,
-        ILibraryWatcher watcher, TimeProvider clock)
+        ILibraryWatcher watcher, TimeProvider clock,
+        IPlayHistoryService? playHistoryService = null)
     {
+        _settingsPersistence = settings ?? throw new ArgumentNullException(nameof(settings));
+        _playHistory = playHistoryService;
         _playlists = playlists ?? throw new ArgumentNullException(nameof(playlists));
-        var syncContext = SynchronizationContext.Current ?? new SynchronizationContext();
+        _syncContext = SynchronizationContext.Current ?? new SynchronizationContext();
         _navigation = new LibraryNavigationState(OnNavigationPropertyChanged);
         _covers = new LibraryCoverLoader(
             metadataReader,
-            syncContext,
+            _syncContext,
             isProtected: album => ReferenceEquals(album, SelectedAlbum));
         _index = new LibraryIndexCoordinator(
-            settings, rootScanner, cache, watcher, clock, syncContext,
+            settings, rootScanner, cache, watcher, clock, _syncContext,
             isScanning => IsScanning = isScanning, ApplyIndexUpdate);
         _search = new LibrarySearchCoordinator(
-            clock, syncContext, _index.LifetimeToken, BuildSearchSnapshot,
+            clock, _syncContext, _index.LifetimeToken, BuildSearchSnapshot,
             () => _index.LibraryVersion, () => IsSearchPage, OnPropertyChanged);
+        if (_playHistory is not null)
+            _playHistory.HistoryChanged += OnPlayHistoryChanged;
     }
 
     /// <summary>对话框的选择集；容器集合的只读视图，不复制、不排序。</summary>
@@ -109,7 +118,28 @@ public sealed partial class LibraryViewModel : ObservableObject
 
     public Task InitializeAsync()
     {
-        lock (_cleanupGate) return _cleaned ? Task.CompletedTask : _index.InitializeFromCacheAsync();
+        lock (_cleanupGate) return _cleaned ? Task.CompletedTask : InitializeCoreAsync();
+    }
+
+    private async Task InitializeCoreAsync()
+    {
+        await HydrateSortPreferencesAsync().ConfigureAwait(false);
+        if (_playHistory is not null)
+        {
+            lock (_cleanupGate)
+            {
+                if (_cleaned) return;
+            }
+            await _playHistory.EnsureInitializedAsync().ConfigureAwait(false);
+        }
+
+        Task indexInitTask;
+        lock (_cleanupGate)
+        {
+            if (_cleaned) return;
+            indexInitTask = _index.InitializeFromCacheAsync();
+        }
+        await indexInitTask.ConfigureAwait(false);
     }
 
     /// <summary>后台逐根扫描；由 MainViewModel fire-and-forget。不启动 watcher。</summary>
@@ -136,6 +166,8 @@ public sealed partial class LibraryViewModel : ObservableObject
             lock (_cleanupGate)
             {
                 _cleaned = true;
+                if (_playHistory is not null)
+                    _playHistory.HistoryChanged -= OnPlayHistoryChanged;
                 _index.BeginCleanup();
                 _search.BeginCleanup();
                 _covers.BeginCleanup();
@@ -233,8 +265,30 @@ public sealed partial class LibraryViewModel : ObservableObject
 
     public async Task PlayArtistAsync(LibraryArtist artist)
     {
-        if (artist.Tracks.Count == 0) return;
-        await _playlists.PlayLibraryTracksAsync(artist.Tracks, 0, artist.Name).ConfigureAwait(true);
+        IReadOnlyList<Track> tracks;
+        if (ReferenceEquals(artist, SelectedArtist) && SelectedArtistAlbums.Count > 0)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var ordered = new List<Track>();
+            foreach (var album in SelectedArtistAlbums)
+            {
+                foreach (var track in album.Tracks)
+                {
+                    if (string.IsNullOrWhiteSpace(track.FilePath)) continue;
+                    var key = TrackLocator.NormalizeKey(track.FilePath);
+                    if (seen.Add(key))
+                        ordered.Add(track);
+                }
+            }
+            tracks = ordered;
+        }
+        else
+        {
+            tracks = artist.Tracks;
+        }
+
+        if (tracks.Count == 0) return;
+        await _playlists.PlayLibraryTracksAsync(tracks, 0, artist.Name).ConfigureAwait(true);
     }
 
     public async Task PlayAlbumTrackAsync(LibraryAlbum album, int index)
@@ -288,7 +342,7 @@ public sealed partial class LibraryViewModel : ObservableObject
     private void PublishGrouping(LibraryGroupingResult result, bool preserveSelection)
     {
         var previousAlbums = new Dictionary<LibraryAlbumKey, LibraryAlbum>(LibraryIdentity.AlbumComparer);
-        foreach (var album in Albums)
+        foreach (var album in _rawAlbums)
             previousAlbums[LibraryIdentity.AlbumOf(album)] = album;
 
         var selectedArtistName = preserveSelection ? SelectedArtist?.Name : null;
@@ -307,11 +361,16 @@ public sealed partial class LibraryViewModel : ObservableObject
             }
         }
 
-        _artists.ReplaceAll(result.Artists);
-        _albums.ReplaceAll(result.Albums);
+        ApplyPendingHydratedSort();
+        _rawArtists = result.Artists.ToArray();
+        _rawAlbums = result.Albums.ToArray();
+        ApplyArtistSort();
+        ApplyAlbumSort();
 
         if (preserveSelection)
             _navigation.ReconcileAfterGrouping(Artists, Albums, selectedArtistName, selectedAlbumKey);
+
+        RefreshSelectedArtistAlbums();
 
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(ShowLibraryEmptyState));
@@ -322,6 +381,11 @@ public sealed partial class LibraryViewModel : ObservableObject
     {
         OnPropertyChanged(propertyName);
         OnPropertyChanged(nameof(HeaderTitle));
+        if (propertyName == nameof(SelectedArtist))
+        {
+            RefreshSelectedArtistAlbums();
+            return;
+        }
         if (propertyName != nameof(Page)) return;
 
         OnPropertyChanged(nameof(IsArtistsPage));
@@ -331,6 +395,8 @@ public sealed partial class LibraryViewModel : ObservableObject
         OnPropertyChanged(nameof(IsSearchPage));
         OnPropertyChanged(nameof(ShowLibraryEmptyState));
         OnPropertyChanged(nameof(CanGoBack));
+        OnPropertyChanged(nameof(ShowTopBarSortControls));
+        NotifyActiveTopBarSortProperties();
         if (_statusReady) StatusText = FormatStatusForCurrentPage();
     }
 

@@ -26,6 +26,9 @@ public sealed partial class LibraryViewModel
     private bool _albumSortAscending = true;
     private LibraryArtistDetailSortBy _artistDetailSortBy = LibraryArtistDetailSortBy.Title;
     private bool _artistDetailSortAscending = true;
+    private bool _artistSortModifiedByUser;
+    private bool _albumSortModifiedByUser;
+    private bool _artistDetailSortModifiedByUser;
     private volatile bool _usesRecentlyAddedSort;
 
     public LibraryArtistSortBy ArtistSortBy => _artistSortBy;
@@ -57,6 +60,7 @@ public sealed partial class LibraryViewModel
     public void SetArtistSort(LibraryArtistSortBy sortBy)
     {
         var ascending = LibrarySortCatalog.GetDefaultAscending(sortBy);
+        _artistSortModifiedByUser = true;
         _artistSortBy = sortBy;
         _artistSortAscending = ascending;
         NotifyArtistSortProperties();
@@ -70,6 +74,7 @@ public sealed partial class LibraryViewModel
 
     public void ToggleArtistSortDirection()
     {
+        _artistSortModifiedByUser = true;
         _artistSortAscending = !_artistSortAscending;
         NotifyArtistSortProperties();
         ApplyArtistSort();
@@ -85,6 +90,7 @@ public sealed partial class LibraryViewModel
     public void SetAlbumSort(LibraryAlbumSortBy sortBy)
     {
         var ascending = LibrarySortCatalog.GetDefaultAscending(sortBy);
+        _albumSortModifiedByUser = true;
         _albumSortBy = sortBy;
         _albumSortAscending = ascending;
         UpdateRecentlyAddedSortFlag();
@@ -99,6 +105,7 @@ public sealed partial class LibraryViewModel
 
     public void ToggleAlbumSortDirection()
     {
+        _albumSortModifiedByUser = true;
         _albumSortAscending = !_albumSortAscending;
         NotifyAlbumSortProperties();
         ApplyAlbumSort();
@@ -114,6 +121,7 @@ public sealed partial class LibraryViewModel
     public void SetArtistDetailSort(LibraryArtistDetailSortBy sortBy)
     {
         var ascending = LibrarySortCatalog.GetDefaultAscending(sortBy);
+        _artistDetailSortModifiedByUser = true;
         _artistDetailSortBy = sortBy;
         _artistDetailSortAscending = ascending;
         UpdateRecentlyAddedSortFlag();
@@ -128,6 +136,7 @@ public sealed partial class LibraryViewModel
 
     public void ToggleArtistDetailSortDirection()
     {
+        _artistDetailSortModifiedByUser = true;
         _artistDetailSortAscending = !_artistDetailSortAscending;
         NotifyArtistDetailSortProperties();
         RefreshSelectedArtistAlbums();
@@ -170,14 +179,28 @@ public sealed partial class LibraryViewModel
         if (Interlocked.Exchange(ref _pendingHydratedSort, null) is not { } snapshot)
             return;
 
-        _artistSortBy = snapshot.ArtistSortBy;
-        _artistSortAscending = snapshot.ArtistSortAscending;
-        _albumSortBy = snapshot.AlbumSortBy;
-        _albumSortAscending = snapshot.AlbumSortAscending;
-        _artistDetailSortBy = snapshot.ArtistDetailSortBy;
-        _artistDetailSortAscending = snapshot.ArtistDetailSortAscending;
+        if (!_artistSortModifiedByUser)
+        {
+            _artistSortBy = snapshot.ArtistSortBy;
+            _artistSortAscending = snapshot.ArtistSortAscending;
+            NotifyArtistSortProperties();
+        }
+
+        if (!_albumSortModifiedByUser)
+        {
+            _albumSortBy = snapshot.AlbumSortBy;
+            _albumSortAscending = snapshot.AlbumSortAscending;
+            NotifyAlbumSortProperties();
+        }
+
+        if (!_artistDetailSortModifiedByUser)
+        {
+            _artistDetailSortBy = snapshot.ArtistDetailSortBy;
+            _artistDetailSortAscending = snapshot.ArtistDetailSortAscending;
+            NotifyArtistDetailSortProperties();
+        }
+
         UpdateRecentlyAddedSortFlag();
-        NotifyAllSortProperties();
     }
 
     private void OnPlayHistoryChanged()
@@ -226,13 +249,6 @@ public sealed partial class LibraryViewModel
         => _usesRecentlyAddedSort =
             _albumSortBy == LibraryAlbumSortBy.RecentlyAdded ||
             _artistDetailSortBy == LibraryArtistDetailSortBy.RecentlyAdded;
-
-    private void NotifyAllSortProperties()
-    {
-        NotifyArtistSortProperties();
-        NotifyAlbumSortProperties();
-        NotifyArtistDetailSortProperties();
-    }
 
     private void NotifyArtistSortProperties()
     {

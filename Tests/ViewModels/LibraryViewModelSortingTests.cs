@@ -258,6 +258,76 @@ public sealed class LibraryViewModelSortingTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task InitializeAsync_PreservesUserSortOverridesMadeBeforeInitialPublishGrouping()
+    {
+        var pOldYear = Path.Combine(_root, "old-year.flac");
+        var pNewYear = Path.Combine(_root, "new-year.flac");
+        var pSecondByTwo = Path.Combine(_root, "second-by-two.flac");
+
+        _currentSettings = new AppSettings
+        {
+            LibraryFolders = [_root],
+            LibraryArtistSortBy = "TrackCount",
+            LibraryArtistSortAscending = false,
+            LibraryAlbumSortBy = "RecentlyAdded",
+            LibraryAlbumSortAscending = false,
+            LibraryArtistDetailSortBy = "Year",
+            LibraryArtistDetailSortAscending = true,
+        };
+
+        var history = new FakePlayHistoryService(new PlayHistoryDocument
+        {
+            Entries = new Dictionary<string, PlayHistoryEntry>(StringComparer.OrdinalIgnoreCase)
+            {
+                [TrackLocator.NormalizeUpperKey(pOldYear)] = new(0, null, new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc)),
+                [TrackLocator.NormalizeUpperKey(pNewYear)] = new(0, null, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)),
+            },
+        });
+
+        var cacheEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowCacheFinish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        _cache.LoadAsync(_root).Returns(async _ =>
+        {
+            cacheEntered.TrySetResult();
+            await allowCacheFinish.Task.ConfigureAwait(false);
+            return (IReadOnlyList<LibraryCacheEntry>)
+            [
+                Entry(pOldYear, "T1", "SoloArtist", "Z-OldYear", 2000),
+                Entry(pNewYear, "T2", "BusyArtist", "A-NewYear", 2024),
+                Entry(pSecondByTwo, "T3", "BusyArtist", "M-MidYear", 2012),
+            ];
+        });
+
+        var vm = CreateVm(history);
+        var initTask = vm.InitializeAsync();
+
+        // At this point HydrateSortPreferencesAsync has already staged _pendingHydratedSort,
+        // while PublishGrouping has not executed yet.
+        await cacheEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        vm.SetAlbumSort(LibraryAlbumSortBy.Year);
+        vm.ToggleAlbumSortDirection();
+        vm.ToggleArtistDetailSortDirection();
+
+        allowCacheFinish.TrySetResult();
+        await initTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        // User-modified pages retain explicit selections instead of reverting to hydrated snapshot.
+        Assert.Equal(LibraryAlbumSortBy.Year, vm.AlbumSortBy);
+        Assert.True(vm.AlbumSortAscending);
+        Assert.Equal(["Z-OldYear", "M-MidYear", "A-NewYear"], vm.Albums.Select(a => a.Title));
+
+        Assert.Equal(LibraryArtistDetailSortBy.Title, vm.ArtistDetailSortBy);
+        Assert.False(vm.ArtistDetailSortAscending);
+
+        // Untouched page still hydrates from persisted settings snapshot.
+        Assert.Equal(LibraryArtistSortBy.TrackCount, vm.ArtistSortBy);
+        Assert.False(vm.ArtistSortAscending);
+        Assert.Equal(["BusyArtist", "SoloArtist"], vm.Artists.Select(a => a.Name));
+    }
+
+    [Fact]
     public async Task InitializeAsync_InvalidKeysOrSettingsLoadFailure_FallBackToDefaults()
     {
         _currentSettings = new AppSettings

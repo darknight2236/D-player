@@ -103,12 +103,6 @@ public sealed class Phase48MainWindowContractTests
         var beginInvokeIdx = handlerBody.IndexOf("Dispatcher.BeginInvoke(", StringComparison.Ordinal);
         var loadedPriorityIdx = handlerBody.IndexOf("DispatcherPriority.Loaded", StringComparison.Ordinal);
         var innerClosingIdx = handlerBody.IndexOf("if (_isClosing)", loadedPriorityIdx >= 0 ? loadedPriorityIdx : 0, StringComparison.Ordinal);
-        var playlistIdx = handlerBody.IndexOf("CurrentTrackLocateKind.PlaylistTrack", StringComparison.Ordinal);
-        var playlistCallIdx = handlerBody.IndexOf("PlaylistPanel.ScrollAndFlashQueueTrack(result.TrackIndex);", StringComparison.Ordinal);
-        var libraryIdx = handlerBody.IndexOf("CurrentTrackLocateKind.LibraryAlbumTrack", StringComparison.Ordinal);
-        var libraryCallIdx = handlerBody.IndexOf("LibraryPanel.ScrollAndFlashAlbumTrack(result.TrackIndex);", StringComparison.Ordinal);
-        var fallbackIdx = handlerBody.IndexOf("CurrentTrackLocateKind.OpenPlayQueueFallback", StringComparison.Ordinal);
-        var fallbackCallIdx = handlerBody.IndexOf("PlayQueueDrawerOverlay.FlashNowPlayingCard();", StringComparison.Ordinal);
 
         Assert.True(
             outerClosingIdx >= 0
@@ -117,11 +111,36 @@ public sealed class Phase48MainWindowContractTests
             && innerClosingIdx > loadedPriorityIdx,
             "OnLocateExecuted must guard _isClosing both before and inside Dispatcher.BeginInvoke(DispatcherPriority.Loaded, ...).");
 
+        var loadedSwitchBody = ExtractSlice(handlerBody, "switch (result.Kind)", "});");
+        var playlistCase = ExtractSlice(loadedSwitchBody, "case CurrentTrackLocateKind.PlaylistTrack:", "break;");
+        AssertGuardPrecedesCall(
+            playlistCase,
+            "if (!_vm.IsLibraryViewActive && ReferenceEquals(_vm.Playlists.ViewedPlaylist, result.Playlist))",
+            "PlaylistPanel.ScrollAndFlashQueueTrack(result.TrackIndex);",
+            "PlaylistTrack");
+
+        var libraryCase = ExtractSlice(loadedSwitchBody, "case CurrentTrackLocateKind.LibraryAlbumTrack:", "break;");
+        AssertGuardPrecedesCall(
+            libraryCase,
+            "if (_vm.IsLibraryViewActive && _vm.Library.IsAlbumDetailPage && ReferenceEquals(_vm.Library.SelectedAlbum, result.Album))",
+            "LibraryPanel.ScrollAndFlashAlbumTrack(result.TrackIndex);",
+            "LibraryAlbumTrack");
+
+        var fallbackCase = ExtractSlice(loadedSwitchBody, "case CurrentTrackLocateKind.OpenPlayQueueFallback:", "break;");
+        AssertGuardPrecedesCall(
+            fallbackCase,
+            "if (_vm.IsPlayQueueOpen)",
+            "PlayQueueDrawerOverlay.FlashNowPlayingCard();",
+            "OpenPlayQueueFallback");
+    }
+
+    private static void AssertGuardPrecedesCall(string caseSlice, string expectedGuard, string expectedCall, string caseName)
+    {
+        var guardIdx = caseSlice.IndexOf(expectedGuard, StringComparison.Ordinal);
+        var callIdx = caseSlice.IndexOf(expectedCall, StringComparison.Ordinal);
         Assert.True(
-            playlistIdx > innerClosingIdx && playlistCallIdx > playlistIdx
-            && libraryIdx > innerClosingIdx && libraryCallIdx > libraryIdx
-            && fallbackIdx > innerClosingIdx && fallbackCallIdx > fallbackIdx,
-            "OnLocateExecuted must dispatch PlaylistTrack, LibraryAlbumTrack, and OpenPlayQueueFallback to their matching controls.");
+            guardIdx >= 0 && callIdx > guardIdx,
+            $"Case {caseName} must verify stale-context guard '{expectedGuard}' before calling '{expectedCall}'.");
     }
 
     [Fact]

@@ -347,6 +347,57 @@ public sealed class CurrentTrackLocateTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task LocateCurrentTrack_LibraryPlaybackFromSearch_DoesNotRestoreOrLoadCoverForPreviousAlbum()
+    {
+        var entries = new[]
+        {
+            new LibraryCacheEntry(_track1, "Alpha Song", "Artist A", "Album A", null, 2020, TimeSpan.FromMinutes(3), 44100, 1),
+            new LibraryCacheEntry(_track2, "Beta Song", "Artist B", "Album B", null, 2021, TimeSpan.FromMinutes(4), 44100, 1),
+        };
+        _cache.LoadAsync(_root).Returns(Task.FromResult<IReadOnlyList<LibraryCacheEntry>>(entries));
+
+        var vm = CreateMainVm(_root);
+        await vm.Library.InitializeAsync();
+
+        var albumA = vm.Library.Albums.Single(a => a.Title == "Album A");
+        var albumB = vm.Library.Albums.Single(a => a.Title == "Album B");
+
+        vm.Library.OpenAlbum(albumA, fromArtist: false);
+        await vm.Library.EnsureCoverAsync(albumA);
+        Assert.Same(albumA, vm.Library.SelectedAlbum);
+
+        var searchTask = vm.Library.UpdateSearchAsync("Beta");
+        _clock.Advance(TimeSpan.FromMilliseconds(250));
+        await searchTask;
+        Assert.True(vm.Library.IsSearchPage);
+
+        await vm.Playlists.PlayLibraryTracksAsync(albumB.Tracks, startIndex: 0, albumB.Title);
+        RaiseCurrentTrack(albumB.Tracks[0]);
+
+        // Reset Album A's cover attempt flag and clear mock history so any wasted cover load from ClearSearch() is caught.
+        albumA.CoverAttempted = false;
+        _metadataReader.ClearReceivedCalls();
+
+        var observedSelectedAlbums = new List<LibraryAlbum?>();
+        vm.Library.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(LibraryViewModel.SelectedAlbum))
+                observedSelectedAlbums.Add(vm.Library.SelectedAlbum);
+        };
+
+        var result = vm.LocateCurrentTrack();
+
+        Assert.Equal(CurrentTrackLocateKind.LibraryAlbumTrack, result.Kind);
+        Assert.Same(albumB, result.Album);
+        Assert.False(vm.Library.IsSearchPage);
+        Assert.True(vm.IsLibraryViewActive);
+        Assert.True(vm.Library.IsAlbumDetailPage);
+        Assert.Same(albumB, vm.Library.SelectedAlbum);
+        Assert.DoesNotContain(albumA, observedSelectedAlbums);
+        await _metadataReader.DidNotReceive().ReadAsync(albumA.Tracks[0].FilePath);
+    }
+
+    [Fact]
     public void Planner_LibraryPlayback_FallsBackToNormalizedPathScanAcrossAlbums()
     {
         var albumTrack = MakeTrack(_disc2Track2, "Comfortably Numb", "Pink Floyd", "The Wall", trackNumber: 2, discNumber: 2);

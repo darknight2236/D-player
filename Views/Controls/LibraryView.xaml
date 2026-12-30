@@ -380,8 +380,17 @@
         </Grid.RowDefinitions>
 
         <Grid Grid.Row="0">
-            <StackPanel Orientation="Horizontal">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Grid Grid.Column="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
                 <Button x:Name="BackButton"
+                        Grid.Column="0"
                         Width="28" Height="28" Padding="0"
                         Background="Transparent" BorderThickness="0"
                         ToolTip="返回"
@@ -392,14 +401,16 @@
                           Stroke="{DynamicResource ForegroundPrimary}"
                           Width="12" Height="12"/>
                 </Button>
-                <TextBlock Text="{Binding HeaderTitle}"
+                <TextBlock Grid.Column="1"
+                           Text="{Binding HeaderTitle}"
                            Style="{StaticResource HeaderText}"
-                           Margin="8,0,40,0"
+                           Margin="8,0,8,0"
                            TextTrimming="CharacterEllipsis"
                            VerticalAlignment="Center"
                            Visibility="{Binding CanGoBack, Converter={StaticResource InverseBoolToVisibility}}"/>
-            </StackPanel>
-            <StackPanel Orientation="Horizontal"
+            </Grid>
+            <StackPanel Grid.Column="1"
+                        Orientation="Horizontal"
                         HorizontalAlignment="Right"
                         VerticalAlignment="Center">
                 <StackPanel Orientation="Horizontal"
@@ -544,12 +555,19 @@
                                        Margin="12,0,0,0"/>
                         </Grid>
                         <Grid Margin="0,10,0,0">
-                            <Button Content="播放全部"
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0"
+                                    Content="播放全部"
                                     Style="{StaticResource PrimaryActionButtonStyle}"
                                     HorizontalAlignment="Left"
+                                    Margin="0,0,8,0"
                                     Command="{Binding PlayArtistCommand}"
                                     CommandParameter="{Binding SelectedArtist}"/>
-                            <StackPanel Orientation="Horizontal"
+                            <StackPanel Grid.Column="1"
+                                        Orientation="Horizontal"
                                         HorizontalAlignment="Right"
                                         VerticalAlignment="Center">
                                 <Button x:Name="ArtistDetailSortFieldButton"

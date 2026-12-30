@@ -329,7 +329,7 @@ public sealed partial class LibraryViewModel : ObservableObject
             IndexUpdated?.Invoke();
     }
 
-    private void ClearSearchForNavigation()
+    internal void ClearSearchForNavigation()
     {
         if (_cleaned) return;
         _search.CancelAndClear();

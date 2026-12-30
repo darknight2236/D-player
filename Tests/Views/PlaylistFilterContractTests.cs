@@ -106,8 +106,49 @@ public sealed class PlaylistFilterContractTests
         Assert.Contains("SelectionLength", code, StringComparison.Ordinal);
         Assert.Contains("DispatcherPriority.Loaded", code, StringComparison.Ordinal);
         Assert.Contains("CubicEase", code, StringComparison.Ordinal);
-        Assert.Contains("LocateHighlightAnimator.ScrollAndPulseListBoxItem(QueueList,", code, StringComparison.Ordinal);
+        Assert.Contains("LocateHighlightAnimator.ScrollAndPulseListBoxIndex(QueueList, displayIndex);", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("LocateHighlightAnimator.ScrollAndPulseListBoxItem(", code, StringComparison.Ordinal);
         Assert.Contains("_vm.ClearAndCollapseFilter()", code, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LocateHighlightAnimator_ScrollAndPulseListBoxIndex_SelectsScrollsAndResolvesByIndex()
+    {
+        var animatorCode = ReadRepoText("Views/Controls/LocateHighlightAnimator.cs");
+        var methodIdx = animatorCode.IndexOf("public static void ScrollAndPulseListBoxIndex(ListBox listBox, int itemIndex)", StringComparison.Ordinal);
+        Assert.True(methodIdx >= 0, "ScrollAndPulseListBoxIndex must exist on LocateHighlightAnimator.");
+        var methodBody = ExtractBalancedBlock(animatorCode, animatorCode.IndexOf('{', methodIdx));
+
+        Assert.Contains("if (itemIndex < 0 || itemIndex >= listBox.Items.Count)", methodBody, StringComparison.Ordinal);
+        Assert.Contains("listBox.UnselectAll();", methodBody, StringComparison.Ordinal);
+        Assert.Contains("listBox.SelectedIndex = itemIndex;", methodBody, StringComparison.Ordinal);
+        Assert.Contains("VisualTreeHelpers.FindVisualChild<VirtualizingStackPanel>(listBox)", methodBody, StringComparison.Ordinal);
+        Assert.Contains("BringIndexIntoViewPublic(itemIndex)", methodBody, StringComparison.Ordinal);
+        Assert.Contains("ContainerFromIndex(itemIndex) as ListBoxItem", methodBody, StringComparison.Ordinal);
+        Assert.Contains("listBox.UpdateLayout();", methodBody, StringComparison.Ordinal);
+        Assert.Contains("container.BringIntoView();", methodBody, StringComparison.Ordinal);
+        Assert.Contains("PulseBorder(border);", methodBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("SelectedItem =", methodBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("ContainerFromItem(", methodBody, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PlaylistView_FilterTextBoxPreviewKeyDown_IgnoresRepeatedEscapeKey()
+    {
+        var code = ReadRepoText("Views/Controls/PlaylistView.FilterAndLocate.cs");
+        var handlerIdx = code.IndexOf("private void FilterTextBox_PreviewKeyDown(", StringComparison.Ordinal);
+        Assert.True(handlerIdx >= 0, "FilterTextBox_PreviewKeyDown must exist.");
+        var handlerBody = ExtractBalancedBlock(code, code.IndexOf('{', handlerIdx));
+
+        var keyCheckIdx = handlerBody.IndexOf("if (e.Key != Key.Escape)", StringComparison.Ordinal);
+        var repeatCheckIdx = handlerBody.IndexOf("if (e.IsRepeat)", StringComparison.Ordinal);
+        var clearCallIdx = handlerBody.IndexOf("ClearOrCloseFilterFromShortcut();", StringComparison.Ordinal);
+
+        Assert.True(keyCheckIdx >= 0 && repeatCheckIdx > keyCheckIdx && clearCallIdx > repeatCheckIdx,
+            "FilterTextBox_PreviewKeyDown must guard e.IsRepeat after Escape check and before ClearOrCloseFilterFromShortcut().");
+        var repeatBlock = ExtractBalancedBlock(handlerBody, handlerBody.IndexOf('{', repeatCheckIdx));
+        Assert.Contains("e.Handled = true;", repeatBlock, StringComparison.Ordinal);
+        Assert.Contains("return;", repeatBlock, StringComparison.Ordinal);
     }
 
     [Fact]

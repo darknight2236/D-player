@@ -72,7 +72,7 @@ public sealed partial class MainViewModel
                 ClosePlayQueue();
                 CloseNowPlaying();
                 if (Library.IsSearchPage)
-                    Library.ClearSearch();
+                    Library.ClearSearchForNavigation();
                 IsLibraryViewActive = true;
                 Library.OpenAlbum(album, fromArtist: false);
                 LocateExecuted?.Invoke(result);

@@ -43,13 +43,16 @@ public partial class MainWindow
                 switch (result.Kind)
                 {
                     case CurrentTrackLocateKind.PlaylistTrack:
-                        PlaylistPanel.ScrollAndFlashQueueTrack(result.TrackIndex);
+                        if (!_vm.IsLibraryViewActive && ReferenceEquals(_vm.Playlists.ViewedPlaylist, result.Playlist))
+                            PlaylistPanel.ScrollAndFlashQueueTrack(result.TrackIndex);
                         break;
                     case CurrentTrackLocateKind.LibraryAlbumTrack:
-                        LibraryPanel.ScrollAndFlashAlbumTrack(result.TrackIndex);
+                        if (_vm.IsLibraryViewActive && _vm.Library.IsAlbumDetailPage && ReferenceEquals(_vm.Library.SelectedAlbum, result.Album))
+                            LibraryPanel.ScrollAndFlashAlbumTrack(result.TrackIndex);
                         break;
                     case CurrentTrackLocateKind.OpenPlayQueueFallback:
-                        PlayQueueDrawerOverlay.FlashNowPlayingCard();
+                        if (_vm.IsPlayQueueOpen)
+                            PlayQueueDrawerOverlay.FlashNowPlayingCard();
                         break;
                 }
             });

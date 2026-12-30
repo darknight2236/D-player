@@ -82,7 +82,7 @@ public partial class PlaylistView
         if (displayIndex < 0 || displayIndex >= _vm.DisplayTracks.Count)
             return;
 
-        LocateHighlightAnimator.ScrollAndPulseListBoxItem(QueueList, _vm.DisplayTracks[displayIndex]);
+        LocateHighlightAnimator.ScrollAndPulseListBoxIndex(QueueList, displayIndex);
     }
 
     private void ToolbarGrid_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -126,6 +126,12 @@ public partial class PlaylistView
     {
         if (e.Key != Key.Escape)
             return;
+
+        if (e.IsRepeat)
+        {
+            e.Handled = true;
+            return;
+        }
 
         ClearOrCloseFilterFromShortcut();
         e.Handled = true;

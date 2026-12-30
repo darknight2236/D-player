@@ -132,6 +132,62 @@ internal static class LocateHighlightAnimator
         }));
     }
 
+    public static void ScrollAndPulseListBoxIndex(ListBox listBox, int itemIndex)
+    {
+        ArgumentNullException.ThrowIfNull(listBox);
+        if (itemIndex < 0 || itemIndex >= listBox.Items.Count)
+            return;
+
+        if (listBox.SelectionMode != SelectionMode.Single)
+            listBox.UnselectAll();
+
+        listBox.SelectedIndex = itemIndex;
+
+        var virtualizingPanel = VisualTreeHelpers.FindVisualChild<VirtualizingStackPanel>(listBox);
+        if (virtualizingPanel is null)
+        {
+            listBox.UpdateLayout();
+            virtualizingPanel = VisualTreeHelpers.FindVisualChild<VirtualizingStackPanel>(listBox);
+        }
+
+        if (virtualizingPanel is not null)
+            virtualizingPanel.BringIndexIntoViewPublic(itemIndex);
+        else
+            listBox.ScrollIntoView(listBox.Items[itemIndex]);
+
+        listBox.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            if (itemIndex < 0 || itemIndex >= listBox.Items.Count)
+                return;
+
+            var container = listBox.ItemContainerGenerator.ContainerFromIndex(itemIndex) as ListBoxItem;
+            if (container is null)
+            {
+                listBox.UpdateLayout();
+                container = listBox.ItemContainerGenerator.ContainerFromIndex(itemIndex) as ListBoxItem;
+            }
+
+            if (container is null)
+                return;
+
+            if (listBox.SelectedIndex != itemIndex || !container.IsSelected)
+            {
+                if (listBox.SelectionMode != SelectionMode.Single)
+                    listBox.UnselectAll();
+
+                listBox.SelectedIndex = itemIndex;
+                if (!container.IsSelected)
+                    container.IsSelected = true;
+            }
+
+            container.BringIntoView();
+            var border = VisualTreeHelpers.FindChildByName<Border>(container, "bd")
+                ?? VisualTreeHelpers.FindChildByName<Border>(container, "row")
+                ?? VisualTreeHelpers.FindVisualChild<Border>(container);
+            PulseBorder(border);
+        }));
+    }
+
     private static void RestoreBorderBrush(
         Border targetBorder,
         bool hadOriginalLocalBrush,

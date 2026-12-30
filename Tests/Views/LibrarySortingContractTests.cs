@@ -101,6 +101,57 @@ public sealed class LibrarySortingContractTests
     }
 
     [Fact]
+    public void LibraryView_HeaderAndArtistDetailActionRow_UseTwoColumnStarAutoLayoutToPreventOverlap()
+    {
+        var doc = LoadViewDocument("Views/Controls/LibraryView.xaml");
+
+        var headerGrid = doc.Descendants(PresentationNs + "Grid")
+            .Single(g => g.Attribute("Grid.Row")?.Value == "0"
+                && g.Descendants(PresentationNs + "Button").Any(b => b.Attribute(XamlNs + "Name")?.Value == "BackButton")
+                && g.Descendants(PresentationNs + "Button").Any(b => b.Attribute(XamlNs + "Name")?.Value == "TopBarSortFieldButton"));
+        AssertStarAutoTwoColumnGrid(headerGrid, "LibraryView Row 0 header");
+
+        var backButton = headerGrid.Descendants(PresentationNs + "Button")
+            .Single(b => b.Attribute(XamlNs + "Name")?.Value == "BackButton");
+        var leftHeaderHost = backButton.Parent;
+        Assert.NotNull(leftHeaderHost);
+        Assert.Equal("0", leftHeaderHost.Attribute("Grid.Column")?.Value);
+        var headerTitle = leftHeaderHost.Descendants(PresentationNs + "TextBlock")
+            .Single(tb => tb.Attribute("Text")?.Value == "{Binding HeaderTitle}");
+        Assert.Equal("CharacterEllipsis", headerTitle.Attribute("TextTrimming")?.Value);
+        Assert.Equal("8,0,8,0", headerTitle.Attribute("Margin")?.Value);
+
+        var topRightPanel = headerGrid.Elements(PresentationNs + "StackPanel")
+            .Single(sp => sp.Descendants(PresentationNs + "Button").Any(b => b.Attribute(XamlNs + "Name")?.Value == "TopBarSortFieldButton"));
+        Assert.Equal("1", topRightPanel.Attribute("Grid.Column")?.Value);
+
+        var artistActionGrid = doc.Descendants(PresentationNs + "Grid")
+            .Single(g => g.Attribute("Margin")?.Value == "0,10,0,0"
+                && g.Descendants(PresentationNs + "Button").Any(b => b.Attribute("Content")?.Value == "播放全部")
+                && g.Descendants(PresentationNs + "Button").Any(b => b.Attribute(XamlNs + "Name")?.Value == "ArtistDetailSortFieldButton"));
+        AssertStarAutoTwoColumnGrid(artistActionGrid, "LibraryView Artist Detail action row");
+
+        var playAllButton = artistActionGrid.Elements(PresentationNs + "Button")
+            .Single(b => b.Attribute("Content")?.Value == "播放全部");
+        Assert.Equal("0", playAllButton.Attribute("Grid.Column")?.Value);
+        Assert.Equal("0,0,8,0", playAllButton.Attribute("Margin")?.Value);
+
+        var detailSortPanel = artistActionGrid.Elements(PresentationNs + "StackPanel")
+            .Single(sp => sp.Descendants(PresentationNs + "Button").Any(b => b.Attribute(XamlNs + "Name")?.Value == "ArtistDetailSortFieldButton"));
+        Assert.Equal("1", detailSortPanel.Attribute("Grid.Column")?.Value);
+    }
+
+    private static void AssertStarAutoTwoColumnGrid(XElement grid, string description)
+    {
+        var colDefs = grid.Element(PresentationNs + "Grid.ColumnDefinitions")
+            ?.Elements(PresentationNs + "ColumnDefinition")
+            .ToArray();
+        Assert.True(colDefs is { Length: 2 }, $"{description} must declare exactly 2 ColumnDefinitions.");
+        Assert.Equal("*", colDefs![0].Attribute("Width")?.Value);
+        Assert.Equal("Auto", colDefs[1].Attribute("Width")?.Value);
+    }
+
+    [Fact]
     public void PartialFiles_ExposeLocateAndSorting_AndKeepAlbumDetailMainFileUntouched()
     {
         var sortingPath = ResolveRepoFile("Views/Controls/LibraryView.Sorting.cs");

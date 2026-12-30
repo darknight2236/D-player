@@ -11,15 +11,8 @@ namespace DPlayer.ViewModels;
 
 /// <summary>
 /// Phase 6/24 Facade: Player + Playlists 容器 + Library 视图模型 + 窗口生命周期清理。
-/// 集中持有 debounce save 的 CancellationTokenSource ——
-/// 任何子 VM 状态变化(PlaylistsViewModel.StateChanged) 触发 500ms 后写盘;
-/// 在 500ms 内连发的变更只产出一次 SaveAsync。
-///
-/// 边界约束(COUPLING.md, Phase 6 新不变量):
-///   - 不再暴露单个 PlaylistViewModel; 只暴露 Player + Playlists + Library + CleanupAsync + InitializeAsync
-///   - debounce 状态(_saveCts)只在本类持有, 子 VM 不感知存盘
-///   - CleanupAsync 关闭前 flush: 取消挂起的 timer, 立即同步 SaveAsync, 再 Dispose Player
-///   - Phase 24: IsLibraryViewActive 是壳级导航状态（播放列表 ↔ 音乐库），子 VM 不自持
+/// 集中持有 debounce save 的 CancellationTokenSource（500ms 合并写盘）；
+/// CleanupAsync 关闭前 flush 并释放音频；IsLibraryViewActive 为壳级导航状态。
 /// </summary>
 public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, IDisposable
 {
@@ -71,7 +64,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         ISettingsPersistence settings,
         IReplayGainService? replayGainService = null,
         IPlayHistoryService? playHistoryService = null,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        ILibraryScannerService? scanner = null)
     {
         ArgumentNullException.ThrowIfNull(player);
         Player = player;
@@ -96,6 +90,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         MiniPlayer = new MiniPlayerSessionController(_settings);
         MiniPlayer.StateChanged += OnMiniPlayerStateChanged;
         InitializeLocateForwarding();
+        InitializeExternalLaunch(timeProvider, scanner);
     }
 
     public void ShowLibrary(LibraryPage page)
@@ -233,22 +228,21 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
             Playlists.ViewedPlaylist = null;
     }
 
-    /// <summary>
-    /// MainWindow Loaded 时调用一次。读 queue.json (含 v1→v2 迁移), Hydrate 容器, 开始监听 StateChanged,
-    /// 读库缓存回填库播放队列, 然后做断点续播就位（只加载不出声）, 最后启动两路后台扫描。
-    /// 库初始化失败只会留下空库, 不影响断点续播与后台扫描。
-    /// 返回非 null = 恢复被跳过、需要向用户提示的原因。
-    /// </summary>
+    /// <summary>MainWindow Loaded 时调用一次：水化队列、库缓存、断点续播/外部打开与两路后台扫描。</summary>
     public async Task<string?> InitializeAsync()
     {
+        string? restoreWarning;
         try
         {
-            return await InitializeCoreAsync().ConfigureAwait(true);
+            restoreWarning = await InitializeCoreAsync().ConfigureAwait(true);
         }
         finally
         {
             IsInitialized = true;
         }
+
+        await OnInitializedExternalLaunchAsync().ConfigureAwait(true);
+        return restoreWarning;
     }
 
     private async Task<string?> InitializeCoreAsync()
@@ -288,7 +282,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         }
 
         RestoreLibraryView(settings);
-        var restoreWarning = await RestoreLastPlayedAsync(settings).ConfigureAwait(true);
+        string? restoreWarning = null;
+        if (HasPendingExternalOpenTargets)
+            Playlists.RestoreActiveUpNextTrack(null);
+        else
+            restoreWarning = await RestoreLastPlayedAsync(settings).ConfigureAwait(true);
         await _smartPlaylists.InitializeAfterResumeAsync(
             hasResumedStandbyTrack: _player.CurrentTrack is not null && _player.State == PlayState.Stopped)
             .ConfigureAwait(true);
@@ -463,7 +461,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         var libraryViewActive = IsLibraryViewActive;
         var navigation = Library.CaptureNavigation();
 
-        // 先封闭库、歌单、智能歌单与 ReplayGain 服务入口并等待内部收尾，再写最终快照。
+        // 先封闭外部启动、库、歌单、智能歌单与 ReplayGain 服务入口并等待内部收尾，再写最终快照。
+        var externalLaunchCleanup = CleanupExternalLaunchAsync();
         var libraryCleanup = Library.CleanupAsync();
         var playlistsCleanup = Playlists.CleanupAsync();
         var replayGainCleanup = _replayGainService?.CleanupAsync() ?? Task.CompletedTask;
@@ -477,7 +476,6 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         _saveCts?.Cancel();
 
         // 等任何 in-flight SaveAfterDelayAsync 收尾, 否则它的旧快照会在我们写完后覆盖。
-        // _saveTask 自身不抛 (内部已捕 IOException 与 TaskCanceledException), 这里防御性兜底。
         if (_saveTask is not null)
         {
             try { await _saveTask.ConfigureAwait(true); } catch { /* 已在内部处理 */ }
@@ -487,7 +485,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         _saveCts = null;
         _saveTask = null;
 
-        await Task.WhenAll(libraryCleanup, playlistsCleanup, replayGainCleanup, smartPlaylistsCleanup)
+        await Task.WhenAll(
+                externalLaunchCleanup, libraryCleanup, playlistsCleanup, replayGainCleanup, smartPlaylistsCleanup)
             .ConfigureAwait(true);
 
         if (_hydrated)

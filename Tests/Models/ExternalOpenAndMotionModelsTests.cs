@@ -78,6 +78,18 @@ public sealed class ExternalOpenAndMotionModelsTests : IDisposable
         Assert.EndsWith("-special-track.mp3", result[0], StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public void ExternalOpenArgumentNormalizer_RejectsBareSlashEvenWhenPathExistsWhilePreservingExplicitDriveRoot()
+    {
+        Assert.Empty(ExternalOpenArgumentNormalizer.NormalizeArguments(["/"], pathExistsOnDisk: _ => true));
+        Assert.Empty(ExternalOpenArgumentNormalizer.NormalizeArguments(["\"/\""], pathExistsOnDisk: _ => true));
+
+        var mixed = ExternalOpenArgumentNormalizer.NormalizeArguments(
+            ["/", @"D:\"],
+            pathExistsOnDisk: _ => true);
+        Assert.Equal([@"D:\"], mixed);
+    }
+
     // ---- ExternalOpenPathResolver ----
 
     [Fact]

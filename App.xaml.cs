@@ -96,6 +96,8 @@ public partial class App : Application
         // 因此这里显式解析后通过构造函数传入(而非让 DI 解析窗口)。
         // queue 持久化已下沉到 MainViewModel.InitializeAsync/CleanupAsync, 不再在此显式拉取。
         var vm = _services.GetRequiredService<MainViewModel>();
+        if (_ipcServer is null && e.Args.Length > 0)
+            vm.SubmitExternalLaunchArguments(e.Args);
         var persistence = _services.GetRequiredService<ISettingsPersistence>();
 
         // 避免在 UI DispatcherSynchronizationContext 上直接阻塞 LoadAsync 引发死锁

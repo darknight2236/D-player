@@ -47,13 +47,13 @@
 ```bash
 dotnet restore D-player.slnf
 dotnet build   D-player.slnf -c Debug --nologo -v q      # 门禁 1：0 警告 0 错误
-dotnet test    D-player.slnf -c Debug -v q --filter "Category!=AudioDevice"   # 门禁 2：1368 通过 0 失败
+dotnet test    D-player.slnf -c Debug -v q --filter "Category!=AudioDevice"   # 门禁 2：1369 通过 0 失败
 dotnet test    D-player.slnf -c Debug -v q --filter "Category=AudioDevice"    # 9 条真实音频（需设备）
 dotnet run     --project D-player.csproj                 # 运行 WPF 壳
 ```
 
 - `D-player.slnf` 只含 Core + WPF + Tests；WinUI 刻意不进日常门禁。
-- 当前 **1368 默认测试 + 9 真实音频 = 1377**（Phase 49 外部文件关联启动、单实例跨进程投递与全应用高刷交互动效净增 61 条默认测试；Phase 48 为 1307 + 9；Phase 47 为 1215 + 9；Phase 46 为 1147 + 9；Phase 45 为 1123 + 9；Phase 44 最终为 1094 + 9；基线 `d81dfd4` 含 Phase 43 后续补强为 1028 + 9；Phase 43 收官 `bc57c72` 为 1013 + 9；Phase 42 为 927 + 9；Phase 41 为 817 + 9；Phase 40 为 779 + 9；Phase 39 含专辑详情页多选扫描补强为 733 + 9，Phase 38 为 679 + 9，Phase 37 为 650 + 9，Phase 36 收官含后续补强为 605 + 9，Phase 35 收官为 517 + 9，Phase 34 为 472 + 8，Phase 33 为 447 + 6，Phase 32 为 436 + 6，Phase 31.1/31.2 为 409 + 5，Phase 31 为 401 + 5，Phase 30 为 363 + 5）；默认门禁不含音频，`-Audio` 才执行 9 条音频测试。
+- 当前 **1369 默认测试 + 9 真实音频 = 1378**（Phase 49 外部文件关联启动、单实例跨进程投递与全应用高刷交互动效净增 62 条默认测试；Phase 48 为 1307 + 9；Phase 47 为 1215 + 9；Phase 46 为 1147 + 9；Phase 45 为 1123 + 9；Phase 44 最终为 1094 + 9；基线 `d81dfd4` 含 Phase 43 后续补强为 1028 + 9；Phase 43 收官 `bc57c72` 为 1013 + 9；Phase 42 为 927 + 9；Phase 41 为 817 + 9；Phase 40 为 779 + 9；Phase 39 含专辑详情页多选扫描补强为 733 + 9，Phase 38 为 679 + 9，Phase 37 为 650 + 9，Phase 36 收官含后续补强为 605 + 9，Phase 35 收官为 517 + 9，Phase 34 为 472 + 8，Phase 33 为 447 + 6，Phase 32 为 436 + 6，Phase 31.1/31.2 为 409 + 5，Phase 31 为 401 + 5，Phase 30 为 363 + 5）；默认门禁不含音频，`-Audio` 才执行 9 条音频测试。
 - 两条测试命令**不要加 `--nologo`**：MTP 不识别该参数，会零测试运行却打印“成功: 0”（退出码 8）。`--nologo` 只用于 `dotnet build`。
 - `dotnet test` 依赖仓库根 `global.json` 的 `{"test":{"runner":"Microsoft.Testing.Platform"}}`，不要删除。
 

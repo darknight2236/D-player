@@ -82,7 +82,7 @@ public sealed class Phase49ExternalOpenShellContractTests
         var code = ReadRepoText("App.xaml.cs");
 
         Assert.Contains("private SingleInstancePipeServer? _ipcServer;", code, StringComparison.Ordinal);
-        Assert.DoesNotContain("SubmitExternalLaunchArguments(", code, StringComparison.Ordinal);
+        Assert.Single(Regex.Matches(code, @"SubmitExternalLaunchArguments\("));
 
         var onStartupBody = ExtractMethodBody(code, "OnStartup");
         var pipeNameIdx = onStartupBody.IndexOf("dataPaths.GetSingleInstancePipeName()", StringComparison.Ordinal);
@@ -106,6 +106,10 @@ public sealed class Phase49ExternalOpenShellContractTests
         var shellRegIdx = onStartupBody.IndexOf("WindowsShellIdentity.EnsureProcessAndShellRegistration();", StringComparison.Ordinal);
         var migrateIdx = onStartupBody.IndexOf("LegacyDataMigration.MigrateIfNeeded(dataPaths);", StringComparison.Ordinal);
         var buildSpIdx = onStartupBody.IndexOf("services.BuildServiceProvider();", StringComparison.Ordinal);
+        var getVmIdx = onStartupBody.IndexOf("var vm = _services.GetRequiredService<MainViewModel>();", buildSpIdx >= 0 ? buildSpIdx : 0, StringComparison.Ordinal);
+        var fallbackMatch = Regex.Match(
+            onStartupBody,
+            @"if\s*\(\s*_ipcServer\s+is\s+null\s*&&\s*e\.Args\.Length\s*>\s*0\s*\)\s*(?:\{\s*)?vm\.SubmitExternalLaunchArguments\(e\.Args\);");
         var newMainWindowIdx = onStartupBody.IndexOf("new Views.MainWindow(vm, persistence, activateMsg, _ipcServer)", StringComparison.Ordinal);
 
         Assert.True(
@@ -115,8 +119,11 @@ public sealed class Phase49ExternalOpenShellContractTests
             && shellRegIdx > enqueueIdx
             && migrateIdx > shellRegIdx
             && buildSpIdx > migrateIdx
-            && newMainWindowIdx > buildSpIdx,
-            "App.OnStartup must start SingleInstancePipeServer and EnqueueInitialArguments(e.Args) immediately after !createdNew (before shell registration, migration, and BuildServiceProvider), then pass _ipcServer to MainWindow.");
+            && getVmIdx > buildSpIdx
+            && fallbackMatch.Success
+            && fallbackMatch.Index > getVmIdx
+            && newMainWindowIdx > fallbackMatch.Index,
+            "App.OnStartup must start SingleInstancePipeServer and EnqueueInitialArguments(e.Args) immediately after !createdNew (before shell registration, migration, and BuildServiceProvider), allow vm.SubmitExternalLaunchArguments(e.Args) ONLY inside the strict '_ipcServer is null && e.Args.Length > 0' cold-start fallback between resolving MainViewModel and constructing MainWindow, and pass _ipcServer to MainWindow.");
 
         var onExitBody = ExtractMethodBody(code, "OnExit");
         Assert.Contains("_ipcServer?.Dispose();", onExitBody, StringComparison.Ordinal);

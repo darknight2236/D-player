@@ -61,6 +61,9 @@ public static class ExternalOpenArgumentNormalizer
 
             if (candidate[0] is '-' or '/')
             {
+                if (candidate == "/")
+                    continue;
+
                 var existsDirectly = exists(candidate);
                 if (!existsDirectly
                     && (!TryNormalizeFullPath(candidate, out var candidateFullPath) || !exists(candidateFullPath)))

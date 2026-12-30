@@ -95,6 +95,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         DesktopLyrics.StateChanged += OnDesktopLyricsStateChanged;
         MiniPlayer = new MiniPlayerSessionController(_settings);
         MiniPlayer.StateChanged += OnMiniPlayerStateChanged;
+        InitializeLocateForwarding();
     }
 
     public void ShowLibrary(LibraryPage page)
@@ -472,6 +473,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable, 
         NowPlayingSession.StateChanged -= OnNowPlayingStateChanged;
         DesktopLyrics.StateChanged -= OnDesktopLyricsStateChanged;
         MiniPlayer.StateChanged -= OnMiniPlayerStateChanged;
+        DisposeLocateForwarding();
         _saveCts?.Cancel();
 
         // 等任何 in-flight SaveAfterDelayAsync 收尾, 否则它的旧快照会在我们写完后覆盖。

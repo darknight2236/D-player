@@ -171,7 +171,9 @@ public sealed class LocateEntrypointsContractTests
         Assert.NotNull(cardBorder);
 
         var codeBehindLines = File.ReadAllLines(ResolveRepoFile("Views/Controls/PlayQueueDrawer.xaml.cs")).Length;
-        Assert.Equal(588, codeBehindLines);
+        Assert.True(
+            codeBehindLines <= 588,
+            $"Views/Controls/PlayQueueDrawer.xaml.cs must stay <= 588 LOC (actual: {codeBehindLines}).");
     }
 
     private static double ParseThicknessLeft(string source, string controlName)

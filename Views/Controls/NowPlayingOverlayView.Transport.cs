@@ -4,6 +4,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media.Animation;
 using DPlayer.Models;
+using DPlayer.Views.Animation;
 
 namespace DPlayer.Views.Controls;
 
@@ -174,7 +175,7 @@ public partial class NowPlayingOverlayView
         GlassDock.IsHitTestVisible = visible;
         Cursor = visible ? null : Cursors.None;
 
-        if (!animate)
+        if (!animate || !FluentMotion.IsAnimationEnabled)
         {
             ClearChromeAnimations();
             TopChromeBar.Opacity = targetOpacity;
@@ -189,9 +190,9 @@ public partial class NowPlayingOverlayView
         }
 
         var duration = visible ? TransitionDuration : ChromeHideDuration;
-        var ease = visible ? OpenEase : CloseEase;
-        var topAnim = new DoubleAnimation(TopChromeBar.Opacity, targetOpacity, duration) { EasingFunction = ease };
-        var dockAnim = new DoubleAnimation(GlassDock.Opacity, targetOpacity, duration) { EasingFunction = ease };
+        var ease = visible ? FluentMotion.DecelerateEase : FluentMotion.AccelerateEase;
+        var topAnim = FluentMotion.CreateAnimation(TopChromeBar.Opacity, targetOpacity, duration, ease);
+        var dockAnim = FluentMotion.CreateAnimation(GlassDock.Opacity, targetOpacity, duration, ease);
         dockAnim.Completed += (_, _) =>
         {
             if (token != _chromeToken)

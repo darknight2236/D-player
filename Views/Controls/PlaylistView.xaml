@@ -234,7 +234,14 @@
                         BorderThickness="1"
                         ClipToBounds="True"
                         SnapsToDevicePixels="True"
+                        RenderTransformOrigin="1,0.5"
                         Visibility="Collapsed">
+                    <Border.RenderTransform>
+                        <TransformGroup>
+                            <ScaleTransform x:Name="InlineFilterScaleTransform" ScaleX="1" ScaleY="1"/>
+                            <TranslateTransform x:Name="InlineFilterTranslateTransform" X="0" Y="0"/>
+                        </TransformGroup>
+                    </Border.RenderTransform>
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
@@ -375,7 +382,7 @@
                 SnapsToDevicePixels="True"
                 Visibility="Collapsed">
             <Border.RenderTransform>
-                <TranslateTransform Y="0"/>
+                <TranslateTransform x:Name="SlideDownFilterTranslateTransform" Y="0"/>
             </Border.RenderTransform>
             <Grid>
                 <Grid.ColumnDefinitions>

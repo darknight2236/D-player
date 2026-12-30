@@ -50,6 +50,14 @@ public sealed class PlaylistFilterContractTests
         Assert.Equal("{DynamicResource AccentPrimary}", (string?)inlineBorder.Attribute("BorderBrush"));
         Assert.Equal("1", (string?)inlineBorder.Attribute("BorderThickness"));
         Assert.Equal("Collapsed", (string?)inlineBorder.Attribute("Visibility"));
+        Assert.Equal("1,0.5", (string?)inlineBorder.Attribute("RenderTransformOrigin"));
+
+        var inlineTransformGroup = inlineBorder
+            .Element(PresentationNs + "Border.RenderTransform")
+            ?.Element(PresentationNs + "TransformGroup");
+        Assert.NotNull(inlineTransformGroup);
+        Assert.Contains(inlineTransformGroup!.Elements(PresentationNs + "ScaleTransform"), e => (string?)e.Attribute(XamlNs + "Name") == "InlineFilterScaleTransform");
+        Assert.Contains(inlineTransformGroup.Elements(PresentationNs + "TranslateTransform"), e => (string?)e.Attribute(XamlNs + "Name") == "InlineFilterTranslateTransform");
 
         var toggleBtn = doc.Descendants(PresentationNs + "Button")
             .SingleOrDefault(e => (string?)e.Attribute(XamlNs + "Name") == "ToggleFilterButton");
@@ -105,7 +113,12 @@ public sealed class PlaylistFilterContractTests
         Assert.Contains("CaretIndex", code, StringComparison.Ordinal);
         Assert.Contains("SelectionLength", code, StringComparison.Ordinal);
         Assert.Contains("DispatcherPriority.Loaded", code, StringComparison.Ordinal);
-        Assert.Contains("CubicEase", code, StringComparison.Ordinal);
+        Assert.Contains("FluentMotion.CreateAnimation(", code, StringComparison.Ordinal);
+        Assert.Contains("FluentMotion.DecelerateEase", code, StringComparison.Ordinal);
+        Assert.Contains("FluentMotion.AccelerateEase", code, StringComparison.Ordinal);
+        Assert.Contains("FluentMotion.FilterExpandDuration", code, StringComparison.Ordinal);
+        Assert.Contains("FluentMotion.FilterCollapseDuration", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("FrameworkElement.WidthProperty", code, StringComparison.Ordinal);
         Assert.Contains("LocateHighlightAnimator.ScrollAndPulseListBoxIndex(QueueList, displayIndex);", code, StringComparison.Ordinal);
         Assert.DoesNotContain("LocateHighlightAnimator.ScrollAndPulseListBoxItem(", code, StringComparison.Ordinal);
         Assert.Contains("_vm.ClearAndCollapseFilter()", code, StringComparison.Ordinal);

@@ -6,15 +6,18 @@ using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using DPlayer.Models;
+using DPlayer.Views.Animation;
 
 namespace DPlayer.Views.Controls;
 
 /// <summary>
-/// PlaylistView 的 A1 + A2 宽窄自适应过滤条与跨页定位脉冲高亮分部（Phase 48）。
+/// PlaylistView 的 A1 + A2 宽窄自适应过滤条与跨页定位脉冲高亮分部（Phase 48 / Phase 49 零重排合成动效升级）。
 /// </summary>
 public partial class PlaylistView
 {
-    private const double FilterAnimationDurationMs = 150.0;
+    private const double InlineFilterCollapsedScaleX = 0.72;
+    private const double InlineFilterCollapsedOffsetX = 10.0;
+    private const double SlideDownFilterCollapsedOffsetY = -8.0;
     private const double FallbackEditSmartRuleWidth = 90.0;
 
     private bool _useInlineFilter;
@@ -23,6 +26,9 @@ public partial class PlaylistView
     private bool _lastInlineVisualState;
     private bool _inlineFilterVisible;
     private bool _slideDownFilterVisible;
+    private int _inlineFilterAnimationToken;
+    private int _slideDownFilterAnimationToken;
+    private bool _filterUnloadHooked;
     private double _lastToolbarActualWidth;
     private double _cachedEditSmartRuleWidth;
 
@@ -176,12 +182,15 @@ public partial class PlaylistView
 
         bool showInline = isExpanded && useInline;
         bool showSlideDown = isExpanded && !useInline;
-        bool animateTransition = forceAnimate
-            || showInline != _lastInlineVisualState
-            || (isExpanded != _lastExpandedVisualState && (showInline || showSlideDown));
 
-        ApplyInlineFilterState(showInline, animateTransition && showInline && !_lastInlineVisualState);
-        ApplySlideDownFilterState(showSlideDown, animateTransition && showSlideDown && (!(_lastExpandedVisualState && !_lastInlineVisualState)));
+        bool isCollapsingFromExpanded = !isExpanded && _lastExpandedVisualState;
+        bool animateInlineExpand = showInline && (forceAnimate || !_lastInlineVisualState);
+        bool animateInlineCollapse = !showInline && isCollapsingFromExpanded && _inlineFilterVisible;
+        bool animateSlideExpand = showSlideDown && (forceAnimate || !(_lastExpandedVisualState && !_lastInlineVisualState));
+        bool animateSlideCollapse = !showSlideDown && isCollapsingFromExpanded && _slideDownFilterVisible;
+
+        ApplyInlineFilterState(showInline, animateInlineExpand || animateInlineCollapse);
+        ApplySlideDownFilterState(showSlideDown, animateSlideExpand || animateSlideCollapse);
         ApplyToggleFilterButtonState(isExpanded, useInline);
 
         _lastExpandedVisualState = isExpanded;
@@ -212,33 +221,84 @@ public partial class PlaylistView
         if (!animate && visible == _inlineFilterVisible)
             return;
 
+        EnsureFilterUnloadHooked();
         _inlineFilterVisible = visible;
-        InlineFilterBorder.BeginAnimation(FrameworkElement.WidthProperty, null);
+        int token = ++_inlineFilterAnimationToken;
+
+        bool wasCollapsed = InlineFilterBorder.Visibility != Visibility.Visible;
+        double currentScaleX = wasCollapsed ? InlineFilterCollapsedScaleX : InlineFilterScaleTransform.ScaleX;
+        double currentOffsetX = wasCollapsed ? InlineFilterCollapsedOffsetX : InlineFilterTranslateTransform.X;
+        double currentOpacity = wasCollapsed ? 0.0 : InlineFilterBorder.Opacity;
+
         InlineFilterBorder.BeginAnimation(UIElement.OpacityProperty, null);
+        InlineFilterScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        InlineFilterTranslateTransform.BeginAnimation(TranslateTransform.XProperty, null);
+        InlineFilterBorder.Width = PlaylistFilterMatcher.InlineFilterBoxWidth;
 
         if (!visible)
         {
-            InlineFilterBorder.Visibility = Visibility.Collapsed;
-            InlineFilterBorder.Width = PlaylistFilterMatcher.InlineFilterBoxWidth;
-            InlineFilterBorder.Opacity = 1.0;
+            InlineFilterBorder.IsHitTestVisible = false;
+            if (!animate || wasCollapsed || !IsLoaded || !FluentMotion.IsAnimationEnabled)
+            {
+                InlineFilterBorder.Visibility = Visibility.Collapsed;
+                ResetInlineFilterRestVisuals();
+                return;
+            }
+
+            InlineFilterScaleTransform.ScaleX = currentScaleX;
+            InlineFilterTranslateTransform.X = currentOffsetX;
+            InlineFilterBorder.Opacity = currentOpacity;
+
+            var collapseDuration = FluentMotion.FilterCollapseDuration;
+            var scaleOut = FluentMotion.CreateAnimation(currentScaleX, InlineFilterCollapsedScaleX, collapseDuration, FluentMotion.AccelerateEase);
+            var slideOut = FluentMotion.CreateAnimation(currentOffsetX, InlineFilterCollapsedOffsetX, collapseDuration, FluentMotion.AccelerateEase);
+            var fadeOut = FluentMotion.CreateAnimation(currentOpacity, 0.0, collapseDuration, FluentMotion.AccelerateEase);
+            fadeOut.Completed += (_, _) =>
+            {
+                if (token != _inlineFilterAnimationToken || _inlineFilterVisible)
+                    return;
+
+                ClearInlineFilterAnimations();
+                InlineFilterBorder.Visibility = Visibility.Collapsed;
+                ResetInlineFilterRestVisuals();
+                ApplyToggleFilterButtonState(_vm?.IsFilterBoxExpanded == true, _useInlineFilter);
+            };
+
+            InlineFilterScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, scaleOut, HandoffBehavior.SnapshotAndReplace);
+            InlineFilterTranslateTransform.BeginAnimation(TranslateTransform.XProperty, slideOut, HandoffBehavior.SnapshotAndReplace);
+            InlineFilterBorder.BeginAnimation(UIElement.OpacityProperty, fadeOut, HandoffBehavior.SnapshotAndReplace);
             return;
         }
 
         InlineFilterBorder.Visibility = Visibility.Visible;
-        InlineFilterBorder.Width = PlaylistFilterMatcher.InlineFilterBoxWidth;
-        InlineFilterBorder.Opacity = 1.0;
+        InlineFilterBorder.IsHitTestVisible = true;
 
-        if (!animate || !IsLoaded)
+        if (!animate || !IsLoaded || !FluentMotion.IsAnimationEnabled)
+        {
+            ResetInlineFilterRestVisuals();
             return;
+        }
 
-        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var duration = TimeSpan.FromMilliseconds(FilterAnimationDurationMs);
-        InlineFilterBorder.BeginAnimation(
-            FrameworkElement.WidthProperty,
-            new DoubleAnimation(0, PlaylistFilterMatcher.InlineFilterBoxWidth, duration) { EasingFunction = easing });
-        InlineFilterBorder.BeginAnimation(
-            UIElement.OpacityProperty,
-            new DoubleAnimation(0, 1, duration) { EasingFunction = easing });
+        InlineFilterScaleTransform.ScaleX = currentScaleX;
+        InlineFilterTranslateTransform.X = currentOffsetX;
+        InlineFilterBorder.Opacity = currentOpacity;
+
+        var expandDuration = FluentMotion.FilterExpandDuration;
+        var scaleIn = FluentMotion.CreateAnimation(currentScaleX, 1.0, expandDuration, FluentMotion.DecelerateEase);
+        var slideIn = FluentMotion.CreateAnimation(currentOffsetX, 0.0, expandDuration, FluentMotion.DecelerateEase);
+        var fadeIn = FluentMotion.CreateAnimation(currentOpacity, 1.0, expandDuration, FluentMotion.DecelerateEase);
+        fadeIn.Completed += (_, _) =>
+        {
+            if (token != _inlineFilterAnimationToken || !_inlineFilterVisible)
+                return;
+
+            ClearInlineFilterAnimations();
+            ResetInlineFilterRestVisuals();
+        };
+
+        InlineFilterScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, scaleIn, HandoffBehavior.SnapshotAndReplace);
+        InlineFilterTranslateTransform.BeginAnimation(TranslateTransform.XProperty, slideIn, HandoffBehavior.SnapshotAndReplace);
+        InlineFilterBorder.BeginAnimation(UIElement.OpacityProperty, fadeIn, HandoffBehavior.SnapshotAndReplace);
     }
 
     private void ApplySlideDownFilterState(bool visible, bool animate)
@@ -246,41 +306,130 @@ public partial class PlaylistView
         if (!animate && visible == _slideDownFilterVisible)
             return;
 
+        EnsureFilterUnloadHooked();
         _slideDownFilterVisible = visible;
+        int token = ++_slideDownFilterAnimationToken;
+
+        bool wasCollapsed = SlideDownFilterBorder.Visibility != Visibility.Visible;
+        double currentOffsetY = wasCollapsed ? SlideDownFilterCollapsedOffsetY : SlideDownFilterTranslateTransform.Y;
+        double currentOpacity = wasCollapsed ? 0.0 : SlideDownFilterBorder.Opacity;
+
         SlideDownFilterBorder.BeginAnimation(UIElement.OpacityProperty, null);
-        var translate = SlideDownFilterBorder.RenderTransform as TranslateTransform;
-        translate?.BeginAnimation(TranslateTransform.YProperty, null);
+        SlideDownFilterTranslateTransform.BeginAnimation(TranslateTransform.YProperty, null);
 
         if (!visible)
         {
-            SlideDownFilterBorder.Visibility = Visibility.Collapsed;
-            SlideDownFilterBorder.Opacity = 1.0;
-            if (translate is not null)
-                translate.Y = 0;
+            SlideDownFilterBorder.IsHitTestVisible = false;
+            if (!animate || wasCollapsed || !IsLoaded || !FluentMotion.IsAnimationEnabled)
+            {
+                SlideDownFilterBorder.Visibility = Visibility.Collapsed;
+                ResetSlideDownFilterRestVisuals();
+                return;
+            }
+
+            SlideDownFilterTranslateTransform.Y = currentOffsetY;
+            SlideDownFilterBorder.Opacity = currentOpacity;
+
+            var collapseDuration = FluentMotion.FilterCollapseDuration;
+            var slideOut = FluentMotion.CreateAnimation(currentOffsetY, SlideDownFilterCollapsedOffsetY, collapseDuration, FluentMotion.AccelerateEase);
+            var fadeOut = FluentMotion.CreateAnimation(currentOpacity, 0.0, collapseDuration, FluentMotion.AccelerateEase);
+            fadeOut.Completed += (_, _) =>
+            {
+                if (token != _slideDownFilterAnimationToken || _slideDownFilterVisible)
+                    return;
+
+                ClearSlideDownFilterAnimations();
+                SlideDownFilterBorder.Visibility = Visibility.Collapsed;
+                ResetSlideDownFilterRestVisuals();
+            };
+
+            SlideDownFilterTranslateTransform.BeginAnimation(TranslateTransform.YProperty, slideOut, HandoffBehavior.SnapshotAndReplace);
+            SlideDownFilterBorder.BeginAnimation(UIElement.OpacityProperty, fadeOut, HandoffBehavior.SnapshotAndReplace);
             return;
         }
 
         SlideDownFilterBorder.Visibility = Visibility.Visible;
-        SlideDownFilterBorder.Opacity = 1.0;
-        if (translate is not null)
-            translate.Y = 0;
+        SlideDownFilterBorder.IsHitTestVisible = true;
 
-        if (!animate || !IsLoaded)
+        if (!animate || !IsLoaded || !FluentMotion.IsAnimationEnabled)
+        {
+            ResetSlideDownFilterRestVisuals();
+            return;
+        }
+
+        SlideDownFilterTranslateTransform.Y = currentOffsetY;
+        SlideDownFilterBorder.Opacity = currentOpacity;
+
+        var expandDuration = FluentMotion.FilterExpandDuration;
+        var slideIn = FluentMotion.CreateAnimation(currentOffsetY, 0.0, expandDuration, FluentMotion.DecelerateEase);
+        var fadeIn = FluentMotion.CreateAnimation(currentOpacity, 1.0, expandDuration, FluentMotion.DecelerateEase);
+        fadeIn.Completed += (_, _) =>
+        {
+            if (token != _slideDownFilterAnimationToken || !_slideDownFilterVisible)
+                return;
+
+            ClearSlideDownFilterAnimations();
+            ResetSlideDownFilterRestVisuals();
+        };
+
+        SlideDownFilterTranslateTransform.BeginAnimation(TranslateTransform.YProperty, slideIn, HandoffBehavior.SnapshotAndReplace);
+        SlideDownFilterBorder.BeginAnimation(UIElement.OpacityProperty, fadeIn, HandoffBehavior.SnapshotAndReplace);
+    }
+
+    private void EnsureFilterUnloadHooked()
+    {
+        if (_filterUnloadHooked)
             return;
 
-        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var duration = TimeSpan.FromMilliseconds(FilterAnimationDurationMs);
-        SlideDownFilterBorder.BeginAnimation(
-            UIElement.OpacityProperty,
-            new DoubleAnimation(0, 1, duration) { EasingFunction = easing });
-        translate?.BeginAnimation(
-            TranslateTransform.YProperty,
-            new DoubleAnimation(-8, 0, duration) { EasingFunction = easing });
+        _filterUnloadHooked = true;
+        Unloaded += OnFilterUnloaded;
+    }
+
+    private void OnFilterUnloaded(object sender, RoutedEventArgs e)
+    {
+        _inlineFilterAnimationToken++;
+        _slideDownFilterAnimationToken++;
+        ClearInlineFilterAnimations();
+        ClearSlideDownFilterAnimations();
+        ResetInlineFilterRestVisuals();
+        ResetSlideDownFilterRestVisuals();
+
+        if (!_inlineFilterVisible)
+            InlineFilterBorder.Visibility = Visibility.Collapsed;
+        if (!_slideDownFilterVisible)
+            SlideDownFilterBorder.Visibility = Visibility.Collapsed;
+        ApplyToggleFilterButtonState(_vm?.IsFilterBoxExpanded == true, _useInlineFilter);
+    }
+
+    private void ClearInlineFilterAnimations()
+    {
+        InlineFilterBorder.BeginAnimation(UIElement.OpacityProperty, null);
+        InlineFilterScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        InlineFilterTranslateTransform.BeginAnimation(TranslateTransform.XProperty, null);
+    }
+
+    private void ResetInlineFilterRestVisuals()
+    {
+        InlineFilterBorder.Opacity = 1.0;
+        InlineFilterScaleTransform.ScaleX = 1.0;
+        InlineFilterTranslateTransform.X = 0.0;
+    }
+
+    private void ClearSlideDownFilterAnimations()
+    {
+        SlideDownFilterBorder.BeginAnimation(UIElement.OpacityProperty, null);
+        SlideDownFilterTranslateTransform.BeginAnimation(TranslateTransform.YProperty, null);
+    }
+
+    private void ResetSlideDownFilterRestVisuals()
+    {
+        SlideDownFilterBorder.Opacity = 1.0;
+        SlideDownFilterTranslateTransform.Y = 0.0;
     }
 
     private void ApplyToggleFilterButtonState(bool isExpanded, bool useInline)
     {
-        if (isExpanded && useInline)
+        if ((isExpanded && useInline) || (!isExpanded && InlineFilterBorder.Visibility == Visibility.Visible))
         {
             ToggleFilterButton.Visibility = Visibility.Collapsed;
             return;

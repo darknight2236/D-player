@@ -1,4 +1,5 @@
 using DPlayer.Configuration;
+using DPlayer.Models;
 using Xunit;
 
 namespace DPlayer.Tests.Configuration;
@@ -12,6 +13,52 @@ public sealed class ShellIdentitySpecTests
         Assert.Equal("D-player", ShellIdentitySpec.DisplayName);
         Assert.Equal("D-player.lnk", ShellIdentitySpec.ShortcutFileName);
         Assert.Equal("DPLAYER_SKIP_SHELL_REGISTRATION", ShellIdentitySpec.SkipRegistrationEnvVar);
+        Assert.Equal("DPlayer.Audio", ShellIdentitySpec.AudioProgId);
+        Assert.Equal("DPlayer.Playlist", ShellIdentitySpec.PlaylistProgId);
+        Assert.Equal("D-player 音频文件", ShellIdentitySpec.AudioFriendlyTypeName);
+        Assert.Equal("D-player 播放列表", ShellIdentitySpec.PlaylistFriendlyTypeName);
+    }
+
+    [Fact]
+    public void FormatOpenCommand_And_FormatDefaultIcon_FormatNormalizedExePath()
+    {
+        Assert.Equal("\"C:\\Apps\\D-player.exe\" \"%1\"", ShellIdentitySpec.FormatOpenCommand(@"C:\Apps\D-player.exe"));
+        Assert.Equal("\"C:\\Apps\\D-player.exe\" \"%1\"", ShellIdentitySpec.FormatOpenCommand(@"C:/Apps/D-player.exe"));
+        Assert.Equal(@"C:\Apps\D-player.exe,0", ShellIdentitySpec.FormatDefaultIcon(@"C:\Apps\D-player.exe"));
+        Assert.Equal(@"C:\Apps\D-player.exe,0", ShellIdentitySpec.FormatDefaultIcon(@"C:/Apps/D-player.exe"));
+        Assert.ThrowsAny<ArgumentException>(() => ShellIdentitySpec.FormatOpenCommand(""));
+        Assert.ThrowsAny<ArgumentException>(() => ShellIdentitySpec.FormatDefaultIcon("   "));
+    }
+
+    [Fact]
+    public void GetOpenWithProgId_MapsAllFourteenSupportedExtensions_AndRejectsUnknown()
+    {
+        foreach (var ext in AudioConstants.AudioExtensions)
+        {
+            Assert.Equal(ShellIdentitySpec.AudioProgId, ShellIdentitySpec.GetOpenWithProgId(ext));
+            Assert.Equal(ShellIdentitySpec.AudioProgId, ShellIdentitySpec.GetOpenWithProgId(ext.ToUpperInvariant()));
+        }
+
+        Assert.Equal(ShellIdentitySpec.AudioProgId, ShellIdentitySpec.GetOpenWithProgId(AudioConstants.CueExtension));
+        Assert.Equal(ShellIdentitySpec.AudioProgId, ShellIdentitySpec.GetOpenWithProgId(" .CUE "));
+
+        foreach (var ext in AudioConstants.PlaylistExtensions)
+        {
+            Assert.Equal(ShellIdentitySpec.PlaylistProgId, ShellIdentitySpec.GetOpenWithProgId(ext));
+            Assert.Equal(ShellIdentitySpec.PlaylistProgId, ShellIdentitySpec.GetOpenWithProgId(ext.ToUpperInvariant()));
+        }
+
+        Assert.All(AudioConstants.AllOpenWithExtensions, ext => Assert.NotNull(ShellIdentitySpec.GetOpenWithProgId(ext)));
+
+        Assert.Null(ShellIdentitySpec.GetOpenWithProgId(".txt"));
+        Assert.Null(ShellIdentitySpec.GetOpenWithProgId(".jpg"));
+        Assert.Null(ShellIdentitySpec.GetOpenWithProgId(".ape"));
+        Assert.Null(ShellIdentitySpec.GetOpenWithProgId("mp3"));
+        Assert.Null(ShellIdentitySpec.GetOpenWithProgId("."));
+        Assert.Null(ShellIdentitySpec.GetOpenWithProgId(".mp3|01"));
+        Assert.Null(ShellIdentitySpec.GetOpenWithProgId(""));
+        Assert.Null(ShellIdentitySpec.GetOpenWithProgId("   "));
+        Assert.Null(ShellIdentitySpec.GetOpenWithProgId(null));
     }
 
     [Theory]

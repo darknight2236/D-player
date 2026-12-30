@@ -37,11 +37,23 @@ public sealed record DPlayerDataPaths
     /// </summary>
     public (string MutexName, string ActivateMessageName) GetSingleInstanceIdentifiers()
     {
+        var hex = ComputeDirectoryHashHex();
+        return ($@"Local\DPlayer.SingleInstance.{hex}", $"DPlayer.Activate.{hex}");
+    }
+
+    /// <summary>
+    /// 按规范化后的数据目录生成确定性单实例跨进程命名管道名，
+    /// 与 <see cref="GetSingleInstanceIdentifiers"/> 共用同一 16 位大写十六进制哈希。
+    /// </summary>
+    public string GetSingleInstancePipeName()
+        => $"DPlayer.SingleInstance.Pipe.{ComputeDirectoryHashHex()}";
+
+    private string ComputeDirectoryHashHex()
+    {
         var normalized = Path.GetFullPath(Directory)
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
             .ToUpperInvariant();
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(normalized));
-        var hex = Convert.ToHexString(hash.AsSpan(0, 8));
-        return ($@"Local\DPlayer.SingleInstance.{hex}", $"DPlayer.Activate.{hex}");
+        return Convert.ToHexString(hash.AsSpan(0, 8));
     }
 }

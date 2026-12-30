@@ -47,4 +47,29 @@ public sealed class DPlayerDataPathsTests
         Assert.NotEqual(canonical.MutexName, winui.MutexName);
         Assert.NotEqual(canonical.ActivateMessageName, winui.ActivateMessageName);
     }
+
+    [Fact]
+    public void GetSingleInstancePipeName_NormalizesCaseAndSeparators_SharesIdentifierHash_AndIsolatesShells()
+    {
+        var canonicalPaths = new DPlayerDataPaths(@"C:\Users\A\AppData\Local", "D-player");
+        var variantPaths = new DPlayerDataPaths(@"c:/users/a/appdata/local/", @"d-player\");
+        var winuiPaths = new DPlayerDataPaths(@"C:\Users\A\AppData\Local", "D-player-winui");
+
+        var canonicalIds = canonicalPaths.GetSingleInstanceIdentifiers();
+        var canonicalPipe = canonicalPaths.GetSingleInstancePipeName();
+        var variantPipe = variantPaths.GetSingleInstancePipeName();
+        var winuiPipe = winuiPaths.GetSingleInstancePipeName();
+
+        const string prefix = "DPlayer.SingleInstance.Pipe.";
+        Assert.StartsWith(prefix, canonicalPipe);
+        Assert.Equal(prefix.Length + 16, canonicalPipe.Length);
+
+        var pipeHex = canonicalPipe[prefix.Length..];
+        var mutexHex = canonicalIds.MutexName[@"Local\DPlayer.SingleInstance.".Length..];
+        Assert.Equal(mutexHex, pipeHex);
+        Assert.All(pipeHex, ch => Assert.True(ch is (>= '0' and <= '9') or (>= 'A' and <= 'F')));
+
+        Assert.Equal(canonicalPipe, variantPipe);
+        Assert.NotEqual(canonicalPipe, winuiPipe);
+    }
 }

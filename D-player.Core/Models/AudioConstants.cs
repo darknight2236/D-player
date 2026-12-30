@@ -22,8 +22,21 @@ public static class AudioConstants
     /// <summary>外部 CUE 分轨索引文件后缀（小写，含点）。</summary>
     public const string CueExtension = ".cue";
 
+    /// <summary>支持的播放列表文件后缀白名单（小写，含点）。顺序是公开契约，勿改。</summary>
+    public static readonly IReadOnlyList<string> PlaylistExtensions = new[]
+    {
+        ".m3u", ".m3u8", ".pls"
+    };
+
+    /// <summary>向 Windows Shell OpenWith 登记的全部受支持文件后缀（10 音频 + .cue + 3 播放列表，共 14 项）。</summary>
+    public static readonly IReadOnlyList<string> AllOpenWithExtensions =
+        [.. AudioExtensions, CueExtension, .. PlaylistExtensions];
+
     private static readonly FrozenSet<string> AudioExtensionSet =
         AudioExtensions.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly FrozenSet<string> PlaylistExtensionSet =
+        PlaylistExtensions.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>文件对话框过滤器（与 <see cref="AudioExtensions"/> 及 <see cref="CueExtension"/> 严格对齐）。</summary>
     public const string FileDialogFilter =
@@ -47,6 +60,16 @@ public static class AudioConstants
     {
         if (string.IsNullOrWhiteSpace(path) || path.Contains('|')) return false;
         return string.Equals(Path.GetExtension(path), CueExtension, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 路径后缀是否在播放列表文件白名单中（大小写不敏感；空/无后缀或含 | 的虚拟路径返回 false）。
+    /// </summary>
+    public static bool IsPlaylistFile(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path.Contains('|')) return false;
+        var ext = Path.GetExtension(path);
+        return !string.IsNullOrEmpty(ext) && PlaylistExtensionSet.Contains(ext);
     }
 
     /// <summary>路径是否为受支持的外部输入文件（实体音频文件或 .cue 物理文件）。</summary>

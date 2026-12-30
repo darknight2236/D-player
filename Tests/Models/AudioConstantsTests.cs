@@ -1,4 +1,5 @@
 using DPlayer.Models;
+using DPlayer.Services.PlaylistFiles;
 using Xunit;
 
 namespace DPlayer.Tests.Models;
@@ -11,6 +12,40 @@ public sealed class AudioConstantsTests
         Assert.Equal(
             [".mp3", ".wma", ".flac", ".aac", ".wav", ".m4a", ".ogg", ".opus", ".aiff", ".aif"],
             AudioConstants.AudioExtensions);
+    }
+
+    [Fact]
+    public void PlaylistExtensions_ContainsThreeExpectedExtensionsInStableOrder_AndMatchesPlaylistFileFormats()
+    {
+        Assert.Equal([".m3u", ".m3u8", ".pls"], AudioConstants.PlaylistExtensions);
+        Assert.Equal(AudioConstants.PlaylistExtensions, PlaylistFileFormats.Extensions);
+        Assert.Same(AudioConstants.PlaylistExtensions, PlaylistFileFormats.Extensions);
+    }
+
+    [Fact]
+    public void AllOpenWithExtensions_ContainsFourteenExpectedExtensionsInStableOrder()
+    {
+        Assert.Equal(14, AudioConstants.AllOpenWithExtensions.Count);
+        Assert.Equal(
+            [".mp3", ".wma", ".flac", ".aac", ".wav", ".m4a", ".ogg", ".opus", ".aiff", ".aif", ".cue", ".m3u", ".m3u8", ".pls"],
+            AudioConstants.AllOpenWithExtensions);
+    }
+
+    [Theory]
+    [InlineData("list.m3u", true)]
+    [InlineData("list.M3U8", true)]
+    [InlineData(@"C:\Music\favorites.PLS", true)]
+    [InlineData(@"C:\Music\favorites.m3u8|01", false)]
+    [InlineData(@"C:\Music\album.cue|01", false)]
+    [InlineData("album.cue", false)]
+    [InlineData("song.flac", false)]
+    [InlineData("readme.txt", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void IsPlaylistFile_MatchesPhysicalPlaylistExtensionsAndRejectsVirtualPipePaths(string? path, bool expected)
+    {
+        Assert.Equal(expected, AudioConstants.IsPlaylistFile(path));
+        Assert.Equal(expected, PlaylistFileFormats.IsPlaylistFile(path));
     }
 
     [Theory]

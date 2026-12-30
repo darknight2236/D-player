@@ -25,11 +25,15 @@ public partial class LibraryView : UserControl
         AlbumDetailView.ReplayGainScanRequested += OnReplayGainScanRequested;
         AlbumDetailView.AddToPlaylistRequested += ShowAddToPlaylistDialog;
 
+        InitializeMotion();
         DataContextChanged += OnDataContextChanged;
     }
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
-        => _vm = e.NewValue as LibraryViewModel;
+    {
+        _vm = e.NewValue as LibraryViewModel;
+        OnMotionDataContextChanged(_vm);
+    }
 
     public void FocusSearch() => SearchView.FocusSearch();
 

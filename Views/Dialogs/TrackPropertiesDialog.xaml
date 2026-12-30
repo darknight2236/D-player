@@ -5,6 +5,7 @@
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:controls="clr-namespace:DPlayer.Views.Controls"
         xmlns:theming="clr-namespace:DPlayer.Views.Theming"
+        xmlns:motion="clr-namespace:DPlayer.Views.Animation"
         Title="曲目属性"
         Width="460" Height="540"
         WindowStartupLocation="CenterOwner"
@@ -134,7 +135,9 @@
     </Window.Resources>
 
     <!-- 五行布局：标题栏 / Hero 封面氛围卡 / 双标签胶囊栏 / 可滚动分组属性卡 / 固定底栏 -->
-    <Border x:Name="ShellSurfaceRoot" Background="{DynamicResource SurfaceElevatedBackground}">
+    <Border x:Name="ShellSurfaceRoot"
+            Background="{DynamicResource SurfaceElevatedBackground}"
+            motion:FluentMotion.EnableDialogEntrance="True">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>  <!-- 标题栏 -->

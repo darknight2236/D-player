@@ -333,13 +333,47 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ContextMenu">
-                        <Border Background="{TemplateBinding Background}"
+                        <Border x:Name="SortMenuSurface"
+                                Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="{StaticResource CornerRadiusControl}"
                                 Padding="{TemplateBinding Padding}">
+                            <Border.RenderTransform>
+                                <TranslateTransform Y="0"/>
+                            </Border.RenderTransform>
                             <ItemsPresenter/>
                         </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsOpen" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard Timeline.DesiredFrameRate="120">
+                                            <DoubleAnimation Storyboard.TargetName="SortMenuSurface"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             From="0"
+                                                             To="1"
+                                                             Duration="0:0:0.125"
+                                                             FillBehavior="Stop">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetName="SortMenuSurface"
+                                                             Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                                             From="-4"
+                                                             To="0"
+                                                             Duration="0:0:0.125"
+                                                             FillBehavior="Stop">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -492,7 +526,8 @@
 
             <Grid Grid.Row="1"
                   Visibility="{Binding IsSearchPage, Converter={StaticResource InverseBoolToVisibility}}">
-                <Border Style="{StaticResource ElevatedGlassCardBorderStyle}"
+                <Border x:Name="ArtistsPageBorder"
+                        Style="{StaticResource ElevatedGlassCardBorderStyle}"
                         Padding="4"
                         Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}">
                     <ListBox x:Name="ArtistsList"
@@ -509,7 +544,8 @@
                              PreviewMouseLeftButtonDown="LibraryList_PreviewMouseLeftButtonDown"/>
                 </Border>
 
-                <Border Style="{StaticResource ElevatedGlassCardBorderStyle}"
+                <Border x:Name="AlbumsPageBorder"
+                        Style="{StaticResource ElevatedGlassCardBorderStyle}"
                         Padding="4"
                         Visibility="{Binding IsAlbumsPage, Converter={StaticResource BoolToVisibility}}">
                     <ListBox x:Name="AlbumsList"
@@ -534,7 +570,8 @@
                     </ListBox>
                 </Border>
 
-                <Grid Visibility="{Binding IsArtistDetailPage, Converter={StaticResource BoolToVisibility}}">
+                <Grid x:Name="ArtistDetailPageGrid"
+                      Visibility="{Binding IsArtistDetailPage, Converter={StaticResource BoolToVisibility}}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>

@@ -225,9 +225,11 @@ public partial class TrackPropertiesDialog : Window
         if (_activeTabIndex == tabIndex)
             return;
 
+        int previousIndex = _activeTabIndex;
         ResetCopyFeedback();
         _activeTabIndex = tabIndex;
         RefreshVisibleSections(resetScroll: true);
+        AnimateTabTransition(previousIndex, tabIndex);
     }
 
     private void RowCopyButton_Click(object sender, RoutedEventArgs e)

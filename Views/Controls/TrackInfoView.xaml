@@ -271,6 +271,12 @@
                     IsHitTestVisible="False"
                     Background="{DynamicResource DefaultAmbientGlowBrush}"/>
 
+            <!-- 切歌时的氛围微光交叉淡入叠层（停稳/主题热切/卸载时确定性归零清空） -->
+            <Border x:Name="AmbientGlowFadeOverlay"
+                    Grid.RowSpan="2"
+                    IsHitTestVisible="False"
+                    Opacity="0"/>
+
             <!-- 无曲目时占位提示 -->
             <TextBlock Grid.Row="0"
                        Text="播放曲目以查看信息"
@@ -353,7 +359,8 @@
                                     </Border>
 
                                     <!-- 顶层圆角裁切封面（仅展开态实例化 ImageBrush 解码，避免收起态占用内存） -->
-                                    <ContentControl Content="{Binding}"
+                                    <ContentControl x:Name="ExpandedCoverArtHost"
+                                                    Content="{Binding}"
                                                     Focusable="False"
                                                     IsTabStop="False"
                                                     IsHitTestVisible="False">
@@ -557,33 +564,37 @@
                                   Stroke="{DynamicResource ForegroundDisabled}"/>
                         </Border>
 
-                        <ContentControl Content="{Binding}"
-                                        Focusable="False"
-                                        IsTabStop="False"
-                                        IsHitTestVisible="False">
-                            <ContentControl.Style>
-                                <Style TargetType="ContentControl">
-                                    <Setter Property="ContentTemplate" Value="{x:Null}"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsCoverCollapsed}" Value="True">
-                                            <Setter Property="ContentTemplate">
-                                                <Setter.Value>
-                                                    <DataTemplate>
-                                                        <Border Width="40" Height="40"
-                                                                CornerRadius="{StaticResource CornerRadiusControl}">
-                                                            <Border.Background>
-                                                                <ImageBrush ImageSource="{Binding AlbumArtBytes, Converter={StaticResource BytesToBitmapImage}, ConverterParameter=48}"
-                                                                            Stretch="UniformToFill"/>
-                                                            </Border.Background>
-                                                        </Border>
-                                                    </DataTemplate>
-                                                </Setter.Value>
-                                            </Setter>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </ContentControl.Style>
-                        </ContentControl>
+                        <Border x:Name="CollapsedCoverArtBorder"
+                                Width="40" Height="40"
+                                IsHitTestVisible="False">
+                            <ContentControl Content="{Binding}"
+                                            Focusable="False"
+                                            IsTabStop="False"
+                                            IsHitTestVisible="False">
+                                <ContentControl.Style>
+                                    <Style TargetType="ContentControl">
+                                        <Setter Property="ContentTemplate" Value="{x:Null}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsCoverCollapsed}" Value="True">
+                                                <Setter Property="ContentTemplate">
+                                                    <Setter.Value>
+                                                        <DataTemplate>
+                                                            <Border Width="40" Height="40"
+                                                                    CornerRadius="{StaticResource CornerRadiusControl}">
+                                                                <Border.Background>
+                                                                    <ImageBrush ImageSource="{Binding AlbumArtBytes, Converter={StaticResource BytesToBitmapImage}, ConverterParameter=48}"
+                                                                                Stretch="UniformToFill"/>
+                                                                </Border.Background>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ContentControl.Style>
+                            </ContentControl>
+                        </Border>
 
                         <Border CornerRadius="{StaticResource CornerRadiusControl}"
                                 BorderBrush="{DynamicResource BorderElevationBrush}"

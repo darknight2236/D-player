@@ -5,6 +5,7 @@ using System.Windows.Input;
 using DPlayer.Models;
 using DPlayer.Services;
 using DPlayer.ViewModels;
+using DPlayer.Views.Animation;
 using DPlayer.Views.Theming;
 
 namespace DPlayer.Views.Dialogs;
@@ -32,7 +33,7 @@ public partial class SettingsDialog : Window
     private AudioOutputMode? _savedOutputMode;
 
     private readonly RadioButton[] _tabButtons;
-    private readonly UIElement[] _tabPages;
+    private readonly FrameworkElement[] _tabPages;
     private int _activeTabIndex;
 
     public SettingsDialog(
@@ -74,7 +75,7 @@ public partial class SettingsDialog : Window
             PageVisualizer,
             PageShortcuts,
         ];
-        ApplyActiveTab(0);
+        ApplyActiveTab(0, animate: false);
 
         var maxHeight = Math.Max(360, SystemParameters.WorkArea.Height - 40);
         MaxHeight = maxHeight;
@@ -275,7 +276,7 @@ public partial class SettingsDialog : Window
         if (_tabPages is null || sender is not RadioButton { Tag: string tagText } || !int.TryParse(tagText, out var index))
             return;
 
-        ApplyActiveTab(index);
+        ApplyActiveTab(index, animate: IsLoaded);
     }
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -289,16 +290,23 @@ public partial class SettingsDialog : Window
         e.Handled = true;
     }
 
-    private void ApplyActiveTab(int index)
+    private void ApplyActiveTab(int index, bool animate = false)
     {
         if (index < 0 || index >= _tabPages.Length)
             return;
 
+        var previousIndex = _activeTabIndex;
         _activeTabIndex = index;
         for (var i = 0; i < _tabPages.Length; i++)
             _tabPages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
 
         SettingsContentScrollViewer?.ScrollToVerticalOffset(0);
+
+        if (animate && IsLoaded && previousIndex != index)
+        {
+            var offsetX = MotionTransitionPlanner.ComputeTabOffsetX(previousIndex, index);
+            FluentMotion.PlayEntrance(_tabPages[index], offsetX, 0.0, FluentMotion.TabSwitchDuration);
+        }
     }
 
     private void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)

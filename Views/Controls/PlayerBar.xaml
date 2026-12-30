@@ -11,6 +11,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:converters="clr-namespace:DPlayer.Converters"
              xmlns:theming="clr-namespace:DPlayer.Views.Theming"
+             xmlns:motion="clr-namespace:DPlayer.Views.Animation"
              xmlns:models="clr-namespace:DPlayer.Models;assembly=D-player.Core">
     <UserControl.Resources>
         <!-- 值转换器：TimeSpan → "m:ss" / "h:mm:ss"，PlayState → 播放/暂停几何，RepeatMode/IsMuted → 图标几何 -->
@@ -148,13 +149,47 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ContextMenu">
-                        <Border Background="{TemplateBinding Background}"
+                        <Border x:Name="OutputMenuSurface"
+                                Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="{StaticResource CornerRadiusControl}"
                                 Padding="{TemplateBinding Padding}">
+                            <Border.RenderTransform>
+                                <TranslateTransform Y="0"/>
+                            </Border.RenderTransform>
                             <ItemsPresenter/>
                         </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsOpen" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard Timeline.DesiredFrameRate="120">
+                                            <DoubleAnimation Storyboard.TargetName="OutputMenuSurface"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             From="0"
+                                                             To="1"
+                                                             Duration="0:0:0.125"
+                                                             FillBehavior="Stop">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetName="OutputMenuSurface"
+                                                             Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                                             From="4"
+                                                             To="0"
+                                                             Duration="0:0:0.125"
+                                                             FillBehavior="Stop">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -213,6 +248,7 @@
                         Width="32" Height="32"
                         Style="{StaticResource TransportAuxButtonStyle}"
                         Focusable="False"
+                        motion:FluentMotion.EnableTactilePress="True"
                         Click="NowPlayingBtn_Click"
                         ToolTip="沉浸播放页 (Ctrl+I)"
                         AutomationProperties.Name="沉浸播放页">
@@ -238,6 +274,7 @@
                         Width="32" Height="32"
                         Style="{StaticResource TransportAuxButtonStyle}"
                         Focusable="False"
+                        motion:FluentMotion.EnableTactilePress="True"
                         Click="DesktopLyricsBtn_Click"
                         ToolTip="桌面歌词 (Ctrl+D)"
                         AutomationProperties.Name="桌面歌词">
@@ -263,6 +300,7 @@
                         Width="32" Height="32"
                         Style="{StaticResource TransportAuxButtonStyle}"
                         Focusable="False"
+                        motion:FluentMotion.EnableTactilePress="True"
                         IsEnabled="{Binding HasCurrentTrack}"
                         Click="LocateCurrentTrackBtn_Click"
                         ToolTip="定位当前播放曲目 (Ctrl+J)"
@@ -296,6 +334,7 @@
                                 Style="{StaticResource TransportAuxButtonStyle}"
                                 Command="{Binding DataContext.Playlists.PrevTrackCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                 Focusable="False"
+                                motion:FluentMotion.EnableTactilePress="True"
                                 Width="42" Height="42" ToolTip="上一首 (Ctrl+←)">
                             <Path Style="{StaticResource IconPath}" Width="19" Height="19"
                                   Data="{StaticResource Icon.Prev}"
@@ -304,7 +343,9 @@
 
                         <!-- 46×46 紫罗兰玻璃宝石球播放/暂停键 -->
                         <Button x:Name="PlayPauseButton" Width="46" Height="46" Margin="6,0,0,0"
-                                Focusable="False" Cursor="Hand" ToolTip="播放 / 暂停 (Space)">
+                                Focusable="False" Cursor="Hand" ToolTip="播放 / 暂停 (Space)"
+                                motion:FluentMotion.EnableTactilePress="True"
+                                motion:FluentMotion.PressScale="0.91">
                             <Button.Style>
                                 <Style TargetType="Button">
                                     <Setter Property="Command" Value="{Binding PlayPauseCommand}"/>
@@ -389,6 +430,7 @@
                                 Style="{StaticResource TransportAuxButtonStyle}"
                                 Command="{Binding DataContext.Playlists.NextTrackCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                 Focusable="False"
+                                motion:FluentMotion.EnableTactilePress="True"
                                 Width="42" Height="42" Margin="6,0,0,0" ToolTip="下一首 (Ctrl+→)">
                             <Path Style="{StaticResource IconPath}" Width="19" Height="19"
                                   Data="{StaticResource Icon.Next}"
@@ -398,6 +440,7 @@
                                 Style="{StaticResource TransportAuxButtonStyle}"
                                 Command="{Binding DataContext.Playlists.ToggleShuffleCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                 Focusable="False"
+                                motion:FluentMotion.EnableTactilePress="True"
                                 Width="42" Height="42" Margin="6,0,0,0" ToolTip="随机播放">
                             <Path Width="17" Height="17" Data="{StaticResource Icon.Shuffle}">
                                 <Path.Style>
@@ -416,6 +459,7 @@
                                 Style="{StaticResource TransportAuxButtonStyle}"
                                 Command="{Binding DataContext.Playlists.CycleRepeatCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                 Focusable="False"
+                                motion:FluentMotion.EnableTactilePress="True"
                                 Width="42" Height="42" Margin="6,0,0,0" ToolTip="循环模式">
                             <Path Width="17" Height="17"
                                   Data="{Binding DataContext.Playlists.RepeatMode, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource RepeatModeToIcon}}">
@@ -436,6 +480,7 @@
                                 Command="{Binding DataContext.TogglePlayQueueCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                 Click="PlayQueueBtn_Click"
                                 Focusable="False"
+                                motion:FluentMotion.EnableTactilePress="True"
                                 HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
                                 Width="42" Height="42" Margin="6,0,0,0"
                                 AutomationProperties.Name="正在播放队列"
@@ -480,6 +525,7 @@
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                     <Button x:Name="MuteButton"
                             Focusable="False"
+                            motion:FluentMotion.EnableTactilePress="True"
                             Command="{Binding ToggleMuteCommand}" Width="32" Height="32"
                             AutomationProperties.Name="静音"
                             ToolTip="静音 / 取消静音 (Ctrl+M)"
@@ -509,6 +555,7 @@
                     <Button x:Name="OutputDeviceButton" Width="32" Height="32"
                             Style="{StaticResource TransportAuxButtonStyle}"
                             Focusable="False"
+                            motion:FluentMotion.EnableTactilePress="True"
                             Margin="8,0,0,0"
                             PreviewMouseLeftButtonDown="OutputDeviceBtn_PreviewMouseLeftButtonDown"
                             Click="OutputDeviceBtn_Click"
@@ -531,6 +578,7 @@
                     <Button x:Name="EqualizerButton" Width="32" Height="32"
                             Style="{StaticResource TransportAuxButtonStyle}"
                             Focusable="False"
+                            motion:FluentMotion.EnableTactilePress="True"
                             Margin="8,0,0,0"
                             Click="EqualizerBtn_Click"
                             ToolTip="均衡器">
@@ -552,6 +600,7 @@
                     <Button x:Name="SettingsButton" Width="32" Height="32"
                             Style="{StaticResource TransportAuxButtonStyle}"
                             Focusable="False"
+                            motion:FluentMotion.EnableTactilePress="True"
                             Margin="8,0,0,0"
                             Click="SettingsBtn_Click"
                             ToolTip="设置 (Ctrl+,)">
@@ -576,12 +625,48 @@
                             MouseEnter="VolumePopupRoot_MouseEnter"
                             MouseLeave="VolumePopupRoot_MouseLeave"
                             PreviewMouseWheel="VolumeHover_PreviewMouseWheel">
-                        <Border Width="48"
+                        <Border x:Name="VolumePopupCard"
+                                Width="48"
                                 Background="{DynamicResource SurfacePopupBackground}"
                                 BorderBrush="{DynamicResource BorderElevationBrush}"
                                 BorderThickness="1"
                                 CornerRadius="{StaticResource CornerRadiusCard}"
                                 Padding="6,10,6,10">
+                            <Border.RenderTransform>
+                                <TranslateTransform Y="0"/>
+                            </Border.RenderTransform>
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsOpen, ElementName=VolumePopup}" Value="True">
+                                            <DataTrigger.EnterActions>
+                                                <BeginStoryboard>
+                                                    <Storyboard Timeline.DesiredFrameRate="120">
+                                                        <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                                                                         From="0"
+                                                                         To="1"
+                                                                         Duration="0:0:0.125"
+                                                                         FillBehavior="Stop">
+                                                            <DoubleAnimation.EasingFunction>
+                                                                <CubicEase EasingMode="EaseOut"/>
+                                                            </DoubleAnimation.EasingFunction>
+                                                        </DoubleAnimation>
+                                                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                                                         From="4"
+                                                                         To="0"
+                                                                         Duration="0:0:0.125"
+                                                                         FillBehavior="Stop">
+                                                            <DoubleAnimation.EasingFunction>
+                                                                <CubicEase EasingMode="EaseOut"/>
+                                                            </DoubleAnimation.EasingFunction>
+                                                        </DoubleAnimation>
+                                                    </Storyboard>
+                                                </BeginStoryboard>
+                                            </DataTrigger.EnterActions>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
                             <StackPanel>
                                 <TextBlock x:Name="PopupVolumePercentText"
                                            Text="{Binding VolumePercentText}"

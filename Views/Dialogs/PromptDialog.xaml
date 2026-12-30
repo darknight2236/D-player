@@ -4,6 +4,7 @@
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:controls="clr-namespace:DPlayer.Views.Controls"
         xmlns:theming="clr-namespace:DPlayer.Views.Theming"
+        xmlns:motion="clr-namespace:DPlayer.Views.Animation"
         Title="输入"
         Width="360" Height="172"
         WindowStartupLocation="CenterOwner"
@@ -15,7 +16,9 @@
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="36" UseAeroCaptionButtons="False" ResizeBorderThickness="0" CornerRadius="0"/>
     </shell:WindowChrome.WindowChrome>
-    <Border x:Name="ShellSurfaceRoot" Background="{DynamicResource SurfaceElevatedBackground}">
+    <Border x:Name="ShellSurfaceRoot"
+            Background="{DynamicResource SurfaceElevatedBackground}"
+            motion:FluentMotion.EnableDialogEntrance="True">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>

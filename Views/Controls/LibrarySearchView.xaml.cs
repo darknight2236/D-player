@@ -9,6 +9,7 @@ using System.Windows.Threading;
 using DPlayer.Models;
 using DPlayer.Services;
 using DPlayer.ViewModels;
+using DPlayer.Views.Animation;
 using DPlayer.Views.Dialogs;
 using MediaTrack = DPlayer.Models.Track;
 
@@ -75,6 +76,9 @@ public partial class LibrarySearchView : UserControl
         SearchBox.Focus();
         SearchBox.SelectAll();
     }
+
+    public void PlayResultsEntrance(double offsetX, double offsetY, Duration? duration = null)
+        => FluentMotion.PlayEntrance(ResultsScroll, offsetX, offsetY, duration ?? FluentMotion.PageEntranceDuration);
 
     private void SearchBarPanel_SizeChanged(object sender, SizeChangedEventArgs e)
     {

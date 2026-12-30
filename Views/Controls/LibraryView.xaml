@@ -260,6 +260,91 @@
             </StackPanel>
         </DataTemplate>
 
+        <!-- 排序下拉菜单项：左侧对勾 ✓，全部色板走 DynamicResource 支持深浅色热切 -->
+        <Style x:Key="SortMenuItemStyle" TargetType="MenuItem">
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundPrimary}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Grid>
+                            <Border x:Name="bd"
+                                    Background="{TemplateBinding Background}"
+                                    CornerRadius="{StaticResource CornerRadiusSmall}"
+                                    Padding="{TemplateBinding Padding}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="20"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Path x:Name="checkMark"
+                                          Grid.Column="0"
+                                          Data="M3,8 L6.5,11.5 L13,4.5"
+                                          Stroke="{DynamicResource AccentPrimary}"
+                                          StrokeThickness="2"
+                                          Stretch="Uniform"
+                                          Width="10" Height="10"
+                                          HorizontalAlignment="Left"
+                                          VerticalAlignment="Center"
+                                          Visibility="Collapsed"/>
+                                    <ContentPresenter Grid.Column="1"
+                                                      ContentSource="Header"
+                                                      VerticalAlignment="Center"/>
+                                </Grid>
+                            </Border>
+                            <theming:PointerRevealOverlay CornerRadius="{StaticResource CornerRadiusSmall}"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="checkMark" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsHighlighted" Value="True"/>
+                                    <Condition Property="IsEnabled" Value="True"/>
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="bd" Property="Background"
+                                        Value="{DynamicResource HoverFillBrush}"/>
+                            </MultiTrigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundDisabled}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SortContextMenuStyle" TargetType="ContextMenu">
+            <Style.Resources>
+                <Style TargetType="MenuItem" BasedOn="{StaticResource SortMenuItemStyle}"/>
+                <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}"
+                       TargetType="Separator"
+                       BasedOn="{StaticResource DarkMenuSeparatorStyle}"/>
+                <Style TargetType="Separator" BasedOn="{StaticResource DarkMenuSeparatorStyle}"/>
+            </Style.Resources>
+            <Setter Property="Background" Value="{DynamicResource SurfacePopupBackground}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundPrimary}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderElevationBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="4"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContextMenu">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{StaticResource CornerRadiusControl}"
+                                Padding="{TemplateBinding Padding}">
+                            <ItemsPresenter/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <DataTemplate DataType="{x:Type vm:LibraryArtist}">
             <Grid Background="Transparent">
                 <Grid.ContextMenu>
@@ -314,16 +399,72 @@
                            VerticalAlignment="Center"
                            Visibility="{Binding CanGoBack, Converter={StaticResource InverseBoolToVisibility}}"/>
             </StackPanel>
-            <Button HorizontalAlignment="Right"
-                    Width="32" Height="32" Padding="0"
-                    Background="Transparent" BorderThickness="0"
-                    ToolTip="刷新音乐库"
-                    Click="Refresh_Click">
-                <Path Style="{StaticResource IconPath}"
-                      Data="{StaticResource Icon.Refresh}"
-                      Stroke="{DynamicResource ForegroundPrimary}"
-                      Width="14" Height="14"/>
-            </Button>
+            <StackPanel Orientation="Horizontal"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            Visibility="{Binding ShowTopBarSortControls, Converter={StaticResource BoolToVisibility}}">
+                    <Button x:Name="TopBarSortFieldButton"
+                            Style="{StaticResource GlassSecondaryButtonStyle}"
+                            Height="28"
+                            Padding="10,0"
+                            Margin="0,0,4,0"
+                            ToolTip="切换排序维度"
+                            AutomationProperties.Name="切换排序维度"
+                            Click="TopBarSortFieldButton_Click">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Path Style="{StaticResource IconPath}"
+                                  Data="{StaticResource Icon.Sort}"
+                                  Stroke="{DynamicResource ForegroundSecondary}"
+                                  Width="12" Height="12"
+                                  Margin="0,0,5,0"
+                                  VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding ActiveTopBarSortDisplayText}"
+                                       FontSize="12"
+                                       VerticalAlignment="Center"/>
+                            <Path Style="{StaticResource IconPath}"
+                                  Data="{StaticResource Icon.ChevronDown}"
+                                  Stroke="{DynamicResource ForegroundSecondary}"
+                                  Width="10" Height="10"
+                                  Margin="5,0,0,0"
+                                  VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="TopBarSortDirectionButton"
+                            Style="{StaticResource GlassSecondaryButtonStyle}"
+                            Width="28" Height="28"
+                            Padding="0"
+                            Margin="0,0,6,0"
+                            ToolTip="{Binding ActiveTopBarSortDirectionToolTip}"
+                            AutomationProperties.Name="{Binding ActiveTopBarSortDirectionToolTip}"
+                            Click="TopBarSortDirectionButton_Click">
+                        <Path Width="12" Height="12"
+                              Stroke="{DynamicResource ForegroundPrimary}">
+                            <Path.Style>
+                                <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                    <Setter Property="Data" Value="{StaticResource Icon.ArrowDown}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ActiveTopBarSortAscending}" Value="True">
+                                            <Setter Property="Data" Value="{StaticResource Icon.ArrowUp}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Path.Style>
+                        </Path>
+                    </Button>
+                </StackPanel>
+                <Button Width="32" Height="32" Padding="0"
+                        Background="Transparent" BorderThickness="0"
+                        VerticalAlignment="Center"
+                        ToolTip="刷新音乐库"
+                        Click="Refresh_Click">
+                    <Path Style="{StaticResource IconPath}"
+                          Data="{StaticResource Icon.Refresh}"
+                          Stroke="{DynamicResource ForegroundPrimary}"
+                          Width="14" Height="14"/>
+                </Button>
+            </StackPanel>
         </Grid>
 
         <Grid Grid.Row="1">
@@ -402,18 +543,70 @@
                                        VerticalAlignment="Center"
                                        Margin="12,0,0,0"/>
                         </Grid>
-                        <Button Content="播放全部"
-                                Style="{StaticResource PrimaryActionButtonStyle}"
-                                Margin="0,10,0,0"
-                                HorizontalAlignment="Left"
-                                Command="{Binding PlayArtistCommand}"
-                                CommandParameter="{Binding SelectedArtist}"/>
+                        <Grid Margin="0,10,0,0">
+                            <Button Content="播放全部"
+                                    Style="{StaticResource PrimaryActionButtonStyle}"
+                                    HorizontalAlignment="Left"
+                                    Command="{Binding PlayArtistCommand}"
+                                    CommandParameter="{Binding SelectedArtist}"/>
+                            <StackPanel Orientation="Horizontal"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Center">
+                                <Button x:Name="ArtistDetailSortFieldButton"
+                                        Style="{StaticResource GlassSecondaryButtonStyle}"
+                                        Height="28"
+                                        Padding="10,0"
+                                        Margin="0,0,4,0"
+                                        ToolTip="切换专辑排序维度"
+                                        AutomationProperties.Name="切换专辑排序维度"
+                                        Click="ArtistDetailSortFieldButton_Click">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Path Style="{StaticResource IconPath}"
+                                              Data="{StaticResource Icon.Sort}"
+                                              Stroke="{DynamicResource ForegroundSecondary}"
+                                              Width="12" Height="12"
+                                              Margin="0,0,5,0"
+                                              VerticalAlignment="Center"/>
+                                        <TextBlock Text="{Binding ArtistDetailSortDisplayText}"
+                                                   FontSize="12"
+                                                   VerticalAlignment="Center"/>
+                                        <Path Style="{StaticResource IconPath}"
+                                              Data="{StaticResource Icon.ChevronDown}"
+                                              Stroke="{DynamicResource ForegroundSecondary}"
+                                              Width="10" Height="10"
+                                              Margin="5,0,0,0"
+                                              VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="ArtistDetailSortDirectionButton"
+                                        Style="{StaticResource GlassSecondaryButtonStyle}"
+                                        Width="28" Height="28"
+                                        Padding="0"
+                                        ToolTip="{Binding ArtistDetailSortDirectionToolTip}"
+                                        AutomationProperties.Name="{Binding ArtistDetailSortDirectionToolTip}"
+                                        Click="ArtistDetailSortDirectionButton_Click">
+                                    <Path Width="12" Height="12"
+                                          Stroke="{DynamicResource ForegroundPrimary}">
+                                        <Path.Style>
+                                            <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                                <Setter Property="Data" Value="{StaticResource Icon.ArrowDown}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ArtistDetailSortAscending}" Value="True">
+                                                        <Setter Property="Data" Value="{StaticResource Icon.ArrowUp}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Path.Style>
+                                    </Path>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
                     </StackPanel>
                     <Border Grid.Row="1"
                             Style="{StaticResource ElevatedGlassCardBorderStyle}"
                             Padding="4">
                         <ListBox x:Name="ArtistAlbumsList"
-                                 ItemsSource="{Binding SelectedArtist.Albums}"
+                                 ItemsSource="{Binding SelectedArtistAlbums}"
                                  ItemTemplate="{StaticResource AlbumTileTemplate}"
                                  ItemContainerStyle="{StaticResource AlbumTileItemStyle}"
                                  BorderThickness="0"

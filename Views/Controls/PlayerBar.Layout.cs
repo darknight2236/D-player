@@ -35,6 +35,7 @@ public partial class PlayerBar
             VolumeSlider.Visibility = Visibility.Visible;
             VolumeSlider.Width = WideVolumeWidth;
             DesktopLyricsButton.Margin = new Thickness(38, 0, 0, 0);
+            LocateCurrentTrackButton.Margin = new Thickness(76, 0, 0, 0);
             var wideGap = new Thickness(8, 0, 0, 0);
             OutputDeviceButton.Margin = wideGap;
             EqualizerButton.Margin = wideGap;
@@ -43,6 +44,7 @@ public partial class PlayerBar
         }
 
         DesktopLyricsButton.Margin = new Thickness(34, 0, 0, 0);
+        LocateCurrentTrackButton.Margin = new Thickness(68, 0, 0, 0);
         var compactGap = new Thickness(2, 0, 0, 0);
         OutputDeviceButton.Margin = compactGap;
         EqualizerButton.Margin = compactGap;

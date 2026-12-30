@@ -256,6 +256,32 @@
                     </Path>
                 </Button>
 
+                <Button x:Name="LocateCurrentTrackButton"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Center"
+                        Margin="76,0,0,0"
+                        Width="32" Height="32"
+                        Style="{StaticResource TransportAuxButtonStyle}"
+                        Focusable="False"
+                        IsEnabled="{Binding HasCurrentTrack}"
+                        Click="LocateCurrentTrackBtn_Click"
+                        ToolTip="定位当前播放曲目 (Ctrl+J)"
+                        AutomationProperties.Name="定位当前播放曲目">
+                    <Path Width="16" Height="16"
+                          Data="{StaticResource Icon.LocateTrack}">
+                        <Path.Style>
+                            <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                <Setter Property="Stroke" Value="{DynamicResource ForegroundSecondary}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=Button}}" Value="False">
+                                        <Setter Property="Stroke" Value="{DynamicResource ForegroundDisabled}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Path.Style>
+                    </Path>
+                </Button>
+
                 <Border x:Name="TransportDockBorder"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"

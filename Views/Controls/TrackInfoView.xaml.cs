@@ -137,6 +137,9 @@ public partial class TrackInfoView : UserControl
             e.Handled = true;
     }
 
+    private void LocateCurrentTrack_Click(object sender, RoutedEventArgs e)
+        => (Window.GetWindow(this)?.DataContext as MainViewModel)?.LocateCurrentTrack();
+
     private void RevealCurrentTrackInExplorer_Click(object sender, RoutedEventArgs e)
     {
         if (_vm?.CurrentTrack is not { } track)

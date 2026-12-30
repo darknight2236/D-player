@@ -133,14 +133,21 @@ public sealed class TrackInspectorPlaylistAndSidebarContractTests
         Assert.False(string.IsNullOrWhiteSpace(menuKey));
         Assert.Equal("{StaticResource DarkContextMenuStyle}", sharedMenu.Attribute("Style")?.Value);
 
-        var menuItems = sharedMenu.Elements(PresentationNs + "MenuItem").ToList();
-        Assert.Equal(2, menuItems.Count);
-        var revealClick = menuItems[0].Attribute("Click")?.Value;
-        var propertiesClick = menuItems[1].Attribute("Click")?.Value;
-        Assert.Equal("在资源管理器中显示", menuItems[0].Attribute("Header")?.Value);
+        var children = sharedMenu.Elements().ToList();
+        Assert.Equal(4, children.Count);
+        AssertMenuItem(
+            children[0],
+            expectedHeader: "定位当前播放曲目",
+            expectedClick: "LocateCurrentTrack_Click",
+            expectedGesture: "Ctrl+J");
+        AssertSeparator(children[1]);
+        var locateClick = children[0].Attribute("Click")?.Value;
+        var revealClick = children[2].Attribute("Click")?.Value;
+        var propertiesClick = children[3].Attribute("Click")?.Value;
+        Assert.Equal("在资源管理器中显示", children[2].Attribute("Header")?.Value);
         Assert.False(string.IsNullOrWhiteSpace(revealClick));
-        Assert.Equal("曲目属性…", menuItems[1].Attribute("Header")?.Value);
-        Assert.Equal("Alt+Enter", menuItems[1].Attribute("InputGestureText")?.Value);
+        Assert.Equal("曲目属性…", children[3].Attribute("Header")?.Value);
+        Assert.Equal("Alt+Enter", children[3].Attribute("InputGestureText")?.Value);
         Assert.False(string.IsNullOrWhiteSpace(propertiesClick));
 
         var expectedMenuBinding = $"{{StaticResource {menuKey}}}";
@@ -185,6 +192,8 @@ public sealed class TrackInspectorPlaylistAndSidebarContractTests
         Assert.Contains(expandedOpeningHandler!, code, StringComparison.Ordinal);
         Assert.Contains("_vm?.CurrentTrack is null", code, StringComparison.Ordinal);
         Assert.Contains("e.Handled = true;", code, StringComparison.Ordinal);
+        Assert.Contains(locateClick!, code, StringComparison.Ordinal);
+        Assert.Contains("(Window.GetWindow(this)?.DataContext as MainViewModel)?.LocateCurrentTrack();", code, StringComparison.Ordinal);
         Assert.Contains(revealClick!, code, StringComparison.Ordinal);
         Assert.Contains("TrackPropertiesDialogLauncher.RevealTracks(", code, StringComparison.Ordinal);
         Assert.Contains(propertiesClick!, code, StringComparison.Ordinal);

@@ -244,6 +244,10 @@
         <!-- 展开态与收起态头部共享的曲目右键菜单 -->
         <ContextMenu x:Key="TrackHeaderContextMenu"
                      Style="{StaticResource DarkContextMenuStyle}">
+            <MenuItem Header="定位当前播放曲目"
+                      InputGestureText="Ctrl+J"
+                      Click="LocateCurrentTrack_Click"/>
+            <Separator Style="{StaticResource DarkMenuSeparatorStyle}"/>
             <MenuItem Header="在资源管理器中显示"
                       Click="RevealCurrentTrackInExplorer_Click"/>
             <MenuItem Header="曲目属性…"

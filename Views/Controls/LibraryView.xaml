@@ -334,6 +334,8 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="ContextMenu">
                         <Border x:Name="SortMenuSurface"
+                                UseLayoutRounding="True"
+                                SnapsToDevicePixels="True"
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
@@ -353,7 +355,7 @@
                                                              Storyboard.TargetProperty="Opacity"
                                                              From="0"
                                                              To="1"
-                                                             Duration="0:0:0.125"
+                                                             Duration="0:0:0.08"
                                                              FillBehavior="Stop">
                                                 <DoubleAnimation.EasingFunction>
                                                     <CubicEase EasingMode="EaseOut"/>

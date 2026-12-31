@@ -229,6 +229,7 @@
                                                     Style="{StaticResource GlassPillBadgeStyle}"
                                                     Visibility="Collapsed">
                                                 <TextBlock Text="{Binding Text}"
+                                                           TextOptions.TextHintingMode="Fixed"
                                                            FontFamily="{StaticResource MonoFont}"
                                                            Typography.NumeralAlignment="Tabular"
                                                            FontSize="10.5"
@@ -238,6 +239,7 @@
                                             <Border x:Name="NeutralPillBorder"
                                                     Style="{StaticResource NeutralPillBadgeStyle}">
                                                 <TextBlock Text="{Binding Text}"
+                                                           TextOptions.TextHintingMode="Fixed"
                                                            FontFamily="{StaticResource MonoFont}"
                                                            Typography.NumeralAlignment="Tabular"
                                                            FontSize="10.5"
@@ -337,6 +339,7 @@
                                                         <TextBlock x:Name="RowValueText"
                                                                    Grid.Column="1"
                                                                    Text="{Binding Value}"
+                                                                   TextOptions.TextHintingMode="Fixed"
                                                                    FontFamily="{StaticResource PrimaryFont}"
                                                                    FontSize="12.5"
                                                                    Foreground="{DynamicResource ForegroundPrimary}"

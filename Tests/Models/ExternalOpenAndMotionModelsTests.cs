@@ -249,19 +249,28 @@ public sealed class ExternalOpenAndMotionModelsTests : IDisposable
     }
 
     [Fact]
-    public void MotionTransitionPlanner_ComputeLyricScrollOffset_UsesContinuousSubPixelInFlightAndSnapsOnTerminalFrame()
+    public void MotionTransitionPlanner_ComputeLyricScrollOffset_SnapsEveryFrameAndTerminalFrameToDevicePixels()
     {
         double inFlight = MotionTransitionPlanner.ComputeLyricScrollOffset(
             start: 10.0,
             target: 50.0,
             t: 0.85,
-            dpiScaleY: 1.25,
+            dpiScaleY: 1.0,
             scrollableHeight: 200.0);
 
-        double expectedContinuous = 10.0 + (40.0 * (1.0 - Math.Pow(1.0 - 0.85, 4.0)));
-        double snappedInFlight = Math.Round(expectedContinuous * 1.25, MidpointRounding.AwayFromZero) / 1.25;
-        Assert.Equal(expectedContinuous, inFlight, precision: 10);
-        Assert.NotEqual(snappedInFlight, inFlight);
+        double rawContinuous100Dpi = 10.0 + (40.0 * (1.0 - Math.Pow(1.0 - 0.85, 4.0)));
+        double expected100Dpi = Math.Round(rawContinuous100Dpi, MidpointRounding.AwayFromZero);
+        Assert.Equal(expected100Dpi, inFlight, precision: 10);
+        Assert.Equal(0.0, inFlight % 1.0, precision: 10);
+
+        double inFlight125Dpi = MotionTransitionPlanner.ComputeLyricScrollOffset(
+            start: 10.0,
+            target: 50.0,
+            t: 0.85,
+            dpiScaleY: 1.25,
+            scrollableHeight: 200.0);
+        double expected125Dpi = Math.Round(rawContinuous100Dpi * 1.25, MidpointRounding.AwayFromZero) / 1.25;
+        Assert.Equal(expected125Dpi, inFlight125Dpi, precision: 10);
 
         double terminal = MotionTransitionPlanner.ComputeLyricScrollOffset(
             start: 10.0,

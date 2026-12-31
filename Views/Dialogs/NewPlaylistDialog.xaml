@@ -13,6 +13,7 @@
         WindowStyle="SingleBorderWindow"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
+        UseLayoutRounding="True"
         Background="{DynamicResource SurfaceElevatedBackground}"
         Foreground="{DynamicResource ForegroundPrimary}">
     <shell:WindowChrome.WindowChrome>

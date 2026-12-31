@@ -191,6 +191,8 @@ public partial class NowPlayingOverlayView
 
         var duration = visible ? TransitionDuration : ChromeHideDuration;
         var ease = visible ? FluentMotion.DecelerateEase : FluentMotion.AccelerateEase;
+        FluentMotion.LockCrispTextSubtree(TopChromeBar);
+        FluentMotion.LockCrispTextSubtree(GlassDock);
         var topAnim = FluentMotion.CreateAnimation(TopChromeBar.Opacity, targetOpacity, duration, ease);
         var dockAnim = FluentMotion.CreateAnimation(GlassDock.Opacity, targetOpacity, duration, ease);
         dockAnim.Completed += (_, _) =>

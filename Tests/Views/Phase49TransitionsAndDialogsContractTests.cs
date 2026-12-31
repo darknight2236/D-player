@@ -38,6 +38,7 @@ public sealed class Phase49TransitionsAndDialogsContractTests
             var doc = XDocument.Parse(raw);
             var root = doc.Root;
             Assert.NotNull(root);
+            Assert.Equal("True", (string?)root!.Attribute("UseLayoutRounding"));
 
             Assert.Contains("xmlns:motion=\"clr-namespace:DPlayer.Views.Animation\"", raw, StringComparison.Ordinal);
             Assert.DoesNotContain(doc.Descendants(), e => e.Name.LocalName is "BlurEffect" or "DropShadowEffect");
@@ -290,11 +291,18 @@ public sealed class Phase49TransitionsAndDialogsContractTests
 
         var animations = storyboard.Elements(PresentationNs + "DoubleAnimation").ToList();
         Assert.True(animations.Count >= 2, $"{description} entrance storyboard should animate Opacity and TranslateTransform.Y.");
-        Assert.All(animations, anim =>
-        {
-            Assert.Equal("0:0:0.125", (string?)anim.Attribute("Duration"));
-            Assert.Equal("Stop", (string?)anim.Attribute("FillBehavior"));
-        });
+        Assert.All(animations, anim => Assert.Equal("Stop", (string?)anim.Attribute("FillBehavior")));
+
+        var opacityAnim = animations.Single(a => ((string?)a.Attribute("Storyboard.TargetProperty"))?.Contains("Opacity", StringComparison.Ordinal) == true);
+        var translateAnim = animations.Single(a => ((string?)a.Attribute("Storyboard.TargetProperty"))?.Contains("TranslateTransform.Y", StringComparison.Ordinal) == true);
+        Assert.Equal("0:0:0.08", (string?)opacityAnim.Attribute("Duration"));
+        Assert.Equal("0:0:0.125", (string?)translateAnim.Attribute("Duration"));
+
+        var popupBorders = container.Descendants(PresentationNs + "Border")
+            .Where(b => b.Element(PresentationNs + "Border.RenderTransform") is not null)
+            .ToList();
+        Assert.NotEmpty(popupBorders);
+        Assert.All(popupBorders, b => Assert.Equal("True", (string?)b.Attribute("UseLayoutRounding")));
     }
 
     private static string ExtractMethodBody(string source, string methodName)

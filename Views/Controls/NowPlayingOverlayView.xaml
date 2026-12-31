@@ -267,10 +267,9 @@
 
     <!-- 背景层 + 舞台内容 + 底部氛围频谱 + 悬浮操作栏 -->
     <Grid x:Name="OverlaySurfaceRoot"
-          Background="Transparent"
-          RenderTransformOrigin="0.5,0.5">
+          Background="Transparent">
         <Grid.RenderTransform>
-            <ScaleTransform x:Name="StageScaleTransform" ScaleX="1" ScaleY="1"/>
+            <TranslateTransform x:Name="StageTranslateTransform" X="0" Y="0"/>
         </Grid.RenderTransform>
 
         <!-- 背景 0：主题纯/渐变托底（避免无封面时透出底层歌单列表） -->

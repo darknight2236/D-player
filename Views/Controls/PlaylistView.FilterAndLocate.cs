@@ -15,10 +15,11 @@ namespace DPlayer.Views.Controls;
 /// </summary>
 public partial class PlaylistView
 {
-    private const double InlineFilterCollapsedScaleX = 0.72;
-    private const double InlineFilterCollapsedOffsetX = 10.0;
+    private const double InlineFilterCollapsedClipX = 56.0;
+    private const double InlineFilterCollapsedOffsetX = 8.0;
     private const double SlideDownFilterCollapsedOffsetY = -8.0;
     private const double FallbackEditSmartRuleWidth = 90.0;
+    private static readonly Duration FilterFastFadeDuration = new(TimeSpan.FromMilliseconds(85));
 
     private bool _useInlineFilter;
     private bool _hasComputedFilterMode;
@@ -226,12 +227,12 @@ public partial class PlaylistView
         int token = ++_inlineFilterAnimationToken;
 
         bool wasCollapsed = InlineFilterBorder.Visibility != Visibility.Visible;
-        double currentScaleX = wasCollapsed ? InlineFilterCollapsedScaleX : InlineFilterScaleTransform.ScaleX;
+        double currentClipX = wasCollapsed ? InlineFilterCollapsedClipX : InlineFilterClipTransform.X;
         double currentOffsetX = wasCollapsed ? InlineFilterCollapsedOffsetX : InlineFilterTranslateTransform.X;
         double currentOpacity = wasCollapsed ? 0.0 : InlineFilterBorder.Opacity;
 
         InlineFilterBorder.BeginAnimation(UIElement.OpacityProperty, null);
-        InlineFilterScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        InlineFilterClipTransform.BeginAnimation(TranslateTransform.XProperty, null);
         InlineFilterTranslateTransform.BeginAnimation(TranslateTransform.XProperty, null);
         InlineFilterBorder.Width = PlaylistFilterMatcher.InlineFilterBoxWidth;
 
@@ -245,12 +246,12 @@ public partial class PlaylistView
                 return;
             }
 
-            InlineFilterScaleTransform.ScaleX = currentScaleX;
+            InlineFilterClipTransform.X = currentClipX;
             InlineFilterTranslateTransform.X = currentOffsetX;
             InlineFilterBorder.Opacity = currentOpacity;
 
             var collapseDuration = FluentMotion.FilterCollapseDuration;
-            var scaleOut = FluentMotion.CreateAnimation(currentScaleX, InlineFilterCollapsedScaleX, collapseDuration, FluentMotion.AccelerateEase);
+            var clipOut = FluentMotion.CreateAnimation(currentClipX, InlineFilterCollapsedClipX, collapseDuration, FluentMotion.AccelerateEase);
             var slideOut = FluentMotion.CreateAnimation(currentOffsetX, InlineFilterCollapsedOffsetX, collapseDuration, FluentMotion.AccelerateEase);
             var fadeOut = FluentMotion.CreateAnimation(currentOpacity, 0.0, collapseDuration, FluentMotion.AccelerateEase);
             fadeOut.Completed += (_, _) =>
@@ -264,7 +265,7 @@ public partial class PlaylistView
                 ApplyToggleFilterButtonState(_vm?.IsFilterBoxExpanded == true, _useInlineFilter);
             };
 
-            InlineFilterScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, scaleOut, HandoffBehavior.SnapshotAndReplace);
+            InlineFilterClipTransform.BeginAnimation(TranslateTransform.XProperty, clipOut, HandoffBehavior.SnapshotAndReplace);
             InlineFilterTranslateTransform.BeginAnimation(TranslateTransform.XProperty, slideOut, HandoffBehavior.SnapshotAndReplace);
             InlineFilterBorder.BeginAnimation(UIElement.OpacityProperty, fadeOut, HandoffBehavior.SnapshotAndReplace);
             return;
@@ -272,6 +273,7 @@ public partial class PlaylistView
 
         InlineFilterBorder.Visibility = Visibility.Visible;
         InlineFilterBorder.IsHitTestVisible = true;
+        FluentMotion.LockCrispTextSubtree(InlineFilterBorder);
 
         if (!animate || !IsLoaded || !FluentMotion.IsAnimationEnabled)
         {
@@ -279,15 +281,23 @@ public partial class PlaylistView
             return;
         }
 
-        InlineFilterScaleTransform.ScaleX = currentScaleX;
+        InlineFilterClipTransform.X = currentClipX;
         InlineFilterTranslateTransform.X = currentOffsetX;
         InlineFilterBorder.Opacity = currentOpacity;
 
         var expandDuration = FluentMotion.FilterExpandDuration;
-        var scaleIn = FluentMotion.CreateAnimation(currentScaleX, 1.0, expandDuration, FluentMotion.DecelerateEase);
+        var clipIn = FluentMotion.CreateAnimation(currentClipX, 0.0, expandDuration, FluentMotion.DecelerateEase);
         var slideIn = FluentMotion.CreateAnimation(currentOffsetX, 0.0, expandDuration, FluentMotion.DecelerateEase);
-        var fadeIn = FluentMotion.CreateAnimation(currentOpacity, 1.0, expandDuration, FluentMotion.DecelerateEase);
+        var fadeIn = FluentMotion.CreateAnimation(currentOpacity, 1.0, FilterFastFadeDuration, FluentMotion.DecelerateEase);
         fadeIn.Completed += (_, _) =>
+        {
+            if (token != _inlineFilterAnimationToken || !_inlineFilterVisible)
+                return;
+
+            InlineFilterBorder.BeginAnimation(UIElement.OpacityProperty, null);
+            InlineFilterBorder.Opacity = 1.0;
+        };
+        slideIn.Completed += (_, _) =>
         {
             if (token != _inlineFilterAnimationToken || !_inlineFilterVisible)
                 return;
@@ -296,7 +306,7 @@ public partial class PlaylistView
             ResetInlineFilterRestVisuals();
         };
 
-        InlineFilterScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, scaleIn, HandoffBehavior.SnapshotAndReplace);
+        InlineFilterClipTransform.BeginAnimation(TranslateTransform.XProperty, clipIn, HandoffBehavior.SnapshotAndReplace);
         InlineFilterTranslateTransform.BeginAnimation(TranslateTransform.XProperty, slideIn, HandoffBehavior.SnapshotAndReplace);
         InlineFilterBorder.BeginAnimation(UIElement.OpacityProperty, fadeIn, HandoffBehavior.SnapshotAndReplace);
     }
@@ -350,6 +360,7 @@ public partial class PlaylistView
 
         SlideDownFilterBorder.Visibility = Visibility.Visible;
         SlideDownFilterBorder.IsHitTestVisible = true;
+        FluentMotion.LockCrispTextSubtree(SlideDownFilterBorder);
 
         if (!animate || !IsLoaded || !FluentMotion.IsAnimationEnabled)
         {
@@ -362,8 +373,16 @@ public partial class PlaylistView
 
         var expandDuration = FluentMotion.FilterExpandDuration;
         var slideIn = FluentMotion.CreateAnimation(currentOffsetY, 0.0, expandDuration, FluentMotion.DecelerateEase);
-        var fadeIn = FluentMotion.CreateAnimation(currentOpacity, 1.0, expandDuration, FluentMotion.DecelerateEase);
+        var fadeIn = FluentMotion.CreateAnimation(currentOpacity, 1.0, FilterFastFadeDuration, FluentMotion.DecelerateEase);
         fadeIn.Completed += (_, _) =>
+        {
+            if (token != _slideDownFilterAnimationToken || !_slideDownFilterVisible)
+                return;
+
+            SlideDownFilterBorder.BeginAnimation(UIElement.OpacityProperty, null);
+            SlideDownFilterBorder.Opacity = 1.0;
+        };
+        slideIn.Completed += (_, _) =>
         {
             if (token != _slideDownFilterAnimationToken || !_slideDownFilterVisible)
                 return;
@@ -404,14 +423,14 @@ public partial class PlaylistView
     private void ClearInlineFilterAnimations()
     {
         InlineFilterBorder.BeginAnimation(UIElement.OpacityProperty, null);
-        InlineFilterScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        InlineFilterClipTransform.BeginAnimation(TranslateTransform.XProperty, null);
         InlineFilterTranslateTransform.BeginAnimation(TranslateTransform.XProperty, null);
     }
 
     private void ResetInlineFilterRestVisuals()
     {
         InlineFilterBorder.Opacity = 1.0;
-        InlineFilterScaleTransform.ScaleX = 1.0;
+        InlineFilterClipTransform.X = 0.0;
         InlineFilterTranslateTransform.X = 0.0;
     }
 

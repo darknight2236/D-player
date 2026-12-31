@@ -247,6 +247,7 @@ public partial class SettingsDialog : Window
             LyricsFoldersEditor.Load(settings.LyricsFolders);
             ReplayGainSection.Load(settings);
             AudioOutputSection.Load(settings);
+            FluentMotion.LockCrispTextSubtree(this);
         }
         catch
         {

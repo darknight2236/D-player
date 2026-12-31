@@ -234,13 +234,16 @@
                         BorderThickness="1"
                         ClipToBounds="True"
                         SnapsToDevicePixels="True"
-                        RenderTransformOrigin="1,0.5"
                         Visibility="Collapsed">
+                    <Border.Clip>
+                        <RectangleGeometry Rect="0,0,210,28">
+                            <RectangleGeometry.Transform>
+                                <TranslateTransform x:Name="InlineFilterClipTransform" X="0"/>
+                            </RectangleGeometry.Transform>
+                        </RectangleGeometry>
+                    </Border.Clip>
                     <Border.RenderTransform>
-                        <TransformGroup>
-                            <ScaleTransform x:Name="InlineFilterScaleTransform" ScaleX="1" ScaleY="1"/>
-                            <TranslateTransform x:Name="InlineFilterTranslateTransform" X="0" Y="0"/>
-                        </TransformGroup>
+                        <TranslateTransform x:Name="InlineFilterTranslateTransform" X="0" Y="0"/>
                     </Border.RenderTransform>
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -272,6 +275,7 @@
                                        IsHitTestVisible="False">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
+                                        <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
                                         <Setter Property="Foreground" Value="{DynamicResource ForegroundSecondary}"/>
                                         <Setter Property="Visibility" Value="Collapsed"/>
                                         <Style.Triggers>
@@ -414,6 +418,7 @@
                                IsHitTestVisible="False">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
+                                <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
                                 <Setter Property="Foreground" Value="{DynamicResource ForegroundSecondary}"/>
                                 <Setter Property="Visibility" Value="Collapsed"/>
                                 <Style.Triggers>
@@ -513,6 +518,7 @@
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                             <TextBlock Text="#" Style="{StaticResource SortableHeaderTabularCaptionStyle}"/>
                                             <TextBlock x:Name="PART_SortIndicator_TrackNumber" FontSize="9" Margin="3,0,0,0"
+                                                       TextOptions.TextHintingMode="Fixed"
                                                        Foreground="{DynamicResource AccentPrimary}"
                                                        VerticalAlignment="Center" Visibility="Collapsed"/>
                                         </StackPanel>
@@ -522,6 +528,7 @@
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
                                             <TextBlock Text="标题" Style="{StaticResource SortableHeaderCaptionStyle}"/>
                                             <TextBlock x:Name="PART_SortIndicator_Title" FontSize="9" Margin="4,0,0,0"
+                                                       TextOptions.TextHintingMode="Fixed"
                                                        Foreground="{DynamicResource AccentPrimary}"
                                                        VerticalAlignment="Center" Visibility="Collapsed"/>
                                         </StackPanel>
@@ -531,6 +538,7 @@
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
                                             <TextBlock Text="艺术家" Style="{StaticResource SortableHeaderCaptionStyle}"/>
                                             <TextBlock x:Name="PART_SortIndicator_Artist" FontSize="9" Margin="4,0,0,0"
+                                                       TextOptions.TextHintingMode="Fixed"
                                                        Foreground="{DynamicResource AccentPrimary}"
                                                        VerticalAlignment="Center" Visibility="Collapsed"/>
                                         </StackPanel>
@@ -540,6 +548,7 @@
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
                                             <TextBlock Text="专辑" Style="{StaticResource SortableHeaderCaptionStyle}"/>
                                             <TextBlock x:Name="PART_SortIndicator_Album" FontSize="9" Margin="4,0,0,0"
+                                                       TextOptions.TextHintingMode="Fixed"
                                                        Foreground="{DynamicResource AccentPrimary}"
                                                        VerticalAlignment="Center" Visibility="Collapsed"/>
                                         </StackPanel>
@@ -549,6 +558,7 @@
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                             <TextBlock Text="时长" Style="{StaticResource SortableHeaderTabularCaptionStyle}"/>
                                             <TextBlock x:Name="PART_SortIndicator_Duration" FontSize="9" Margin="3,0,0,0"
+                                                       TextOptions.TextHintingMode="Fixed"
                                                        Foreground="{DynamicResource AccentPrimary}"
                                                        VerticalAlignment="Center" Visibility="Collapsed"/>
                                         </StackPanel>
@@ -667,6 +677,7 @@
                                 <TextBlock x:Name="PART_Title" Grid.Column="2" Text="{Binding Title}"
                                            FontFamily="{StaticResource PrimaryFont}"
                                            FontSize="12.5"
+                                           TextOptions.TextHintingMode="Fixed"
                                            Foreground="{DynamicResource ForegroundPrimary}"
                                            TextTrimming="CharacterEllipsis"
                                            Margin="0,0,10,0"
@@ -674,6 +685,7 @@
                                 <TextBlock Grid.Column="3" Text="{Binding Artist}"
                                            FontFamily="{StaticResource PrimaryFont}"
                                            FontSize="12"
+                                           TextOptions.TextHintingMode="Fixed"
                                            Foreground="{DynamicResource ForegroundSecondary}"
                                            TextTrimming="CharacterEllipsis"
                                            Margin="0,0,10,0"
@@ -681,6 +693,7 @@
                                 <TextBlock Grid.Column="4" Text="{Binding Album}"
                                            FontFamily="{StaticResource PrimaryFont}"
                                            FontSize="12"
+                                           TextOptions.TextHintingMode="Fixed"
                                            Foreground="{DynamicResource ForegroundSecondary}"
                                            TextTrimming="CharacterEllipsis"
                                            Margin="0,0,10,0"

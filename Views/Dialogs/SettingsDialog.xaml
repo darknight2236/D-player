@@ -14,6 +14,7 @@
         WindowStyle="SingleBorderWindow"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
+        UseLayoutRounding="True"
         Background="{DynamicResource SurfaceElevatedBackground}"
         Foreground="{DynamicResource ForegroundPrimary}"
         PreviewKeyDown="Window_PreviewKeyDown">
@@ -352,6 +353,7 @@
                                                                     Padding="7,2"
                                                                     VerticalAlignment="Center">
                                                                 <TextBlock Text="{Binding KeyGesture}"
+                                                                           TextOptions.TextHintingMode="Fixed"
                                                                            Foreground="{DynamicResource ForegroundPrimary}"
                                                                            FontFamily="{StaticResource MonoFont}"
                                                                            FontSize="11.5"

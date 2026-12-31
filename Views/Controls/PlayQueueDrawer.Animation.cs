@@ -8,17 +8,17 @@ using DPlayer.Views.Animation;
 namespace DPlayer.Views.Controls;
 
 /// <summary>
-/// PlayQueueDrawer 开合动效分部（Phase 49）：
-/// 接入 FluentMotion 120 FPS 时间线与瞬态 BitmapCache，并将打开后的列表水化延后至 Background 优先级，消除起手卡顿。
+/// PlayQueueDrawer 开合动效分部（Phase 49 清晰文字加固）：
+/// 接入 FluentMotion 120 FPS 时间线与递归 TextHintingMode.Fixed 锁定，不挂载 BitmapCache、不对抽屉本体叠透离屏层，
+/// 并将打开后的列表水化延后至 Background 优先级，兼顾起手流畅与全程 ClearType 锐度。
 /// </summary>
 public partial class PlayQueueDrawer
 {
     private const double DrawerShadowWidth = 10.0;
-    private static readonly Duration OpenSlideDuration = TimeSpan.FromMilliseconds(240);
-    private static readonly Duration OpenPanelFadeDuration = TimeSpan.FromMilliseconds(160);
-    private static readonly Duration OpenScrimDuration = TimeSpan.FromMilliseconds(200);
-    private static readonly Duration CloseSlideDuration = TimeSpan.FromMilliseconds(190);
-    private static readonly Duration CloseScrimDuration = TimeSpan.FromMilliseconds(170);
+    private static readonly Duration OpenSlideDuration = TimeSpan.FromMilliseconds(230);
+    private static readonly Duration OpenScrimDuration = TimeSpan.FromMilliseconds(180);
+    private static readonly Duration CloseSlideDuration = TimeSpan.FromMilliseconds(180);
+    private static readonly Duration CloseScrimDuration = TimeSpan.FromMilliseconds(160);
 
     private int _animationToken;
 
@@ -33,8 +33,8 @@ public partial class PlayQueueDrawer
     private void ClearDrawerAnimations()
     {
         DrawerSlideTransform.BeginAnimation(TranslateTransform.XProperty, null);
-        DrawerSlideContainer.BeginAnimation(OpacityProperty, null);
         BackdropScrim.BeginAnimation(OpacityProperty, null);
+        DrawerSlideContainer.Opacity = 1.0;
         FluentMotion.ClearTransientCache(DrawerSlideContainer);
     }
 
@@ -44,12 +44,12 @@ public partial class PlayQueueDrawer
         var wasCollapsed = Visibility != Visibility.Visible;
         Visibility = Visibility.Visible;
         IsHitTestVisible = true;
+        FluentMotion.LockCrispTextSubtree(DrawerSlideContainer);
 
         if (!FluentMotion.IsAnimationEnabled)
         {
             ClearDrawerAnimations();
             DrawerSlideTransform.X = 0.0;
-            DrawerSlideContainer.Opacity = 1.0;
             BackdropScrim.Opacity = 1.0;
         }
         else
@@ -59,11 +59,8 @@ public partial class PlayQueueDrawer
             {
                 ClearDrawerAnimations();
                 DrawerSlideTransform.X = startOffset;
-                DrawerSlideContainer.Opacity = 0.72;
                 BackdropScrim.Opacity = 0.0;
             }
-
-            FluentMotion.AttachTransientCache(DrawerSlideContainer);
 
             var slideIn = FluentMotion.CreateAnimation(
                 startOffset,
@@ -75,18 +72,10 @@ public partial class PlayQueueDrawer
                 if (token != _animationToken || !IsOpen)
                     return;
 
-                // 停靠到位后卸载动画时钟与瞬态缓存，确保抽屉内文字恢复 ClearType 锐度
                 ClearDrawerAnimations();
                 DrawerSlideTransform.X = 0.0;
-                DrawerSlideContainer.Opacity = 1.0;
                 BackdropScrim.Opacity = 1.0;
             };
-
-            var panelFadeIn = FluentMotion.CreateAnimation(
-                null,
-                1.0,
-                OpenPanelFadeDuration,
-                FluentMotion.DecelerateEase);
 
             var scrimFadeIn = FluentMotion.CreateAnimation(
                 null,
@@ -95,7 +84,6 @@ public partial class PlayQueueDrawer
                 FluentMotion.DecelerateEase);
 
             DrawerSlideTransform.BeginAnimation(TranslateTransform.XProperty, slideIn, HandoffBehavior.SnapshotAndReplace);
-            DrawerSlideContainer.BeginAnimation(OpacityProperty, panelFadeIn, HandoffBehavior.SnapshotAndReplace);
             BackdropScrim.BeginAnimation(OpacityProperty, scrimFadeIn, HandoffBehavior.SnapshotAndReplace);
         }
 
@@ -110,6 +98,7 @@ public partial class PlayQueueDrawer
                 RefreshUpNextIndices();
                 ScrollCurrentTrackIntoView();
                 RefreshCurrentPlaylistRows();
+                FluentMotion.LockCrispTextSubtree(DrawerSlideContainer);
             }, DispatcherPriority.Background);
         }
     }
@@ -126,13 +115,10 @@ public partial class PlayQueueDrawer
         {
             ClearDrawerAnimations();
             DrawerSlideTransform.X = targetOffset;
-            DrawerSlideContainer.Opacity = 1.0;
             BackdropScrim.Opacity = 0.0;
             Visibility = Visibility.Collapsed;
             return;
         }
-
-        FluentMotion.AttachTransientCache(DrawerSlideContainer);
 
         var slideOut = FluentMotion.CreateAnimation(
             null,
@@ -146,16 +132,9 @@ public partial class PlayQueueDrawer
 
             ClearDrawerAnimations();
             DrawerSlideTransform.X = targetOffset;
-            DrawerSlideContainer.Opacity = 1.0;
             BackdropScrim.Opacity = 0.0;
             Visibility = Visibility.Collapsed;
         };
-
-        var panelFadeOut = FluentMotion.CreateAnimation(
-            null,
-            0.65,
-            CloseSlideDuration,
-            FluentMotion.AccelerateEase);
 
         var scrimFadeOut = FluentMotion.CreateAnimation(
             null,
@@ -164,7 +143,6 @@ public partial class PlayQueueDrawer
             FluentMotion.DecelerateEase);
 
         DrawerSlideTransform.BeginAnimation(TranslateTransform.XProperty, slideOut, HandoffBehavior.SnapshotAndReplace);
-        DrawerSlideContainer.BeginAnimation(OpacityProperty, panelFadeOut, HandoffBehavior.SnapshotAndReplace);
         BackdropScrim.BeginAnimation(OpacityProperty, scrimFadeOut, HandoffBehavior.SnapshotAndReplace);
     }
 }

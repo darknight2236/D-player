@@ -333,11 +333,13 @@
                                                 <TextBlock Text="{Binding Title}"
                                                            FontFamily="{StaticResource PrimaryFont}"
                                                            FontSize="12"
+                                                           TextOptions.TextHintingMode="Fixed"
                                                            Foreground="{DynamicResource ForegroundPrimary}"
                                                            TextTrimming="CharacterEllipsis"/>
                                                 <TextBlock Text="{Binding Artist}"
                                                            FontFamily="{StaticResource PrimaryFont}"
                                                            FontSize="11"
+                                                           TextOptions.TextHintingMode="Fixed"
                                                            Foreground="{DynamicResource ForegroundSecondary}"
                                                            TextTrimming="CharacterEllipsis"/>
                                             </StackPanel>
@@ -458,11 +460,13 @@
                                                            Text="{Binding Title}"
                                                            FontFamily="{StaticResource PrimaryFont}"
                                                            FontSize="12"
+                                                           TextOptions.TextHintingMode="Fixed"
                                                            Foreground="{DynamicResource ForegroundPrimary}"
                                                            TextTrimming="CharacterEllipsis"/>
                                                 <TextBlock Text="{Binding Artist}"
                                                            FontFamily="{StaticResource PrimaryFont}"
                                                            FontSize="11"
+                                                           TextOptions.TextHintingMode="Fixed"
                                                            Foreground="{DynamicResource ForegroundSecondary}"
                                                            TextTrimming="CharacterEllipsis"/>
                                             </StackPanel>

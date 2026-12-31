@@ -150,6 +150,8 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="ContextMenu">
                         <Border x:Name="OutputMenuSurface"
+                                UseLayoutRounding="True"
+                                SnapsToDevicePixels="True"
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
@@ -169,7 +171,7 @@
                                                              Storyboard.TargetProperty="Opacity"
                                                              From="0"
                                                              To="1"
-                                                             Duration="0:0:0.125"
+                                                             Duration="0:0:0.08"
                                                              FillBehavior="Stop">
                                                 <DoubleAnimation.EasingFunction>
                                                     <CubicEase EasingMode="EaseOut"/>
@@ -616,6 +618,7 @@
                        Placement="Top"
                        HorizontalOffset="-6"
                        AllowsTransparency="True"
+                       motion:FluentMotion.LockPopupText="True"
                        StaysOpen="True"
                        Focusable="False">
                     <!-- 透明底边内边距 6px 桥接按钮与浮层间隙，防止光标跨缝移动触发误收起 -->
@@ -627,6 +630,8 @@
                             PreviewMouseWheel="VolumeHover_PreviewMouseWheel">
                         <Border x:Name="VolumePopupCard"
                                 Width="48"
+                                UseLayoutRounding="True"
+                                SnapsToDevicePixels="True"
                                 Background="{DynamicResource SurfacePopupBackground}"
                                 BorderBrush="{DynamicResource BorderElevationBrush}"
                                 BorderThickness="1"
@@ -645,7 +650,7 @@
                                                         <DoubleAnimation Storyboard.TargetProperty="Opacity"
                                                                          From="0"
                                                                          To="1"
-                                                                         Duration="0:0:0.125"
+                                                                         Duration="0:0:0.08"
                                                                          FillBehavior="Stop">
                                                             <DoubleAnimation.EasingFunction>
                                                                 <CubicEase EasingMode="EaseOut"/>

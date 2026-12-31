@@ -361,6 +361,7 @@
                             </Grid>
                             <TextBlock Grid.Column="1"
                                        Text="{Binding Name}"
+                                       TextOptions.TextHintingMode="Fixed"
                                        TextTrimming="CharacterEllipsis"
                                        VerticalAlignment="Center"/>
                             <!-- ▶ 活跃标记由 code-behind RefreshActiveMarker 切换 Visibility -->

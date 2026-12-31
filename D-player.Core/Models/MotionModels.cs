@@ -84,19 +84,26 @@ public static class MotionTransitionPlanner
         return 1.0 - Math.Pow(1.0 - Math.Clamp(t, 0.0, 1.0), 4.0);
     }
 
+    public static double SnapSignedOffsetToDevicePixel(double offset, double dpiScale)
+    {
+        if (!double.IsFinite(offset))
+            return 0.0;
+
+        double scale = dpiScale > 0.0 && double.IsFinite(dpiScale) ? dpiScale : 1.0;
+        return Math.Round(offset * scale, MidpointRounding.AwayFromZero) / scale;
+    }
+
     public static double SnapToDevicePixel(double offset, double dpiScaleY, double scrollableHeight)
     {
         double maxScroll = Math.Max(0.0, double.IsFinite(scrollableHeight) ? scrollableHeight : 0.0);
-        double scale = dpiScaleY > 0.0 && double.IsFinite(dpiScaleY) ? dpiScaleY : 1.0;
-        double safeOffset = double.IsFinite(offset) ? offset : 0.0;
-        double snapped = Math.Round(safeOffset * scale, MidpointRounding.AwayFromZero) / scale;
+        double snapped = SnapSignedOffsetToDevicePixel(offset, dpiScaleY);
         return Math.Clamp(snapped, 0.0, maxScroll);
     }
 
     /// <summary>
     /// 计算歌词平滑居中滚动在进度 <paramref name="t"/> 处的垂直偏移：
-    /// 运动帧（<c>t &lt; 1.0</c>）保持连续亚像素浮点值以消除慢速尾段 1px 阶梯跳动，
-    /// 终止帧（<c>t &gt;= 1.0</c>）回落到精确物理像素对齐以保证静止文字锐利。
+    /// 运动帧与终止帧全程对齐当前屏幕物理设备像素（<see cref="SnapToDevicePixel"/>），
+    /// 杜绝 1080p 100% 缩放下 1px 横向笔画跨在两行物理像素间的半像素发虚与停稳重对焦跳变。
     /// </summary>
     public static double ComputeLyricScrollOffset(
         double start,
@@ -115,6 +122,6 @@ public static class MotionTransitionPlanner
         if (!double.IsFinite(current))
             return 0.0;
 
-        return Math.Clamp(current, 0.0, maxScroll);
+        return SnapToDevicePixel(current, dpiScaleY, maxScroll);
     }
 }

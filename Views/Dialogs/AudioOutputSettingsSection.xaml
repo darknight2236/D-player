@@ -22,6 +22,7 @@
                             <DataTemplate>
                                 <TextBlock Text="{Binding DisplayName}"
                                            ToolTip="{Binding DisplayName}"
+                                           TextOptions.TextHintingMode="Fixed"
                                            TextTrimming="CharacterEllipsis"/>
                             </DataTemplate>
                         </ComboBox.ItemTemplate>
@@ -38,6 +39,7 @@
                         <ComboBox.ItemTemplate>
                             <DataTemplate>
                                 <TextBlock Text="{Binding DisplayName}"
+                                           TextOptions.TextHintingMode="Fixed"
                                            TextTrimming="CharacterEllipsis"/>
                             </DataTemplate>
                         </ComboBox.ItemTemplate>

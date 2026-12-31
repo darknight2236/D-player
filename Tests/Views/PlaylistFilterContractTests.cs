@@ -50,14 +50,23 @@ public sealed class PlaylistFilterContractTests
         Assert.Equal("{DynamicResource AccentPrimary}", (string?)inlineBorder.Attribute("BorderBrush"));
         Assert.Equal("1", (string?)inlineBorder.Attribute("BorderThickness"));
         Assert.Equal("Collapsed", (string?)inlineBorder.Attribute("Visibility"));
-        Assert.Equal("1,0.5", (string?)inlineBorder.Attribute("RenderTransformOrigin"));
 
-        var inlineTransformGroup = inlineBorder
+        var inlineClipGeom = inlineBorder
+            .Element(PresentationNs + "Border.Clip")
+            ?.Element(PresentationNs + "RectangleGeometry");
+        Assert.NotNull(inlineClipGeom);
+        var inlineClipTransform = inlineClipGeom!
+            .Element(PresentationNs + "RectangleGeometry.Transform")
+            ?.Element(PresentationNs + "TranslateTransform");
+        Assert.NotNull(inlineClipTransform);
+        Assert.Equal("InlineFilterClipTransform", (string?)inlineClipTransform!.Attribute(XamlNs + "Name"));
+
+        var inlineTranslate = inlineBorder
             .Element(PresentationNs + "Border.RenderTransform")
-            ?.Element(PresentationNs + "TransformGroup");
-        Assert.NotNull(inlineTransformGroup);
-        Assert.Contains(inlineTransformGroup!.Elements(PresentationNs + "ScaleTransform"), e => (string?)e.Attribute(XamlNs + "Name") == "InlineFilterScaleTransform");
-        Assert.Contains(inlineTransformGroup.Elements(PresentationNs + "TranslateTransform"), e => (string?)e.Attribute(XamlNs + "Name") == "InlineFilterTranslateTransform");
+            ?.Element(PresentationNs + "TranslateTransform");
+        Assert.NotNull(inlineTranslate);
+        Assert.Equal("InlineFilterTranslateTransform", (string?)inlineTranslate!.Attribute(XamlNs + "Name"));
+        Assert.DoesNotContain(inlineBorder.Descendants(PresentationNs + "ScaleTransform"), _ => true);
 
         var toggleBtn = doc.Descendants(PresentationNs + "Button")
             .SingleOrDefault(e => (string?)e.Attribute(XamlNs + "Name") == "ToggleFilterButton");

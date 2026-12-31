@@ -75,7 +75,7 @@ public sealed class FluentMotionAndSmoothnessContractTests
             "CreateAnimation(",
             "NextToken(",
             "GetToken(",
-            "AttachTransientCache(",
+            "LockCrispTextSubtree(",
             "ClearTransientCache(",
             "PlayEntrance(",
             "EnableDialogEntranceProperty",
@@ -116,14 +116,18 @@ public sealed class FluentMotionAndSmoothnessContractTests
     }
 
     [Fact]
-    public void FluentMotion_ClearsBitmapCacheAndClocksDeterministicallyOnCompleteAndUnload()
+    public void FluentMotion_LocksCrispTextHintingForbidsBitmapCacheAndClearsClocksDeterministically()
     {
         var motionCode = ReadRepoText("Views/Animation/FluentMotion.cs");
         var tactileCode = ReadRepoText("Views/Animation/TactilePressBehavior.cs");
 
-        var attachCacheBody = ExtractMethodBody(motionCode, "AttachTransientCache");
-        Assert.Contains("new BitmapCache", attachCacheBody, StringComparison.Ordinal);
-        Assert.Contains("EnableClearType = false", attachCacheBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("new BitmapCache", motionCode, StringComparison.Ordinal);
+        Assert.Contains("LockPopupTextProperty", motionCode, StringComparison.Ordinal);
+        Assert.Contains("ContextMenu.OpenedEvent", motionCode, StringComparison.Ordinal);
+
+        var lockBody = ExtractMethodBody(motionCode, "LockCrispTextSubtree");
+        Assert.Contains("TextOptions.SetTextHintingMode(", lockBody, StringComparison.Ordinal);
+        Assert.Contains("TextHintingMode.Fixed", lockBody, StringComparison.Ordinal);
 
         var clearCacheBody = ExtractMethodBody(motionCode, "ClearTransientCache");
         Assert.Contains("CacheMode = null;", clearCacheBody, StringComparison.Ordinal);
@@ -131,19 +135,24 @@ public sealed class FluentMotionAndSmoothnessContractTests
         var playEntranceBody = ExtractMethodBody(motionCode, "PlayEntrance");
         Assert.Contains("NextToken(", playEntranceBody, StringComparison.Ordinal);
         Assert.Contains("IsAnimationEnabled", playEntranceBody, StringComparison.Ordinal);
-        Assert.Contains("Completed +=", playEntranceBody, StringComparison.Ordinal);
+        Assert.Contains("LockCrispTextSubtree(", playEntranceBody, StringComparison.Ordinal);
         Assert.Contains("ClearTransientCache(", playEntranceBody, StringComparison.Ordinal);
         Assert.DoesNotContain("IsHitTestVisible = false", playEntranceBody, StringComparison.Ordinal);
+        Assert.Contains("CompositionTarget.Rendering", motionCode, StringComparison.Ordinal);
+        Assert.Contains("MotionTransitionPlanner.SnapSignedOffsetToDevicePixel(", motionCode, StringComparison.Ordinal);
+        Assert.Contains("LayoutUpdated", motionCode, StringComparison.Ordinal);
 
-        // Dialog entrance animates 0.965 -> 1.0 over DialogEntranceDuration and clears cache + clocks on completion & unload
-        Assert.Contains("0.965", motionCode, StringComparison.Ordinal);
+        // Dialog entrance uses unscaled vertical translation + fast opacity settle (never scaling dialog text)
+        var dialogLoadedBody = ExtractMethodBody(motionCode, "OnDialogSurfaceLoaded");
+        Assert.Contains("EnsureTranslateTransform(", dialogLoadedBody, StringComparison.Ordinal);
+        Assert.Contains("LockCrispTextSubtree(", dialogLoadedBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("EnsureScaleTransform(", dialogLoadedBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("0.965", motionCode, StringComparison.Ordinal);
         Assert.Contains("DialogEntranceDuration", motionCode, StringComparison.Ordinal);
         Assert.Contains("Unloaded +=", motionCode, StringComparison.Ordinal);
         Assert.Contains("BeginAnimation(UIElement.OpacityProperty, null)", motionCode, StringComparison.Ordinal);
         Assert.Contains("BeginAnimation(TranslateTransform.XProperty, null)", motionCode, StringComparison.Ordinal);
         Assert.Contains("BeginAnimation(TranslateTransform.YProperty, null)", motionCode, StringComparison.Ordinal);
-        Assert.Contains("BeginAnimation(ScaleTransform.ScaleXProperty, null)", motionCode, StringComparison.Ordinal);
-        Assert.Contains("BeginAnimation(ScaleTransform.ScaleYProperty, null)", motionCode, StringComparison.Ordinal);
 
         // TactilePressBehavior clears scale transform clocks on release completion & unload
         Assert.Contains("BeginAnimation(ScaleTransform.ScaleXProperty, null)", tactileCode, StringComparison.Ordinal);
@@ -153,7 +162,83 @@ public sealed class FluentMotionAndSmoothnessContractTests
     }
 
     [Fact]
-    public void PlayQueueDrawer_ExtractsAnimationPartialUsesFluentMotionCacheAndBackgroundHydration()
+    public void FontsControlsAndMainWindow_EnforceFixedTextHintingAndLayoutRoundingFor1080p100PercentCrispness()
+    {
+        var fontsDoc = XDocument.Load(ResolveRepoFile("Themes/Fonts.xaml"));
+        var textStyles = fontsDoc.Descendants(PresentationNs + "Style")
+            .Where(s => (string?)s.Attribute("TargetType") == "TextBlock")
+            .ToList();
+
+        // Implicit TextBlock style + named base TextBlock styles must lock TextOptions.TextHintingMode=Fixed
+        Assert.Contains(textStyles, s => s.Attribute(XamlNs + "Key") is null
+            && s.Elements(PresentationNs + "Setter").Any(setter =>
+                (string?)setter.Attribute("Property") == "TextOptions.TextHintingMode"
+                && (string?)setter.Attribute("Value") == "Fixed"));
+
+        foreach (var styleKey in new[] { "DisplayTitleText", "HeaderText", "SubtitleText", "BodyText", "CaptionText" })
+        {
+            var namedStyle = textStyles.Single(s => (string?)s.Attribute(XamlNs + "Key") == styleKey);
+            Assert.Contains(namedStyle.Elements(PresentationNs + "Setter"), setter =>
+                (string?)setter.Attribute("Property") == "TextOptions.TextHintingMode"
+                && (string?)setter.Attribute("Value") == "Fixed");
+        }
+
+        var controlsDoc = XDocument.Load(ResolveRepoFile("Themes/Controls.xaml"));
+        var windowStyle = controlsDoc.Descendants(PresentationNs + "Style")
+            .Single(s => (string?)s.Attribute("TargetType") == "Window" && s.Attribute(XamlNs + "Key") is null);
+        Assert.Contains(windowStyle.Elements(PresentationNs + "Setter"), setter =>
+            (string?)setter.Attribute("Property") == "UseLayoutRounding"
+            && (string?)setter.Attribute("Value") == "True");
+
+        var textBoxStyle = controlsDoc.Descendants(PresentationNs + "Style")
+            .Single(s => (string?)s.Attribute("TargetType") == "TextBox" && s.Attribute(XamlNs + "Key") is null);
+        Assert.Contains(textBoxStyle.Elements(PresentationNs + "Setter"), setter =>
+            (string?)setter.Attribute("Property") == "TextOptions.TextHintingMode"
+            && (string?)setter.Attribute("Value") == "Fixed");
+
+        var mainWinDoc = XDocument.Load(ResolveRepoFile("Views/MainWindow.xaml"));
+        Assert.Equal("True", (string?)mainWinDoc.Root?.Attribute("UseLayoutRounding"));
+
+        // Every TextBlock inside any DataTemplate or ControlTemplate across Views/ and Themes/ must either
+        // bind a named Style (which carries Fixed hinting) or explicitly set TextOptions.TextHintingMode="Fixed",
+        // because WPF does not apply implicit Application.Resources TextBlock styles across template boundaries.
+        var repoRoot = Path.GetDirectoryName(ResolveRepoFile("D-player.slnf"))!;
+        var xamlFiles = Directory.GetFiles(Path.Combine(repoRoot, "Views"), "*.xaml", SearchOption.AllDirectories)
+            .Concat(Directory.GetFiles(Path.Combine(repoRoot, "Themes"), "*.xaml", SearchOption.AllDirectories));
+
+        var missingTemplateTextBlocks = new List<string>();
+        foreach (var xamlFile in xamlFiles)
+        {
+            var xdoc = XDocument.Load(xamlFile);
+            var templateTextBlocks = xdoc.Descendants(PresentationNs + "DataTemplate")
+                .Concat(xdoc.Descendants(PresentationNs + "ControlTemplate"))
+                .SelectMany(t => t.Descendants(PresentationNs + "TextBlock"));
+
+            foreach (var tb in templateTextBlocks)
+            {
+                var hasNamedStyle = !string.IsNullOrWhiteSpace((string?)tb.Attribute("Style"));
+                var hasInlineFixedSetter = tb.Element(PresentationNs + "TextBlock.Style")?
+                    .Descendants(PresentationNs + "Setter")
+                    .Any(s => (string?)s.Attribute("Property") == "TextOptions.TextHintingMode"
+                              && (string?)s.Attribute("Value") == "Fixed") == true;
+                var hasDirectFixedAttr = (string?)tb.Attribute("TextOptions.TextHintingMode") == "Fixed";
+
+                if (!hasNamedStyle && !hasInlineFixedSetter && !hasDirectFixedAttr)
+                {
+                    var rel = Path.GetRelativePath(repoRoot, xamlFile);
+                    var name = (string?)tb.Attribute(XamlNs + "Name") ?? (string?)tb.Attribute("Text") ?? "<unnamed>";
+                    missingTemplateTextBlocks.Add($"{rel}: {name}");
+                }
+            }
+        }
+
+        Assert.True(
+            missingTemplateTextBlocks.Count == 0,
+            "Template TextBlocks missing TextOptions.TextHintingMode=Fixed:\n" + string.Join("\n", missingTemplateTextBlocks));
+    }
+
+    [Fact]
+    public void PlayQueueDrawer_ExtractsAnimationPartialLocksCrispTextWithoutBitmapCacheOrPanelOpacityLayer()
     {
         var mainPath = ResolveRepoFile("Views/Controls/PlayQueueDrawer.xaml.cs");
         var animPath = ResolveRepoFile("Views/Controls/PlayQueueDrawer.Animation.cs");
@@ -174,13 +259,15 @@ public sealed class FluentMotionAndSmoothnessContractTests
         Assert.Contains("using DPlayer.Views.Animation;", animCode, StringComparison.Ordinal);
         Assert.Contains("public partial class PlayQueueDrawer", animCode, StringComparison.Ordinal);
         Assert.DoesNotContain("new DoubleAnimation", animCode, StringComparison.Ordinal);
+        Assert.DoesNotContain("AttachTransientCache", animCode, StringComparison.Ordinal);
+        Assert.DoesNotContain("DrawerSlideContainer.BeginAnimation(OpacityProperty,", animCode, StringComparison.Ordinal);
 
         var clearBody = ExtractMethodBody(animCode, "ClearDrawerAnimations");
         Assert.Contains("FluentMotion.ClearTransientCache(DrawerSlideContainer);", clearBody, StringComparison.Ordinal);
 
         var openBody = ExtractMethodBody(animCode, "AnimateOpen");
         Assert.Contains("FluentMotion.IsAnimationEnabled", openBody, StringComparison.Ordinal);
-        Assert.Contains("FluentMotion.AttachTransientCache(DrawerSlideContainer);", openBody, StringComparison.Ordinal);
+        Assert.Contains("FluentMotion.LockCrispTextSubtree(DrawerSlideContainer);", openBody, StringComparison.Ordinal);
         Assert.Contains("FluentMotion.CreateAnimation(", openBody, StringComparison.Ordinal);
         Assert.Contains("DispatcherPriority.Background", openBody, StringComparison.Ordinal);
         Assert.DoesNotContain("DispatcherPriority.Loaded", openBody, StringComparison.Ordinal);
@@ -189,14 +276,20 @@ public sealed class FluentMotionAndSmoothnessContractTests
         Assert.Contains("RefreshCurrentPlaylistRows();", openBody, StringComparison.Ordinal);
 
         var closeBody = ExtractMethodBody(animCode, "AnimateClose");
-        Assert.Contains("FluentMotion.AttachTransientCache(DrawerSlideContainer);", closeBody, StringComparison.Ordinal);
         Assert.Contains("FluentMotion.CreateAnimation(", closeBody, StringComparison.Ordinal);
         Assert.Contains("ClearDrawerAnimations();", closeBody, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void NowPlayingOverlayView_UsesFluentMotion120FpsTransientCacheAndSinglePostOpenLyricSnap()
+    public void NowPlayingOverlayView_UsesFluentMotion120FpsUnscaledCrispStageTransitionAndSinglePostOpenLyricSnap()
     {
+        var overlayDoc = XDocument.Load(ResolveRepoFile("Views/Controls/NowPlayingOverlayView.xaml"));
+        var overlayRoot = overlayDoc.Descendants(PresentationNs + "Grid")
+            .Single(g => (string?)g.Attribute(XamlNs + "Name") == "OverlaySurfaceRoot");
+        Assert.DoesNotContain(overlayRoot.Elements(PresentationNs + "Grid.RenderTransform").Descendants(PresentationNs + "ScaleTransform"), _ => true);
+        Assert.Contains(overlayRoot.Elements(PresentationNs + "Grid.RenderTransform").Descendants(PresentationNs + "TranslateTransform"),
+            t => (string?)t.Attribute(XamlNs + "Name") == "StageTranslateTransform");
+
         var mainCode = ReadRepoText("Views/Controls/NowPlayingOverlayView.xaml.cs");
         var transportCode = ReadRepoText("Views/Controls/NowPlayingOverlayView.Transport.cs");
 
@@ -204,10 +297,12 @@ public sealed class FluentMotionAndSmoothnessContractTests
         Assert.Contains("using DPlayer.Views.Animation;", transportCode, StringComparison.Ordinal);
         Assert.DoesNotContain("new DoubleAnimation", mainCode, StringComparison.Ordinal);
         Assert.DoesNotContain("new DoubleAnimation", transportCode, StringComparison.Ordinal);
+        Assert.DoesNotContain("AttachTransientCache", mainCode, StringComparison.Ordinal);
+        Assert.DoesNotContain("StageScaleTransform", mainCode, StringComparison.Ordinal);
 
         var stageBody = ExtractMethodBody(mainCode, "BeginStageTransition");
         Assert.Contains("FluentMotion.IsAnimationEnabled", stageBody, StringComparison.Ordinal);
-        Assert.Contains("FluentMotion.AttachTransientCache(OverlaySurfaceRoot);", stageBody, StringComparison.Ordinal);
+        Assert.Contains("FluentMotion.LockCrispTextSubtree(OverlaySurfaceRoot);", stageBody, StringComparison.Ordinal);
         Assert.Contains("FluentMotion.CreateAnimation(", stageBody, StringComparison.Ordinal);
 
         var clearStageBody = ExtractMethodBody(mainCode, "ClearStageAnimations");
@@ -225,23 +320,31 @@ public sealed class FluentMotionAndSmoothnessContractTests
     }
 
     [Fact]
-    public void PlaylistFilterContract_UsesCollapseGenerationTokensPreventingStaleCollapseCallbackFromHidingReopenedBox()
+    public void PlaylistFilterContract_UsesUnscaledClipRevealAndCollapseGenerationTokens()
     {
         var doc = XDocument.Load(ResolveRepoFile("Views/Controls/PlaylistView.xaml"));
         var inlineBorder = doc.Descendants(PresentationNs + "Border")
             .Single(e => (string?)e.Attribute(XamlNs + "Name") == "InlineFilterBorder");
-        Assert.Equal("1,0.5", (string?)inlineBorder.Attribute("RenderTransformOrigin"));
+        Assert.DoesNotContain(inlineBorder.Descendants(PresentationNs + "ScaleTransform"), _ => true);
 
-        var transformGroup = inlineBorder
+        var clipTransform = inlineBorder
+            .Element(PresentationNs + "Border.Clip")
+            ?.Element(PresentationNs + "RectangleGeometry")
+            ?.Element(PresentationNs + "RectangleGeometry.Transform")
+            ?.Element(PresentationNs + "TranslateTransform");
+        Assert.NotNull(clipTransform);
+        Assert.Equal("InlineFilterClipTransform", (string?)clipTransform!.Attribute(XamlNs + "Name"));
+
+        var inlineTranslate = inlineBorder
             .Element(PresentationNs + "Border.RenderTransform")
-            ?.Element(PresentationNs + "TransformGroup");
-        Assert.NotNull(transformGroup);
-        Assert.Contains(transformGroup!.Elements(PresentationNs + "ScaleTransform"), e => (string?)e.Attribute(XamlNs + "Name") == "InlineFilterScaleTransform");
-        Assert.Contains(transformGroup.Elements(PresentationNs + "TranslateTransform"), e => (string?)e.Attribute(XamlNs + "Name") == "InlineFilterTranslateTransform");
+            ?.Element(PresentationNs + "TranslateTransform");
+        Assert.NotNull(inlineTranslate);
+        Assert.Equal("InlineFilterTranslateTransform", (string?)inlineTranslate!.Attribute(XamlNs + "Name"));
 
         var code = ReadRepoText("Views/Controls/PlaylistView.FilterAndLocate.cs");
         Assert.Contains("using DPlayer.Views.Animation;", code, StringComparison.Ordinal);
         Assert.DoesNotContain("FrameworkElement.WidthProperty", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("InlineFilterScaleTransform", code, StringComparison.Ordinal);
         Assert.DoesNotContain("new DoubleAnimation", code, StringComparison.Ordinal);
         Assert.Contains("FluentMotion.FilterExpandDuration", code, StringComparison.Ordinal);
         Assert.Contains("FluentMotion.FilterCollapseDuration", code, StringComparison.Ordinal);
@@ -255,7 +358,7 @@ public sealed class FluentMotionAndSmoothnessContractTests
             "ApplyInlineFilterState must preserve steady-state short-circuit before BeginAnimation.");
         Assert.Contains("++_inlineFilterAnimationToken", inlineBody, StringComparison.Ordinal);
         Assert.Contains("token != _inlineFilterAnimationToken || _inlineFilterVisible", inlineBody, StringComparison.Ordinal);
-        Assert.Contains("InlineFilterScaleTransform", inlineBody, StringComparison.Ordinal);
+        Assert.Contains("InlineFilterClipTransform", inlineBody, StringComparison.Ordinal);
         Assert.Contains("InlineFilterTranslateTransform", inlineBody, StringComparison.Ordinal);
         Assert.Contains("ApplyToggleFilterButtonState(", inlineBody, StringComparison.Ordinal);
 
@@ -269,7 +372,7 @@ public sealed class FluentMotionAndSmoothnessContractTests
     }
 
     [Fact]
-    public void LyricsSmoothScrollController_Uses280MsQuarticSubPixelPlannerWithoutMidFlightSnap()
+    public void LyricsSmoothScrollController_Uses280MsQuarticDevicePixelSnappedPlanner()
     {
         var code = ReadRepoText("Views/Controls/LyricsSmoothScrollController.cs");
 
@@ -279,7 +382,6 @@ public sealed class FluentMotionAndSmoothnessContractTests
 
         var onRenderingBody = ExtractMethodBody(code, "OnRendering");
         Assert.Contains("MotionTransitionPlanner.ComputeLyricScrollOffset(", onRenderingBody, StringComparison.Ordinal);
-        Assert.DoesNotContain("SnapToDevicePixel(", onRenderingBody, StringComparison.Ordinal);
         Assert.DoesNotContain("Math.Pow(", onRenderingBody, StringComparison.Ordinal);
 
         var snapBody = ExtractMethodBody(code, "SnapToDevicePixel");

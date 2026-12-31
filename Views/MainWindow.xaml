@@ -19,6 +19,7 @@
         Title="D-player"
         Width="800" Height="650"
         MinWidth="600" MinHeight="500"
+        UseLayoutRounding="True"
         Background="{DynamicResource ShellFallbackBackground}"
         Foreground="{DynamicResource ForegroundPrimary}"
         WindowStartupLocation="Manual"

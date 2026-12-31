@@ -5,13 +5,15 @@
 -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                    xmlns:theming="clr-namespace:DPlayer.Views.Theming">
+                    xmlns:theming="clr-namespace:DPlayer.Views.Theming"
+                    xmlns:motion="clr-namespace:DPlayer.Views.Animation">
 
-    <!-- Window 隐式样式：统一主字体 + 前景/底色 -->
+    <!-- Window 隐式样式：统一主字体 + 前景/底色 + 像素布局取整（防止 1080p 100% 下半像素基线劈裂笔画） -->
     <Style TargetType="Window">
         <Setter Property="Background" Value="{DynamicResource BackgroundPrimary}"/>
         <Setter Property="Foreground" Value="{DynamicResource ForegroundPrimary}"/>
         <Setter Property="FontFamily" Value="{StaticResource PrimaryFont}"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
     </Style>
 
     <!-- Button 隐式样式：透明玻璃底 + 圆角 + 柔和悬停/按下高亮 -->
@@ -155,6 +157,7 @@
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Padding" Value="8,5"/>
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">
@@ -167,7 +170,8 @@
                             <!-- 不要在这里绑 Margin=Padding：TextBox 内部已按 Padding 缩进文本与光标，再绑一次会把内边距翻倍（搜索框提示文字与光标错开 8px 即此原因）。 -->
                             <ScrollViewer x:Name="PART_ContentHost"
                                           VerticalAlignment="Center"
-                                          Focusable="False"/>
+                                          Focusable="False"
+                                          TextOptions.TextHintingMode="Fixed"/>
                         </Border>
                         <Border x:Name="focusLine"
                                 Height="2"
@@ -407,10 +411,13 @@
                    Placement="Bottom"
                    AllowsTransparency="True"
                    PopupAnimation="None"
+                   motion:FluentMotion.LockPopupText="True"
                    IsOpen="{TemplateBinding IsDropDownOpen}">
                 <Border x:Name="DropDownPopupBorder"
                         Margin="0,4,0,0"
                         Padding="4"
+                        UseLayoutRounding="True"
+                        SnapsToDevicePixels="True"
                         Background="{DynamicResource SurfacePopupBackground}"
                         BorderBrush="{DynamicResource BorderElevationBrush}"
                         BorderThickness="1"
@@ -430,7 +437,7 @@
                                                 <DoubleAnimation Storyboard.TargetProperty="Opacity"
                                                                  From="0"
                                                                  To="1"
-                                                                 Duration="0:0:0.125"
+                                                                 Duration="0:0:0.08"
                                                                  FillBehavior="Stop">
                                                     <DoubleAnimation.EasingFunction>
                                                         <CubicEase EasingMode="EaseOut"/>
@@ -878,6 +885,8 @@
             <Setter.Value>
                 <ControlTemplate TargetType="ContextMenu">
                     <Border x:Name="PopupSurface"
+                            UseLayoutRounding="True"
+                            SnapsToDevicePixels="True"
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
@@ -897,7 +906,7 @@
                                                          Storyboard.TargetProperty="Opacity"
                                                          From="0"
                                                          To="1"
-                                                         Duration="0:0:0.125"
+                                                         Duration="0:0:0.08"
                                                          FillBehavior="Stop">
                                             <DoubleAnimation.EasingFunction>
                                                 <CubicEase EasingMode="EaseOut"/>
@@ -950,7 +959,8 @@
                                            FontSize="11"
                                            Foreground="{DynamicResource ForegroundSecondary}"
                                            Margin="18,0,0,0"
-                                           VerticalAlignment="Center"/>
+                                           VerticalAlignment="Center"
+                                           TextOptions.TextHintingMode="Fixed"/>
                             </Grid>
                         </Border>
                         <theming:PointerRevealOverlay CornerRadius="{StaticResource CornerRadiusSmall}"/>
@@ -1038,7 +1048,8 @@
                                            FontSize="11"
                                            Foreground="{DynamicResource ForegroundSecondary}"
                                            Margin="18,0,0,0"
-                                           VerticalAlignment="Center"/>
+                                           VerticalAlignment="Center"
+                                           TextOptions.TextHintingMode="Fixed"/>
                             </Grid>
                         </Border>
                         <theming:PointerRevealOverlay CornerRadius="{StaticResource CornerRadiusSmall}"/>
@@ -1091,6 +1102,8 @@
             <Setter.Value>
                 <ControlTemplate TargetType="ContextMenu">
                     <Border x:Name="PopupSurface"
+                            UseLayoutRounding="True"
+                            SnapsToDevicePixels="True"
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
@@ -1110,7 +1123,7 @@
                                                          Storyboard.TargetProperty="Opacity"
                                                          From="0"
                                                          To="1"
-                                                         Duration="0:0:0.125"
+                                                         Duration="0:0:0.08"
                                                          FillBehavior="Stop">
                                             <DoubleAnimation.EasingFunction>
                                                 <CubicEase EasingMode="EaseOut"/>

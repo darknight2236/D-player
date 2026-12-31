@@ -17,11 +17,12 @@ namespace DPlayer.Views.Controls;
 /// </summary>
 public partial class NowPlayingOverlayView : UserControl
 {
-    private const double HiddenScale = 0.985;
+    private const double HiddenOffsetY = 10.0;
     private const double PointerWakeThresholdDip = 1.0;
     private const double CompactWidthThreshold = 720.0;
 
     private static readonly Duration TransitionDuration = TimeSpan.FromMilliseconds(180);
+    private static readonly Duration OpenFadeDuration = TimeSpan.FromMilliseconds(95);
     private static readonly Duration ChromeHideDuration = TimeSpan.FromMilliseconds(220);
 
     public static readonly DependencyProperty IsOpenProperty =
@@ -209,8 +210,8 @@ public partial class NowPlayingOverlayView : UserControl
         ApplyInitialChromeState();
 
         var startOpacity = wasCollapsed ? 0.0 : OverlaySurfaceRoot.Opacity;
-        var startScale = wasCollapsed ? HiddenScale : StageScaleTransform.ScaleX;
-        var token = BeginStageTransition(startOpacity, 1.0, startScale, 1.0, FluentMotion.DecelerateEase, collapseOnComplete: false);
+        var startOffsetY = wasCollapsed ? HiddenOffsetY : StageTranslateTransform.Y;
+        var token = BeginStageTransition(startOpacity, 1.0, startOffsetY, 0.0, FluentMotion.DecelerateEase, collapseOnComplete: false);
 
         Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
         {
@@ -232,52 +233,61 @@ public partial class NowPlayingOverlayView : UserControl
             _transitionToken++;
             ClearStageAnimations();
             OverlaySurfaceRoot.Opacity = 0.0;
-            StageScaleTransform.ScaleX = StageScaleTransform.ScaleY = 1.0;
+            StageTranslateTransform.Y = 0.0;
             return;
         }
 
-        BeginStageTransition(OverlaySurfaceRoot.Opacity, 0.0, StageScaleTransform.ScaleX, HiddenScale, FluentMotion.AccelerateEase, collapseOnComplete: true);
+        BeginStageTransition(OverlaySurfaceRoot.Opacity, 0.0, StageTranslateTransform.Y, HiddenOffsetY, FluentMotion.AccelerateEase, collapseOnComplete: true);
     }
 
-    private int BeginStageTransition(double fromOpacity, double toOpacity, double fromScale, double toScale, IEasingFunction ease, bool collapseOnComplete)
+    private int BeginStageTransition(double fromOpacity, double toOpacity, double fromOffsetY, double toOffsetY, IEasingFunction ease, bool collapseOnComplete)
     {
         var token = ++_transitionToken;
         ClearStageAnimations();
+        FluentMotion.LockCrispTextSubtree(OverlaySurfaceRoot);
 
         if (!FluentMotion.IsAnimationEnabled)
         {
             OverlaySurfaceRoot.Opacity = toOpacity;
-            StageScaleTransform.ScaleX = StageScaleTransform.ScaleY = 1.0;
+            StageTranslateTransform.Y = 0.0;
             if (collapseOnComplete) Visibility = Visibility.Collapsed;
             return token;
         }
 
         OverlaySurfaceRoot.Opacity = fromOpacity;
-        StageScaleTransform.ScaleX = StageScaleTransform.ScaleY = fromScale;
-        FluentMotion.AttachTransientCache(OverlaySurfaceRoot);
+        StageTranslateTransform.Y = fromOffsetY;
 
-        var fade = FluentMotion.CreateAnimation(fromOpacity, toOpacity, TransitionDuration, ease);
-        var scale = FluentMotion.CreateAnimation(fromScale, toScale, TransitionDuration, ease);
-        fade.Completed += (_, _) =>
+        var fadeDuration = collapseOnComplete ? TransitionDuration : OpenFadeDuration;
+        var fade = FluentMotion.CreateAnimation(fromOpacity, toOpacity, fadeDuration, ease);
+        var slide = FluentMotion.CreateAnimation(fromOffsetY, toOffsetY, TransitionDuration, ease);
+        if (!collapseOnComplete)
+        {
+            fade.Completed += (_, _) =>
+            {
+                if (token != _transitionToken || !IsOpen) return;
+                OverlaySurfaceRoot.BeginAnimation(OpacityProperty, null);
+                OverlaySurfaceRoot.Opacity = 1.0;
+            };
+        }
+
+        slide.Completed += (_, _) =>
         {
             if (token != _transitionToken || IsOpen == collapseOnComplete) return;
             ClearStageAnimations();
             OverlaySurfaceRoot.Opacity = toOpacity;
-            StageScaleTransform.ScaleX = StageScaleTransform.ScaleY = 1.0;
+            StageTranslateTransform.Y = 0.0;
             if (collapseOnComplete) Visibility = Visibility.Collapsed;
         };
 
         OverlaySurfaceRoot.BeginAnimation(OpacityProperty, fade, HandoffBehavior.SnapshotAndReplace);
-        StageScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, scale, HandoffBehavior.SnapshotAndReplace);
-        StageScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, scale, HandoffBehavior.SnapshotAndReplace);
+        StageTranslateTransform.BeginAnimation(TranslateTransform.YProperty, slide, HandoffBehavior.SnapshotAndReplace);
         return token;
     }
 
     private void ClearStageAnimations()
     {
         OverlaySurfaceRoot.BeginAnimation(OpacityProperty, null);
-        StageScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        StageScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        StageTranslateTransform.BeginAnimation(TranslateTransform.YProperty, null);
         FluentMotion.ClearTransientCache(OverlaySurfaceRoot);
     }
 
